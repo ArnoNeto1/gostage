@@ -4,18 +4,42 @@ import { newId } from '../lib/ids'
 import { quoted } from '../store/editLabels'
 import { contentOf, recordEdit } from '../store/history'
 import { useProjectStore } from '../store/projectStore'
+import type { ToastLevel } from '../store/uiStore'
 
 /** Nome-base das faixas novas (faixa sem nome vira "Faixa"). */
 const baseName = (cue: Cue): string => cue.name.trim() || 'Faixa'
 
 /**
  * As duas faixas da separação: "<nome> (instrumental)" e "<nome> (voz)", cópias da original (corte,
- * fades, transição, etiqueta, nota, volume…) com ids novos e o áudio de cada uma.
+ * fades, transição, etiqueta, nota, volume…) com ids novos e o áudio de cada uma. Nascem sem
+ * "Emendar na próxima": no roteiro [original, instrumental, voz], o instrumental emendaria na voz
+ * a cappella no meio do ao vivo.
  */
 export function buildStemCues(source: Cue, instrumentalAssetId: string, vocalAssetId: string): [Cue, Cue] {
   const make = (assetId: string, label: string): Cue =>
-    normalizeCue({ ...source, id: newId(), assetId, name: `${baseName(source)} (${label})` })
+    normalizeCue({ ...source, id: newId(), assetId, name: `${baseName(source)} (${label})`, autoFollow: false })
   return [make(instrumentalAssetId, 'instrumental'), make(vocalAssetId, 'voz')]
+}
+
+/** A faixa emenda na próxima de verdade? (Repetindo, a emenda não vale: ela só sai quando o operador abaixar.) */
+export const emendsNext = (cue: Cue): boolean => cue.autoFollow && !cue.loop
+
+/**
+ * Aviso de separação pronta. A original não é mudada; se ela emenda na próxima, a próxima agora é o
+ * instrumental: o aviso diz isso com todas as letras, pede para conferir a ordem e fica na tela até
+ * o operador dispensar. `original` = a faixa como está no roteiro agora (`undefined` se saiu dele).
+ */
+export function separationReadyNotice(
+  original: Cue | undefined,
+  [instrumental, vocal]: readonly [Cue, Cue],
+): { level: ToastLevel; message: string; sticky: boolean } {
+  const ready = `Separação pronta: “${instrumental.name}” e “${vocal.name}” entraram no roteiro, logo depois da original.`
+  if (!original || !emendsNext(original)) return { level: 'info', message: ready, sticky: false }
+  return {
+    level: 'warning',
+    message: `${ready} Atenção: “${original.name}” emenda na próxima e agora vai emendar em “${instrumental.name}”. Confira a ordem do roteiro.`,
+    sticky: true,
+  }
 }
 
 /** Nome do passo de Desfazer/Refazer. */

@@ -112,7 +112,15 @@ describe('separação: buffer de 4 planos', () => {
 })
 
 describe('separação: quando pode', () => {
-  const ok: SeparationConditions = { desktop: true, mode: 'edit', playing: false, running: false, hasAudio: true, duration: 240 }
+  const ok: SeparationConditions = {
+    desktop: true,
+    sharedBuffers: true,
+    mode: 'edit',
+    playing: false,
+    running: false,
+    hasAudio: true,
+    duration: 240,
+  }
 
   it('pode: app de Windows, modo edição, silêncio e áudio de até 15 min', () => {
     expect(separationBlock(ok)).toBeNull()
@@ -120,7 +128,11 @@ describe('separação: quando pode', () => {
   })
 
   it('no navegador fica desabilitado, com a dica', () => {
-    expect(separationBlock({ ...ok, desktop: false })).toBe('Disponível no app de Windows')
+    expect(separationBlock({ ...ok, desktop: false, sharedBuffers: false })).toBe('Disponível no app de Windows')
+  })
+
+  it('no app de Windows com um WebView2 Runtime sem buffers compartilhados: pede para atualizar', () => {
+    expect(separationBlock({ ...ok, sharedBuffers: false })).toBe('Atualize o WebView2 Runtime para separar a voz')
   })
 
   it('ao vivo, tocando, outra separação ou sem áudio: não', () => {

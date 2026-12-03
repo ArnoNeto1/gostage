@@ -115,6 +115,11 @@ export const tooManyFrames = (frames: number): boolean =>
 export interface SeparationConditions {
   /** Dentro do app de Windows (no navegador não há separação). */
   desktop: boolean
+  /**
+   * O WebView2 do app entrega buffers compartilhados (WebView2 Runtime 1.0.1661 ou mais novo): o
+   * áudio vai e volta neles, então sem eles não há separação.
+   */
+  sharedBuffers: boolean
   mode: OperationMode
   /** Algo tocando (faixa, efeito ou prévia). */
   playing: boolean
@@ -128,6 +133,7 @@ export interface SeparationConditions {
 /** Por que a separação não pode começar agora; `null` = pode. */
 export function separationBlock(c: SeparationConditions): string | null {
   if (!c.desktop) return 'Disponível no app de Windows'
+  if (!c.sharedBuffers) return 'Atualize o WebView2 Runtime para separar a voz'
   if (c.running) return 'Já há uma separação em andamento'
   if (c.mode !== 'edit') return 'Só no modo edição'
   if (c.playing) return 'Pare o som para separar (nada pode estar tocando)'

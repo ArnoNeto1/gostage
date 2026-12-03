@@ -14,6 +14,8 @@ export interface Toast {
   id: number
   level: ToastLevel
   message: string
+  /** Fica até o operador dispensar, como os erros (ex.: a ordem do roteiro mudou e precisa ser conferida). */
+  sticky?: boolean
 }
 
 const MAX_TOASTS = 4
@@ -49,7 +51,8 @@ interface UiState {
   setStorage(status: StorageStatus): void
   setPresenterRemote(on: boolean): void
   setSettingsOpen(open: boolean): void
-  pushToast(level: ToastLevel, message: string): void
+  /** `sticky`: o aviso não some sozinho (os erros nunca somem sozinhos). */
+  pushToast(level: ToastLevel, message: string, sticky?: boolean): void
   dismissToast(id: number): void
 }
 
@@ -97,11 +100,12 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setStorage: (storage) => set({ storage }),
   setPresenterRemote: (presenterRemote) => set({ presenterRemote }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
-  pushToast: (level, message) =>
+  pushToast: (level, message, sticky = false) =>
     set((s) => {
       // O mesmo aviso repetido não empilha.
       if (s.toasts.some((t) => t.message === message)) return s
-      return { toasts: [{ id: ++toastSequence, level, message }, ...s.toasts].slice(0, MAX_TOASTS) }
+      const toast: Toast = sticky ? { id: ++toastSequence, level, message, sticky } : { id: ++toastSequence, level, message }
+      return { toasts: [toast, ...s.toasts].slice(0, MAX_TOASTS) }
     }),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }))

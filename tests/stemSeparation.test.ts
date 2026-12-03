@@ -8,10 +8,12 @@ import {
   STEM_PEAK_CEILING,
   cancelSeparation,
   closeSeparation,
-  guardStemPeaks,
   isSeparating,
+  measureStemPeak,
   openSeparation,
+  slicePacer,
   startSeparation,
+  stemPeakGain,
   useStemSeparation,
   type SeparationDeps,
 } from '../src/services/stemSeparation'
@@ -73,36 +75,59 @@ const deps = (overrides: Partial<SeparationDeps> = {}): Partial<SeparationDeps> 
 type Sent = { type: string; id: string; frames?: number }
 
 /**
- * App de mentira: entrega o buffer, "separa" (instrumental = 0,75 × mistura; voz = o resto), manda o
- * progresso e o fim. Com `hold`, para depois do primeiro trecho e só responde ao cancelar.
+ * App de mentira: entrega o buffer, "separa" (instrumental = `gain` × mistura; voz = o resto), manda o
+ * progresso e o fim. Com `hold`, para depois do primeiro trecho e só responde ao cancelar. Devolve
+ * onde fica o buffer entregue (para conferir que a gravação não mexe nele).
  */
-function fakeApp({ hold = false, segments = 3 } = {}): void {
-  let buffer: ArrayBuffer | null = null
+function fakeApp({ hold = false, segments = 3, gain = 0.75 } = {}): { buffer: ArrayBuffer | null } {
+  const given: { buffer: ArrayBuffer | null } = { buffer: null }
+  let frames = 0
   const original = host.post.bind(host)
   host.post = (message: object) => {
     original(message)
     const m = message as Sent
     const later = (fn: () => void): void => void setTimeout(fn, 0)
-    if (m.type === 'stagecue:separate:start') later(() => (buffer = host.give(m.id, m.frames ?? 0)))
+    if (m.type === 'stagecue:separate:start') {
+      frames = m.frames ?? 0
+      later(() => (given.buffer = host.give(m.id, frames)))
+    }
     if (m.type === 'stagecue:separate:cancel') later(() => host.emit({ type: 'stagecue:separate:canceled', id: m.id }))
-    if (m.type !== 'stagecue:separate:input-ready' || !buffer) return
-    const shared = buffer
+    if (m.type !== 'stagecue:separate:input-ready' || !given.buffer) return
+    const shared = given.buffer
     later(() => {
       host.emit({ type: 'stagecue:separate:progress', id: m.id, done: 0, total: segments })
       host.emit({ type: 'stagecue:separate:progress', id: m.id, done: 1, total: segments })
       if (hold) return
       for (const channel of [0, 1]) {
-        const plane = planeView(shared, FRAMES, channel)
-        const vocal = planeView(shared, FRAMES, channel + 2)
-        for (let i = 0; i < FRAMES; i++) {
-          vocal[i] = plane[i] * 0.25
-          plane[i] = plane[i] * 0.75
+        const plane = planeView(shared, frames, channel)
+        const vocal = planeView(shared, frames, channel + 2)
+        for (let i = 0; i < frames; i++) {
+          vocal[i] = plane[i] * (1 - gain)
+          plane[i] = plane[i] * gain
         }
       }
       for (let done = 2; done <= segments; done++) host.emit({ type: 'stagecue:separate:progress', id: m.id, done, total: segments })
-      host.emit({ type: 'stagecue:separate:done', id: m.id, frames: FRAMES })
+      host.emit({ type: 'stagecue:separate:done', id: m.id, frames })
     })
   }
+  return given
+}
+
+/** Amostras de 16 bits de um canal de um WAV estéreo, de volta para −1…1. */
+async function wavChannel(blob: Blob, channel: number): Promise<number[]> {
+  const view = new DataView(await blob.arrayBuffer())
+  const frames = view.getUint32(40, true) / 4
+  return Array.from({ length: frames }, (_, i) => view.getInt16(44 + (i * 2 + channel) * 2, true) / 0x7fff)
+}
+
+/** Faixa original com "Emendar na próxima" (ligada, e a de repetir como pedida). */
+function emendOriginal(loop = false): void {
+  useProjectStore.setState((s) => ({
+    project: s.project && {
+      ...s.project,
+      cues: s.project.cues.map((cue) => (cue.id === 'c1' ? { ...cue, autoFollow: true, autoFollowSeconds: 5, loop } : cue)),
+    },
+  }))
 }
 
 const names = (): string[] => useProjectStore.getState().project?.cues.map((cue) => cue.name) ?? []
@@ -212,6 +237,68 @@ describe('separação de voz: faixas novas', () => {
     expect(names()).toEqual(['Hino', 'Encerramento'])
     expect(useProjectStore.getState().redo()).toBe('Separar voz de “Hino”')
     expect(names()).toEqual(['Hino', 'Hino (instrumental)', 'Hino (voz)', 'Encerramento'])
+  })
+
+  it('as faixas novas nascem sem "Emendar na próxima"; a original continua emendando e o aviso diz que agora é no instrumental', async () => {
+    emendOriginal()
+    fakeApp()
+    openSeparation('c1')
+    await startSeparation(deps())
+    const [first, instrumental, vocal] = useProjectStore.getState().project!.cues
+    expect(first).toMatchObject({ id: 'c1', autoFollow: true, autoFollowSeconds: 5 }) // a original não muda
+    expect([instrumental.autoFollow, vocal.autoFollow]).toEqual([false, false])
+    expect(useUiStore.getState().toasts).toHaveLength(1)
+    const toast = useUiStore.getState().toasts[0]
+    expect(toast).toMatchObject({ level: 'warning', sticky: true }) // fica até o operador dispensar
+    expect(toast.message).toContain('“Hino” emenda na próxima e agora vai emendar em “Hino (instrumental)”')
+    expect(toast.message).toContain('Confira a ordem do roteiro.')
+  })
+
+  it('original que emenda, mas repete: a emenda não vale e o aviso é o de sempre', async () => {
+    emendOriginal(true)
+    fakeApp()
+    openSeparation('c1')
+    await startSeparation(deps())
+    expect(useUiStore.getState().toasts[0]).toMatchObject({ level: 'info' })
+    expect(useUiStore.getState().toasts[0].message).not.toContain('emenda')
+  })
+})
+
+describe('separação de voz: gravação em fatias', () => {
+  it('o teto do pico vale nos WAV gravados, os dois descem juntos e o buffer compartilhado não muda', async () => {
+    const given = fakeApp({ gain: 2.5 }) // instrumental = 2,5 × mistura: pico de 1,25
+    openSeparation('c1')
+    await startSeparation(deps())
+    const stem = (i: number, c: number): number => Math.abs(Math.fround(Math.fround(mix(i, c)) * 2.5))
+    const peak = Math.max(...Array.from({ length: FRAMES }, (_, i) => Math.max(stem(i, 0), stem(i, 1))))
+    expect(peak).toBeGreaterThan(1)
+    const gain = STEM_PEAK_CEILING / peak
+    let loudest = 0
+    for (const channel of [0, 1]) {
+      const [instrumental, vocal] = await Promise.all([wavChannel(imported[0].blob, channel), wavChannel(imported[1].blob, channel)])
+      loudest = Math.max(loudest, ...instrumental.map(Math.abs), ...vocal.map(Math.abs))
+      instrumental.forEach((sample, i) => expect(sample + vocal[i]).toBeCloseTo(Math.fround(mix(i, channel)) * gain, 3))
+    }
+    expect(loudest).toBeLessThanOrEqual(STEM_PEAK_CEILING + 1e-4) // nada passa do teto…
+    expect(loudest).toBeGreaterThan(STEM_PEAK_CEILING - 1e-3) // …e desce só o necessário
+    // A página só leu o buffer compartilhado: o instrumental continua lá com o pico de antes.
+    const planes = [0, 1].map((plane) => Array.from(planeView(given.buffer!, FRAMES, plane), Math.abs))
+    expect(Math.max(...planes.flat())).toBe(peak)
+  })
+
+  it('cancelar no meio da gravação para entre as fatias e não cria nada', async () => {
+    const frames = 50_000 // mais de uma fatia
+    fakeApp()
+    const off = useStemSeparation.subscribe((s) => {
+      if (s.phase === 'saving') cancelSeparation()
+    })
+    openSeparation('c1')
+    await startSeparation(deps({ decode: decodeOf(frames) }))
+    off()
+    expect(useStemSeparation.getState().phase).toBe('idle')
+    expect(imported).toHaveLength(0)
+    expect(names()).toEqual(['Hino', 'Encerramento'])
+    expect(host.released).toHaveLength(1)
   })
 })
 
@@ -330,22 +417,65 @@ describe('separação de voz: recusas e erros com frase clara', () => {
 })
 
 describe('separação de voz: pico dos áudios separados', () => {
-  it('nada passa de 0 dBFS: os dois áudios descem juntos o necessário e somados continuam a mistura', () => {
-    const instrumentalL = Float32Array.from([0.5, -1.04, 0.2])
-    const instrumentalR = Float32Array.from([0.1, 0.3, -0.2])
-    const vocalL = Float32Array.from([0.4, 0.05, -0.1])
-    const vocalR = Float32Array.from([-0.3, 0.2, 0.6])
-    const mixBefore = instrumentalL.map((v, i) => v + vocalL[i])
-    const factor = guardStemPeaks([instrumentalL, instrumentalR, vocalL, vocalR])
-    expect(factor).toBeCloseTo(STEM_PEAK_CEILING / 1.04, 6)
-    const peak = Math.max(...[instrumentalL, instrumentalR, vocalL, vocalR].flatMap((p) => Array.from(p, Math.abs)))
-    expect(peak).toBeLessThanOrEqual(STEM_PEAK_CEILING + 1e-6)
-    instrumentalL.forEach((v, i) => expect(v + vocalL[i]).toBeCloseTo(mixBefore[i] * factor, 6))
+  const never = async (): Promise<void> => undefined
+
+  it('o pico é a maior |amostra| dos quatro planos; os planos só são lidos', async () => {
+    const planes = [Float32Array.from([0.5, -1.04, 0.2]), Float32Array.from([0.1, 0.3, -0.2]), Float32Array.from([0.4, Number.NaN, 0.6])]
+    const before = planes.map((plane) => Array.from(plane))
+    expect(await measureStemPeak(planes, never)).toBe(Math.fround(1.04))
+    expect(planes.map((plane) => Array.from(plane))).toEqual(before)
   })
 
-  it('abaixo do teto, nada muda', () => {
-    const plane = Float32Array.from([0.9, -0.5])
-    expect(guardStemPeaks([plane])).toBe(1)
-    expect(Array.from(plane)).toEqual([Math.fround(0.9), -0.5])
+  it('passou do teto: o fator traz o pico exatamente para ele; abaixo (ou sem pico), nada muda', () => {
+    expect(stemPeakGain(1.04)).toBeCloseTo(STEM_PEAK_CEILING / 1.04, 12)
+    expect(1.04 * stemPeakGain(1.04)).toBeCloseTo(STEM_PEAK_CEILING, 12)
+    expect(stemPeakGain(STEM_PEAK_CEILING)).toBe(1)
+    expect(stemPeakGain(0.5)).toBe(1)
+    expect(stemPeakGain(0)).toBe(1)
+    expect(stemPeakGain(Number.NaN)).toBe(1)
+  })
+
+  it('mede em blocos, com a pausa entre eles; pausa que rejeita (cancelado) para a medição', async () => {
+    const plane = new Float32Array(40_000)
+    plane[39_999] = -0.75
+    const pause = vi.fn(never)
+    expect(await measureStemPeak([plane, plane], pause)).toBe(0.75)
+    expect(pause).toHaveBeenCalledTimes(2) // 3 blocos de 16 384 quadros
+    const stop = new Error('cancelado')
+    await expect(measureStemPeak([plane], () => Promise.reject(stop))).rejects.toBe(stop)
+  })
+})
+
+describe('separação de voz: pausa entre as fatias', () => {
+  it('cancelado: rejeita com o motivo do cancelamento', async () => {
+    const controller = new AbortController()
+    const reason = new Error('o modo ao vivo entrou')
+    controller.abort(reason)
+    await expect(slicePacer(controller.signal)()).rejects.toBe(reason)
+  })
+
+  it('dentro do tempo da fatia, segue direto; passado ele, cede a vez (espera uma volta da fila da página)', async () => {
+    const signal = new AbortController().signal
+    const flush = async (): Promise<void> => {
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    }
+    let quick = false
+    void slicePacer(signal, Number.POSITIVE_INFINITY)().then(() => (quick = true))
+    await flush()
+    expect(quick).toBe(true)
+    let yielded = false
+    const pause = slicePacer(signal, 0)().then(() => (yielded = true))
+    await flush()
+    expect(yielded).toBe(false) // só volta depois de uma tarefa da fila, não no mesmo instante
+    await pause
+    expect(yielded).toBe(true)
+  })
+
+  it('cancelado enquanto cedia a vez: rejeita ao voltar', async () => {
+    const controller = new AbortController()
+    const reason = new Error('começou a tocar um som')
+    const pause = slicePacer(controller.signal, 0)()
+    controller.abort(reason)
+    await expect(pause).rejects.toBe(reason)
   })
 })

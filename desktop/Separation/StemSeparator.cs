@@ -54,6 +54,10 @@ internal sealed class StemSeparator : IDisposable
         _stft = new Stft(model.NFft, model.Hop, model.DimF, model.DimT);
         _parallel = new ParallelOptions { MaxDegreeOfParallelism = Threads };
 
+        // O ONNX Runtime oficial para Windows vem com a telemetria ligada (eventos do Windows): desligada
+        // antes de criar a sessão. O StageCue não coleta nem envia nada.
+        OrtEnv.Instance().DisableTelemetryEvents();
+
         using (var options = new SessionOptions())
         {
             options.IntraOpNumThreads = Threads;

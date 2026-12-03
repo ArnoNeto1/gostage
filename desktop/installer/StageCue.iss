@@ -31,6 +31,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 WizardStyle=modern
 SetupIconFile=..\stagecue.ico
+; Termos de uso na página de aceite: os termos do Visual Studio para distribuir as DLLs do Visual C++
+; pedem que o usuário aceite termos que protejam a Microsoft. A instalação silenciosa (/SILENT,
+; /VERYSILENT) não mostra páginas e segue sem pedir o aceite.
+LicenseFile=..\TERMOS-DE-USO.txt
 UninstallDisplayIcon={app}\StageCue.exe
 UninstallDisplayName=StageCue
 OutputBaseFilename=StageCueSetup

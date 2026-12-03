@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
-import { encodeWav } from '../audio/wav'
+import { encodeWavInParts } from '../audio/wav'
 import type { AssetMeta, Cue } from '../domain/types'
 import { newId } from '../lib/ids'
 import { getAsset } from '../persistence/assetRepo'
@@ -8,7 +8,14 @@ import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 import { AssetImportError, importGeneratedAudio } from './assetService'
-import { HostSilentError, desktopSeparationHost, openJobChannel, type JobChannel, type SeparationHost } from './separationHost'
+import {
+  HostSilentError,
+  desktopSeparationHost,
+  insideDesktopApp,
+  openJobChannel,
+  type JobChannel,
+  type SeparationHost,
+} from './separationHost'
 import {
   SEPARATION_SAMPLE_RATE,
   bufferBytes,
@@ -19,7 +26,7 @@ import {
   startMessage,
   tooManyFrames,
 } from './separationProtocol'
-import { buildStemCues, insertStemCues, separationEditLabel } from './stemCues'
+import { buildStemCues, insertStemCues, separationEditLabel, separationReadyNotice } from './stemCues'
 import { decodeForSeparation, type StereoSource } from './stemDecode'
 
 export type SeparationPhase = 'idle' | 'confirm' | 'decoding' | 'loading' | 'separating' | 'saving' | 'error'
@@ -97,7 +104,8 @@ function blockFor(cue: Cue | undefined, host: SeparationHost | null): string | n
   if (!cue) return 'A faixa não está mais no roteiro.'
   const meta = cue.assetId ? useProjectStore.getState().assets[cue.assetId] : undefined
   return separationBlock({
-    desktop: host !== null,
+    desktop: host !== null || insideDesktopApp(),
+    sharedBuffers: host !== null,
     mode: useUiStore.getState().mode,
     playing: AudioEngine.get().getActiveCount() > 0,
     running: job !== null,
@@ -197,9 +205,14 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
     await follow(channel, signal, deps.hostTimeoutMs)
 
     set({ phase: 'saving' })
-    guardStemPeaks([0, 1, 2, 3].map((plane) => planeView(shared, frames, plane)))
-    const instrumental = encodeWav(stemAudio(shared, frames, 0))
-    const vocal = encodeWav(stemAudio(shared, frames, 2))
+    // Duas passadas em fatias, cedendo a vez à interface entre elas (num áudio longo, gravar de uma
+    // vez congelava a tela por segundos): o pico dos quatro planos e, depois, os dois WAV, já com o
+    // fator que traz o pico para o teto. O buffer compartilhado não muda nem é copiado.
+    const pause = slicePacer(signal)
+    const planes = [0, 1, 2, 3].map((plane) => planeView(shared, frames, plane))
+    const gain = stemPeakGain(await measureStemPeak(planes, pause))
+    const instrumental = await encodeWavInParts(planes.slice(0, 2), SEPARATION_SAMPLE_RATE, { gain, pause })
+    const vocal = await encodeWavInParts(planes.slice(2), SEPARATION_SAMPLE_RATE, { gain, pause })
     release()
     signal.throwIfAborted()
     if (useProjectStore.getState().project?.id !== projectId) throw new SeparationCanceled('o evento foi trocado')
@@ -211,9 +224,10 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
     const cues = buildStemCues(source, instrumentalMeta.id, vocalMeta.id)
     if (!insertStemCues(source.id, cues, separationEditLabel(source))) throw new SeparationCanceled('o evento foi fechado')
     useStemSeparation.setState(IDLE)
-    useUiStore
-      .getState()
-      .pushToast('info', `Separação pronta: “${cues[0].name}” e “${cues[1].name}” entraram no roteiro, logo depois da original.`)
+    // A original como está agora no roteiro (o operador pode ter mexido nela durante a separação).
+    const original = useProjectStore.getState().project?.cues.find((cue) => cue.id === source.id)
+    const notice = separationReadyNotice(original, cues)
+    useUiStore.getState().pushToast(notice.level, notice.message, notice.sticky)
   } catch (err) {
     if (requested) {
       try {
@@ -273,36 +287,71 @@ async function follow(channel: JobChannel, signal: AbortSignal, timeoutMs: numbe
 /** Teto do pico dos áudios separados (≈ −0,01 dBFS): o WAV de 16 bits corta seco acima de 0 dBFS. */
 export const STEM_PEAK_CEILING = 0.999
 
+/** Quadros medidos de cada vez antes de chamar a pausa (que decide se é hora de ceder a vez). */
+const PEAK_BLOCK_FRAMES = 1 << 14
+
+/**
+ * Maior |amostra| dos planos, medida em blocos, com `pause` entre eles (a tela não congela num
+ * áudio longo). Amostra inválida (NaN) não conta. Os planos só são lidos.
+ */
+export async function measureStemPeak(planes: readonly Float32Array[], pause: () => Promise<void>): Promise<number> {
+  const frames = planes.reduce((most, plane) => Math.max(most, plane.length), 0)
+  let peak = 0
+  for (let start = 0; start < frames; start += PEAK_BLOCK_FRAMES) {
+    if (start > 0) await pause()
+    for (const plane of planes) {
+      const end = Math.min(plane.length, start + PEAK_BLOCK_FRAMES)
+      for (let i = start; i < end; i++) {
+        const level = Math.abs(plane[i])
+        if (level > peak) peak = level
+      }
+    }
+  }
+  return peak
+}
+
 /**
  * O instrumental sai com a compensação do modelo (×1,019) e a voz é a mistura menos ele: numa música
  * masterizada no talo, algumas amostras passam de 0 dBFS e o WAV cortaria seco (distorção). Passou do
- * teto, os dois áudios descem juntos o necessário (somados, continuam sendo a mistura). Devolve o
- * fator aplicado (1 = nada mudou).
+ * teto, os dois áudios descem juntos o necessário (somados, continuam sendo a mistura): este é o
+ * fator, aplicado na conversão para 16 bits (1 = nada muda).
  */
-export function guardStemPeaks(planes: readonly Float32Array[], ceiling = STEM_PEAK_CEILING): number {
-  let peak = 0
-  for (const plane of planes) {
-    for (let i = 0; i < plane.length; i++) {
-      const level = Math.abs(plane[i])
-      if (level > peak) peak = level
+export const stemPeakGain = (peak: number, ceiling = STEM_PEAK_CEILING): number => (peak > ceiling ? ceiling / peak : 1)
+
+/** Trabalho seguido na thread da página antes de ceder a vez à interface (ms). */
+const SLICE_BUDGET_MS = 8
+
+/**
+ * Cede a vez a tudo o que está na fila da página: cliques, desenho da tela e os relógios (o
+ * setInterval que guia o motor de áudio inclusive). Uma mensagem de MessageChannel entra no fim da
+ * fila, como os relógios — o scheduler.yield() passaria na frente deles — e não tem o atraso mínimo
+ * de 4 ms do setTimeout repetido.
+ */
+function yieldToUi(): Promise<void> {
+  if (typeof MessageChannel !== 'function') return new Promise((resolve) => setTimeout(resolve, 0))
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    channel.port1.onmessage = () => {
+      channel.port1.close()
+      resolve()
     }
-  }
-  if (!(peak > ceiling)) return 1
-  const factor = ceiling / peak
-  for (const plane of planes) for (let i = 0; i < plane.length; i++) plane[i] *= factor
-  return factor
+    channel.port2.postMessage(null)
+  })
 }
 
-/** Os dois planos de um áudio separado no formato que o encodeWav lê, sem copiar o buffer. */
-function stemAudio(buffer: ArrayBuffer, frames: number, firstPlane: 0 | 2): AudioBuffer {
-  const channels = [planeView(buffer, frames, firstPlane), planeView(buffer, frames, firstPlane + 1)]
-  const pcm: Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'> = {
-    numberOfChannels: 2,
-    length: frames,
-    sampleRate: SEPARATION_SAMPLE_RATE,
-    getChannelData: (channel) => channels[channel],
+/**
+ * Pausa entre as fatias de um trabalho longo na thread da página: confere o cancelamento toda vez e,
+ * passados `budgetMs` desde a última, cede a vez à interface. Cancelado, rejeita com o motivo.
+ */
+export function slicePacer(signal: AbortSignal, budgetMs = SLICE_BUDGET_MS): () => Promise<void> {
+  let since = performance.now()
+  return async () => {
+    signal.throwIfAborted()
+    if (performance.now() - since < budgetMs) return
+    await yieldToUi()
+    signal.throwIfAborted()
+    since = performance.now()
   }
-  return pcm as AudioBuffer // o encodeWav só lê estes quatro campos
 }
 
 /** Nome dos arquivos novos: o do áudio original, sem a extensão. */

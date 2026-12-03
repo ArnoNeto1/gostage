@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Web.WebView2.Core;
@@ -9,7 +10,8 @@ namespace StageCue.Desktop.Separation;
 /// buffer compartilhado (CoreWebView2SharedBuffer) com 4 planos de float32 a 44,1 kHz: a página grava
 /// a mistura nos planos 0–1 e lê o instrumental (0–1) e a voz (2–3). As contas rodam numa thread de
 /// fundo; tudo o que toca no WebView2 fica na thread da janela. Uma separação por vez, e tudo o que
-/// chega da página é conferido (id, tamanhos, estado).
+/// chega da página é conferido (id, tamanhos, estado). Um pedido novo que chega enquanto a anterior,
+/// já cancelada, ainda está parando espera ela terminar e então começa.
 /// </summary>
 internal sealed class SeparationBridge
 {
@@ -20,9 +22,25 @@ internal sealed class SeparationBridge
 
     private const int MaxIdLength = 64;
 
+    /// <summary>Quanto um pedido novo espera a separação cancelada parar antes de desistir.</summary>
+    private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(15);
+
+    private const double Gigabyte = 1024d * 1024 * 1024;
+
+    /// <summary>Memória do modelo durante a separação: sessão e camadas do ONNX Runtime (medido: ~1,1 GB).</summary>
+    private const long ModelBytes = (long)(1.1 * Gigabyte);
+
+    /// <summary>Folga para o resto da separação (STFT, trechos) e para o Windows não ficar sem nada.</summary>
+    private const long SpareBytes = (long)(0.3 * Gigabyte);
+
+    private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
+
     private readonly Control _ui;
     private readonly Func<CoreWebView2?> _core;
     private Job? _job;
+
+    /// <summary>Pedido que chegou com a separação anterior cancelada e ainda parando: começa quando ela terminar.</summary>
+    private Queued? _queued;
 
     /// <param name="ui">Janela: as respostas voltam para a thread dela.</param>
     /// <param name="core">WebView2 atual (pode ser recriado se o motor cair).</param>
@@ -32,8 +50,8 @@ internal sealed class SeparationBridge
         _core = core;
     }
 
-    /// <summary>Há separação em andamento (esperando o áudio da página ou separando).</summary>
-    public bool Busy => _job is not null;
+    /// <summary>Há separação em andamento (esperando o áudio da página, separando ou esperando a anterior parar).</summary>
+    public bool Busy => _job is not null || _queued is not null;
 
     private static string ModelPath =>
         Path.Combine(AppContext.BaseDirectory, "ia", SeparationModel.InstHq4.FileName);
@@ -60,6 +78,7 @@ internal sealed class SeparationBridge
     /// <summary>Página recarregada, motor reiniciado ou janela fechando: a separação para.</summary>
     public void CancelAll()
     {
+        _queued = null; // a página que pediu não espera mais
         var job = _job;
         if (job is null) return;
         if (job.Worker is null)
@@ -75,7 +94,9 @@ internal sealed class SeparationBridge
 
     private void Start(CoreWebView2 core, JsonElement root, string id)
     {
-        if (_job is not null)
+        var current = _job;
+        // Outra separação rodando (não cancelada), outro pedido já esperando ou o mesmo id: recusa.
+        if (_queued is not null || (current is not null && (!current.Cancel.IsCancellationRequested || current.Id == id)))
         {
             PostError(core, id, "Já há uma separação em andamento.");
             return;
@@ -87,9 +108,29 @@ internal sealed class SeparationBridge
             PostError(core, id, "Pedido de separação inválido.");
             return;
         }
+        if (current is null)
+        {
+            Begin(core, id, frames);
+            return;
+        }
+        // A anterior já foi cancelada e está parando (a página libera o pedido na hora; aqui, só quando a
+        // thread termina): este pedido espera ela terminar e então começa.
+        var queued = new Queued(id, frames);
+        _queued = queued;
+        _ = StartWhenStoppedAsync(current, queued);
+    }
+
+    /// <summary>Confere o modelo e a memória, cria o buffer compartilhado e o entrega à página.</summary>
+    private void Begin(CoreWebView2 core, string id, long frames)
+    {
         if (!File.Exists(ModelPath))
         {
             PostError(core, id, "O modelo da separação não está instalado (pasta ia do StageCue). Reinstale o StageCue.");
+            return;
+        }
+        if (MemoryShortage(frames) is { } shortage)
+        {
+            PostError(core, id, shortage);
             return;
         }
         CoreWebView2SharedBuffer buffer;
@@ -113,6 +154,36 @@ internal sealed class SeparationBridge
         {
             Release(job);
             PostError(core, id, "Não foi possível passar o áudio para a separação.");
+        }
+    }
+
+    /// <summary>
+    /// Espera a separação cancelada terminar (o modelo para entre uma operação e outra; se estava
+    /// carregando, termina de carregar), no máximo <see cref="StopWait"/>, e começa o pedido que
+    /// esperava. Roda na thread da janela.
+    /// </summary>
+    private async Task StartWhenStoppedAsync(Job previous, Queued queued)
+    {
+        try
+        {
+            await Task.WhenAny(previous.Finished.Task, Task.Delay(StopWait));
+            if (!ReferenceEquals(_queued, queued)) return; // a página cancelou, recarregou ou o app está fechando
+            _queued = null;
+            if (Core() is not { } core) return;
+            if (_job is not null)
+            {
+                PostError(core, queued.Id, "A separação anterior ainda está parando. Tente de novo em alguns segundos.");
+                return;
+            }
+            Begin(core, queued.Id, queued.Frames);
+        }
+        catch (Exception ex)
+        {
+            if (Core() is { } core) PostError(core, queued.Id, Describe(ex));
+        }
+        finally
+        {
+            if (ReferenceEquals(_queued, queued)) _queued = null; // nunca fica preso esperando
         }
     }
 
@@ -144,6 +215,12 @@ internal sealed class SeparationBridge
 
     private void Cancel(CoreWebView2 core, string id)
     {
+        if (_queued is { } queued && queued.Id == id)
+        {
+            _queued = null; // ainda esperava a anterior parar: nem começa
+            Post(core, new { type = Prefix + "canceled", id });
+            return;
+        }
         var job = _job;
         if (job is null || job.Id != id) return;
         if (job.Worker is not null)
@@ -160,6 +237,8 @@ internal sealed class SeparationBridge
     {
         string? error = null;
         var canceled = false;
+        // O processo todo abaixo do normal enquanto separa (as threads do ONNX Runtime e do Parallel.For também).
+        var priority = SystemResources.LowerProcessPriority();
         try
         {
             var audio = new UnmanagedPlanarAudio(address, size, job.Frames);
@@ -174,6 +253,10 @@ internal sealed class SeparationBridge
         catch (Exception ex)
         {
             error = Describe(ex);
+        }
+        finally
+        {
+            SystemResources.RestoreProcessPriority(priority); // sucesso, erro ou cancelamento
         }
         OnUi(() => Complete(job, canceled, error));
     }
@@ -209,6 +292,22 @@ internal sealed class SeparationBridge
             // Motor do WebView2 já fechado: nada a soltar.
         }
         job.Cancel.Dispose();
+        job.Finished.TrySetResult(); // o pedido que esperava esta parar pode começar
+    }
+
+    /// <summary>
+    /// Frase de recusa se a memória física livre não dá para o pico da separação: o áudio nos 4 planos
+    /// (16 bytes por quadro), o modelo e a folga. <c>null</c> = dá (ou o Windows não informou).
+    /// </summary>
+    private static string? MemoryShortage(long frames)
+    {
+        if (SystemResources.AvailablePhysicalMemory() is not { } available) return null;
+        var needed = frames * UnmanagedPlanarAudio.Planes * sizeof(float) + ModelBytes + SpareBytes;
+        if ((ulong)needed <= available) return null;
+        var neededText = (Math.Ceiling(needed / Gigabyte * 10) / 10).ToString("0.0", PtBr);
+        var availableText = (Math.Floor(available / Gigabyte * 10) / 10).ToString("0.0", PtBr);
+        return $"Falta memória para separar esta faixa: a separação precisa de cerca de {neededText} GB livres e há " +
+               $"{availableText} GB. Feche outros programas e tente de novo.";
     }
 
     private static string Describe(Exception ex) => ex switch
@@ -299,5 +398,20 @@ internal sealed class SeparationBridge
         public CancellationTokenSource Cancel { get; } = new();
         /// <summary>Thread da separação; <c>null</c> enquanto espera o áudio da página.</summary>
         public Thread? Worker { get; set; }
+        /// <summary>Completa quando o app solta a separação (fim, cancelamento ou erro).</summary>
+        public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    /// <summary>Pedido conferido esperando a separação cancelada parar (comparado por referência).</summary>
+    private sealed class Queued
+    {
+        public Queued(string id, long frames)
+        {
+            Id = id;
+            Frames = frames;
+        }
+
+        public string Id { get; }
+        public long Frames { get; }
     }
 }

@@ -11,11 +11,24 @@ licença dele. Os textos das licenças ficam em inglês, como os autores publica
 Modelo UVR-MDX-NET-Inst_HQ_4, da equipe do Ultimate Vocal Remover (UVR), licença MIT.
 https://github.com/Anjok07/ultimatevocalremovergui
 
-O arquivo do modelo vem da distribuição oficial do UVR
-(https://github.com/TRvlvr/model_repo, release "all_public_uvr_models"), sem
-modificação. A forma de usá-lo (STFT fora do modelo, trechos com sobreposição e
-soma ponderada, compensação) segue o código do UVR e os parâmetros publicados por
-ele em model_data_new.json.
+De onde vem a permissão para usar o modelo: do README do Ultimate Vocal Remover
+(https://github.com/Anjok07/ultimatevocalremovergui, arquivo README.md, seção
+"License"). Lá, os autores dizem que o código do UVR tem a licença MIT e pedem
+aos desenvolvedores de outros programas que usam os modelos do UVR que honrem
+essa licença dando o crédito ao UVR e aos seus desenvolvedores ("please honor
+the MIT license by providing credit to UVR and its developers"). O StageCue dá
+esse crédito junto do botão "Separar voz…" e na janela da separação, e reproduz
+abaixo a licença MIT do UVR.
+
+O arquivo do modelo é o da distribuição oficial do UVR, sem modificação
+(repositório https://github.com/TRvlvr/model_repo, release
+"all_public_uvr_models"):
+https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx
+SHA-256: 3C4B5B9B05090FDF238F38BA5046813982D50E2A652E9CB3324EA79720C3C9C8
+
+A forma de usá-lo (STFT fora do modelo, trechos com sobreposição e soma
+ponderada, compensação) segue o código do UVR e os parâmetros publicados por ele
+em model_data_new.json.
 
 MIT License
 
@@ -112,4 +125,47 @@ Redistributable para Visual Studio 2015-2022 e são "Distributable Code" segundo
 termos de licença do Microsoft Visual Studio. Vão sem modificação, na pasta do
 StageCue, junto do onnxruntime.dll que precisa delas, porque o StageCue instala só
 para o usuário atual, sem pedir administrador (o pacote vc_redist exigiria).
+Quem instala o StageCue aceita os termos de uso dele (TERMOS-DE-USO.txt, na pasta
+do StageCue), que também protegem a Microsoft, como esses termos pedem.
 Copyright (c) Microsoft Corporation. Todos os direitos reservados.
+
+
+5. SDK do Microsoft Edge WebView2 1.0.4370.26 (Microsoft.Web.WebView2.Core.dll,
+   Microsoft.Web.WebView2.WinForms.dll, WebView2Loader.dll)
+---------------------------------------------------------------------------------
+
+https://www.nuget.org/packages/Microsoft.Web.WebView2
+
+Abaixo, a licença que vem no pacote NuGet Microsoft.Web.WebView2 (LICENSE.txt). O
+NOTICE.txt do mesmo pacote trata de componentes de terceiros (ANTLR e
+StringTemplate) da ferramenta wv2winrt do SDK, que não vai no StageCue. O motor
+em si (Microsoft Edge WebView2 Runtime) não vem com o StageCue: é o que já está
+instalado no Windows.
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

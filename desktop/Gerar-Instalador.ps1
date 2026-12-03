@@ -8,7 +8,8 @@
   3. Separação de voz por IA: o modelo UVR-MDX-NET-Inst_HQ_4 (baixado uma vez da URL oficial
      para .cache\ia, fora do git, e conferido pelo SHA-256) vai para ia\, e as DLLs do Visual C++
      que o onnxruntime.dll usa vão junto dele (o instalador é por usuário, sem administrador).
-     As DLLs vêm da pasta Redist de um Visual Studio ou Build Tools com C++ (achado pelo vswhere).
+     As DLLs vêm da pasta Redist de um Visual Studio ou Build Tools com C++ (achado pelo vswhere),
+     na versão 14.40 ou mais nova.
   4. Inno Setup 6 empacota tudo num instalador em português.
   A versão vem do package.json. Roda no Windows PowerShell 5.1 e no PowerShell 7.
 .EXAMPLE
@@ -31,9 +32,18 @@ $modelUrl = 'https://github.com/TRvlvr/model_repo/releases/download/all_public_u
 $modelSha256 = '3C4B5B9B05090FDF238F38BA5046813982D50E2A652E9CB3324EA79720C3C9C8'
 # DLLs do Visual C++ que o onnxruntime.dll importa (msvcp140, msvcp140_1, vcruntime140, vcruntime140_1).
 $vcRuntime = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+# Versão mínima delas: o onnxruntime.dll 1.32 precisa do msvcp140 14.40 ou mais novo (Visual Studio 2022
+# 17.10); com uma DLL mais antiga ao lado dele, o app cai (AccessViolation) ao separar a voz.
+$vcMinimum = [version]'14.40'
 
 function Test-Sha256([string]$Path, [string]$Expected) {
   (Test-Path $Path) -and ((Get-FileHash $Path -Algorithm SHA256).Hash -eq $Expected)
+}
+
+# Versão de arquivo de uma DLL (a dos números, não o texto da FileVersion).
+function Get-FileVersion([string]$Path) {
+  $info = (Get-Item $Path).VersionInfo
+  New-Object Version $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart
 }
 
 # Baixa o modelo para o cache (pasta .cache\ia, ignorada pelo git) só se ainda não estiver lá, inteiro.
@@ -41,11 +51,22 @@ function Get-SeparationModel {
   $cache = Join-Path $root '.cache\ia'
   $model = Join-Path $cache $modelName
   if (Test-Sha256 $model $modelSha256) { return $model }
+  if (Test-Path $model) { Write-Host "O $modelName em $cache não confere (SHA-256): baixando de novo." }
   New-Item -ItemType Directory -Force $cache | Out-Null
   $partial = "$model.baixando"
   Write-Host "Baixando o modelo da separação de voz ($modelName, ~59 MB)..."
-  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-  Invoke-WebRequest -Uri $modelUrl -OutFile $partial -UseBasicParsing
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $modelUrl -OutFile $partial -UseBasicParsing
+  } catch {
+    Remove-Item $partial -Force -ErrorAction SilentlyContinue
+    throw ("Não foi possível baixar o modelo da separação de voz: $($_.Exception.Message)`n" +
+      "  URL: $modelUrl`n" +
+      "  Sem internet aqui? Baixe esse arquivo em outro computador e copie-o para`n" +
+      "  $model`n" +
+      "  (a pasta .cache\ia do projeto, com o nome $modelName). Depois, rode o script de novo:`n" +
+      "  ele confere o SHA-256 ($modelSha256) antes de usar o arquivo.")
+  }
   $hash = (Get-FileHash $partial -Algorithm SHA256).Hash
   if ($hash -ne $modelSha256) {
     Remove-Item $partial -Force
@@ -65,6 +86,16 @@ function Find-VcRuntime {
   }
   $newest = $folders | Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
   if (-not $newest) { throw 'DLLs do Visual C++ (pasta VC\Redist) não encontradas: instale o Visual Studio ou o Build Tools com C++.' }
+  foreach ($dll in @('msvcp140.dll', 'vcruntime140.dll')) {
+    $path = Join-Path $newest.FullName $dll
+    if (-not (Test-Path $path)) { throw "O $dll não está em $($newest.FullName): reinstale o Visual Studio ou o Build Tools com C++." }
+    $found = Get-FileVersion $path
+    if ($found -lt $vcMinimum) {
+      throw ("O $dll de $($newest.FullName) é da versão $found, mas o ONNX Runtime 1.32 precisa da $vcMinimum ou mais nova " +
+        "(com uma mais antiga, o StageCue cai ao separar a voz). Atualize o Visual Studio ou o Build Tools com C++ " +
+        "para a versão 2022 17.10 ou mais nova e rode o script de novo.")
+    }
+  }
   return $newest.FullName
 }
 
@@ -89,6 +120,7 @@ if (-not (Test-Path (Join-Path $app 'web\index.html'))) { throw 'A interface (we
 # Separação de voz: o modelo em ia\ e as DLLs do Visual C++ junto do onnxruntime.dll.
 if (-not (Test-Path (Join-Path $app 'onnxruntime.dll'))) { throw 'O onnxruntime.dll não entrou no app.' }
 if (-not (Test-Path (Join-Path $app 'AVISOS-DE-TERCEIROS.txt'))) { throw 'Os avisos de terceiros não entraram no app.' }
+if (-not (Test-Path (Join-Path $app 'TERMOS-DE-USO.txt'))) { throw 'Os termos de uso não entraram no app.' }
 $ia = Join-Path $app 'ia'
 New-Item -ItemType Directory -Force $ia | Out-Null
 Copy-Item $model $ia

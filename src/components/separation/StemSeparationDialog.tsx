@@ -8,7 +8,9 @@ import {
   useStemSeparation,
   type SeparationState,
 } from '../../services/stemSeparation'
+import { emendsNext } from '../../services/stemCues'
 import { quoted } from '../../store/editLabels'
+import { useProjectStore } from '../../store/projectStore'
 import { Modal } from '../common/Modal'
 
 const primaryButton = 'h-10 rounded-md bg-select px-6 font-display text-lg font-semibold text-white hover:brightness-110'
@@ -33,6 +35,10 @@ export function StemSeparationDialog() {
 }
 
 function Decision({ state }: { state: SeparationState }) {
+  const emends = useProjectStore((s) => {
+    const cue = s.project?.cues.find((item) => item.id === state.cueId)
+    return cue ? emendsNext(cue) : false
+  })
   return (
     <Modal
       title="Separar voz e instrumental"
@@ -61,7 +67,7 @@ function Decision({ state }: { state: SeparationState }) {
       }
     >
       {state.phase === 'confirm' ? (
-        <Confirm name={state.cueName} />
+        <Confirm name={state.cueName} emends={emends} />
       ) : (
         <p role="alert" className="flex items-start gap-2 text-[1rem] text-ink">
           <TriangleExclamationPoint size={18} className="mt-0.5 shrink-0 text-stop" aria-hidden />
@@ -72,7 +78,7 @@ function Decision({ state }: { state: SeparationState }) {
   )
 }
 
-function Confirm({ name }: { name: string }) {
+function Confirm({ name, emends }: { name: string; emends: boolean }) {
   const base = name.trim() || 'Faixa'
   return (
     <div className="flex flex-col gap-3 text-[1rem]">
@@ -80,10 +86,19 @@ function Confirm({ name }: { name: string }) {
         <MicVocal size={18} className="mt-1 shrink-0 text-dim" aria-hidden />
         <span>
           A IA separa a voz do instrumental de {quoted(name)} e cria duas faixas novas logo depois dela:{' '}
-          <strong>{base} (instrumental)</strong> e <strong>{base} (voz)</strong>, com os mesmos ajustes. A faixa
-          original não muda, e Desfazer tira as duas de uma vez.
+          <strong>{base} (instrumental)</strong> e <strong>{base} (voz)</strong>, com os mesmos ajustes
+          {emends ? ', menos “Emendar na próxima”' : ''}. A faixa original não muda, e Desfazer tira as duas de uma vez.
         </span>
       </p>
+      {emends && (
+        <p className="flex items-start gap-2 text-sm">
+          <TriangleExclamationPoint size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
+          <span>
+            {quoted(name)} emenda na próxima: depois da separação, a próxima passa a ser{' '}
+            <strong>{base} (instrumental)</strong>. Confira a ordem do roteiro.
+          </span>
+        </p>
+      )}
       <p className="text-sm text-dim">
         Leva alguns minutos (uma música de 4 min leva de 1 a 5 min, conforme o computador) e usa bastante o
         processador. Só roda no modo edição, com tudo em silêncio: tocar algo ou entrar no ao vivo cancela na hora.

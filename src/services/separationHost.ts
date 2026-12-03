@@ -27,13 +27,21 @@ interface WebViewWithBuffers {
 
 let desktopHost: SeparationHost | null | undefined
 
+const currentWebView = (): WebViewWithBuffers | undefined =>
+  typeof window === 'undefined'
+    ? undefined
+    : (window as unknown as { chrome?: { webview?: WebViewWithBuffers } }).chrome?.webview
+
+/**
+ * Dentro do app de Windows (WebView2), com ou sem buffers compartilhados. Com um WebView2 Runtime
+ * antigo (antes do 1.0.1661) o app abre, mas a separação não roda: `desktopSeparationHost()` é `null`.
+ */
+export const insideDesktopApp = (): boolean => currentWebView() !== undefined
+
 /** O canal do WebView2 do app de Windows (um só); `null` no navegador ou num WebView2 sem buffers compartilhados. */
 export function desktopSeparationHost(): SeparationHost | null {
   if (desktopHost !== undefined) return desktopHost
-  const webview =
-    typeof window === 'undefined'
-      ? undefined
-      : (window as unknown as { chrome?: { webview?: WebViewWithBuffers } }).chrome?.webview
+  const webview = currentWebView()
   if (!webview || typeof webview.releaseBuffer !== 'function') {
     desktopHost = null
     return null

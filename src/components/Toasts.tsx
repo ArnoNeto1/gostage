@@ -4,7 +4,7 @@ import { useUiStore, type Toast } from '../store/uiStore'
 
 const AUTO_DISMISS_MS = 6000
 
-/** Avisos do sistema. Erros ficam até o operador dispensar; o resto some sozinho. */
+/** Avisos do sistema. Erros (e avisos marcados para ficar) ficam até o operador dispensar; o resto some sozinho. */
 export function Toasts() {
   const toasts = useUiStore((s) => s.toasts)
   return (
@@ -19,7 +19,7 @@ export function Toasts() {
 function ToastItem({ toast }: { toast: Toast }) {
   const dismiss = useUiStore((s) => s.dismissToast)
   useEffect(() => {
-    if (toast.level === 'error') return
+    if (toast.level === 'error' || toast.sticky) return
     const id = window.setTimeout(() => dismiss(toast.id), AUTO_DISMISS_MS)
     return () => window.clearTimeout(id)
   }, [toast, dismiss])
