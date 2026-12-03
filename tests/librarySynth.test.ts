@@ -131,7 +131,7 @@ describe('sons sintetizados da biblioteca', () => {
   })
 
   it('são determinísticos: gerar de novo dá as mesmas amostras', () => {
-    for (const id of ['sino', 'gongo', 'campainha', 'ruido-rosa'] as const) {
+    for (const id of ['gongo', 'campainha', 'ruido-rosa'] as const) {
       const again = SYNTHS[id]()
       expect(again.channels[0], id).toEqual(render(id).channels[0])
       expect(again.channels[1], id).toEqual(render(id).channels[1])

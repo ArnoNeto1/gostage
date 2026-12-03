@@ -15,7 +15,6 @@ import {
   rmsOf,
   scale,
   seeded,
-  shape,
   silence,
   type Stereo,
 } from './dsp'
@@ -31,7 +30,7 @@ export const LIBRARY_CEILING_DB = -1.5
 /** Nível dos sinais de passagem de som (dBFS): o seno no pico, o ruído rosa no RMS. */
 export const ALIGNMENT_DBFS = -18
 
-export type SynthId = 'sino' | 'gongo' | 'campainha' | 'ding' | 'contagem' | 'buzina' | 'tom-1khz' | 'ruido-rosa'
+export type SynthId = 'gongo' | 'campainha' | 'ding' | 'contagem' | 'tom-1khz' | 'ruido-rosa'
 
 const dbToGain = (db: number): number => 10 ** (db / 20)
 
@@ -41,40 +40,6 @@ function finish(audio: Stereo, fadeInSeconds: number, fadeOutSeconds: number): S
   fadeOut(audio, fadeOutSeconds)
   normalizeLoudness(audio, LIBRARY_LUFS, LIBRARY_CEILING_DB)
   return audio
-}
-
-/**
- * Parciais de um sino de bronze, em razão da prima (escala de sino de igreja): [razão, amplitude,
- * T60 (s), batimento (Hz), pan]. Bordão, prima, terça menor (a "cor" de sino), quinta, nominal e os
- * agudos, que somem antes.
- */
-const BELL: readonly (readonly [number, number, number, number, number])[] = [
-  [0.5, 0.45, 6.5, 0.7, 0],
-  [1, 0.4, 5, 0.9, -0.15],
-  [1.183, 0.6, 4.2, 1.6, 0.2],
-  [1.506, 0.18, 2.8, 0, -0.25],
-  [2, 1, 3.6, 1.1, 0.05],
-  [2.514, 0.32, 1.8, 0, -0.3],
-  [2.662, 0.2, 1.6, 2.1, 0.3],
-  [3.011, 0.25, 1.4, 0, -0.2],
-  [4.166, 0.2, 0.9, 0, 0.25],
-  [5.433, 0.1, 0.6, 0, -0.15],
-  [6.796, 0.06, 0.42, 0, 0.15],
-  [8.215, 0.035, 0.3, 0, 0],
-]
-
-/** Sino de bronze em Dó 5, uma badalada (4 s). */
-function sino(): Stereo {
-  const audio = silence(4)
-  const prime = 523.25
-  const random = seeded(101)
-  for (const [ratio, amp, t60, beat, pan] of BELL) {
-    // Fases sorteadas: as parciais não chegam ao pico juntas e sobra nível para o corpo do som.
-    addDoublet(audio, { freq: prime * ratio, amp, t60, pan, phase: random() * 2 * Math.PI }, beat)
-  }
-  // O badalo no bronze: um "tim" curto e agudo por cima.
-  addNoiseBurst(audio, { level: 0.12, t60: 0.04, filter: bandPass(3500, 0.7) }, random)
-  return finish(audio, 0.0015, 0.9)
 }
 
 /** Gongo grave em Ré 2 (6 s): parciais inarmônicas que "florescem" depois do golpe e um chiado metálico. */
@@ -173,25 +138,6 @@ function contagem(): Stereo {
   return finish(audio, 0.001, 0.001)
 }
 
-/** Buzina de erro (1 s): dois pulsos graves em trítono (Fá♯ 2 e Dó 3), ásperos, abafados acima de ~2,4 kHz. */
-function buzina(): Stereo {
-  const audio = silence(1)
-  for (const [fundamental, pan] of [
-    [92.5, -0.12],
-    [130.81, 0.12],
-  ] as const) {
-    // Pulso de 30%: harmônicos pares e ímpares em fase (cosseno), o que dá o "zumbido" de buzina.
-    for (let k = 1; fundamental * k < 9000; k++) {
-      const freq = fundamental * k
-      const amp = (Math.abs(Math.sin(Math.PI * k * 0.3)) / k) * (1 / Math.sqrt(1 + (freq / 2400) ** 4))
-      addMode(audio, { freq, amp, t60: Number.POSITIVE_INFINITY, pan, phase: Math.PI / 2 })
-    }
-  }
-  // Ataque de 8 ms, cai 1,5 dB enquanto soa e sai em 80 ms.
-  shape(audio, (t) => Math.min(raisedCosine(t, 0.008), raisedCosine(1 - t, 0.08)) * dbToGain(-1.5 * t))
-  return finish(audio, 0.001, 0.001)
-}
-
 /** Tom de 1 kHz a −18 dBFS de pico (10 s), igual nos dois canais: o nível de alinhamento da mesa. */
 function tom1khz(): Stereo {
   const audio = silence(10)
@@ -225,12 +171,10 @@ function ruidoRosa(): Stereo {
 
 /** As receitas, pelo id do som no catálogo. */
 export const SYNTHS: Readonly<Record<SynthId, () => Stereo>> = {
-  sino,
   gongo,
   campainha,
   ding,
   contagem,
-  buzina,
   'tom-1khz': tom1khz,
   'ruido-rosa': ruidoRosa,
 }

@@ -35,23 +35,23 @@ afterEach(async () => {
 
 describe('"Usar" um som da biblioteca', () => {
   it('slot vazio: grava o WAV no evento e cria o efeito com o nome e a cor da categoria; Desfazer tira, Refazer põe', async () => {
-    const result = await assignLibrarySound(sound('sino'), { kind: 'pad', bank: 'A', slot: 0 })
+    const result = await assignLibrarySound(sound('ding'), { kind: 'pad', bank: 'A', slot: 0 })
 
     expect(result.kind).toBe('pad')
     const [pad] = pads()
-    expect(pad).toMatchObject({ bank: 'A', slot: 0, name: 'Sino', color: 'cyan', mode: 'overlap', loop: false })
+    expect(pad).toMatchObject({ bank: 'A', slot: 0, name: 'Ding', color: 'cyan', mode: 'overlap', loop: false })
     expect(pad.assetId).toBe(result.asset.id)
     // O áudio entrou no evento como qualquer importado: banco, store e motor (pronto para virar efeito).
     const stored = await getAsset(result.asset.id)
-    expect(stored).toMatchObject({ name: 'Sino (biblioteca).wav', mimeType: 'audio/wav', duration: 4, projectId: store().project?.id })
-    expect(stored?.blob.size).toBe(44 + 4 * 48_000 * 4)
-    expect(store().assets[result.asset.id]?.name).toBe('Sino (biblioteca).wav')
+    expect(stored).toMatchObject({ name: 'Ding (biblioteca).wav', mimeType: 'audio/wav', duration: 1.5, projectId: store().project?.id })
+    expect(stored?.blob.size).toBe(44 + 1.5 * 48_000 * 4)
+    expect(store().assets[result.asset.id]?.name).toBe('Ding (biblioteca).wav')
     expect(AudioEngine.get().registry.isPadAsset(result.asset.id)).toBe(true)
 
     expect(store().undo()).toBe('Criar efeito A1')
     expect(pads()).toEqual([])
     expect(store().redo()).toBe('Criar efeito A1')
-    expect(pads()[0]).toMatchObject({ name: 'Sino', assetId: result.asset.id })
+    expect(pads()[0]).toMatchObject({ name: 'Ding', assetId: result.asset.id })
   })
 
   it('efeito existente (editor do efeito): troca o áudio e o nome num passo só, o resto fica; Desfazer volta os dois', async () => {
@@ -323,12 +323,12 @@ describe('arquivo do PC e biblioteca no mesmo efeito (nome de um som, áudio de 
   it('um som da biblioteca entrou enquanto o arquivo importava: o arquivo não entra (nem decodifica) e avisa', async () => {
     store().setPad('A', 0, { assetId: 'velho', name: 'Abertura' })
     const importing = assignPadFromFile('A', 0, mp3('Valsa.mp3'))
-    const sino = await assignLibrarySound(sound('sino'), { kind: 'pad', bank: 'A', slot: 0 })
+    const ding = await assignLibrarySound(sound('ding'), { kind: 'pad', bank: 'A', slot: 0 })
     finishReading()
 
     expect(await importing).toBe(false)
     expect(pads()).toHaveLength(1)
-    expect(pads()[0]).toMatchObject({ name: 'Sino', assetId: sino.asset.id })
+    expect(pads()[0]).toMatchObject({ name: 'Ding', assetId: ding.asset.id })
     expect(useUiStore.getState().toasts[0]).toMatchObject({
       level: 'warning',
       message: '"Valsa.mp3" não entrou: o efeito A1 mudou durante a importação',

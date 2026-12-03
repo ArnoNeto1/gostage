@@ -112,7 +112,7 @@ const FILE_SOUNDS: readonly FileSound[] = [
     credit: 'eXpl0it3r, OpenGameArt',
     hint: 'Salão cheio aplaudindo; dá para repetir',
   },
-  { id: 'ovacao', name: 'Ovação', category: 'publico', origin: 'ia', file: 'ovacao.ogg', duration: 7.6, license: AI_LICENSE, credit: AI_SFX, hint: 'Aplausos com gritos e assobios' },
+  { id: 'ovacao', name: 'Ovação', category: 'publico', origin: 'ia', file: 'ovacao.ogg', duration: 7.8, license: AI_LICENSE, credit: AI_SFX, hint: 'Aplausos com gritos e assobios' },
   { id: 'risadas', name: 'Risadas', category: 'publico', origin: 'ia', file: 'risadas.ogg', duration: 4.8, license: AI_LICENSE, credit: AI_SFX, hint: 'Plateia rindo, sobe e acalma' },
   {
     id: 'rufar',
@@ -139,7 +139,7 @@ const FILE_SOUNDS: readonly FileSound[] = [
   { id: 'suspense', name: 'Suspense', category: 'tensao', origin: 'ia', file: 'suspense.ogg', duration: 5.4, license: AI_LICENSE, credit: AI_SFX, hint: 'Cresce até o ápice, para o anúncio' },
   { id: 'impacto', name: 'Impacto', category: 'tensao', origin: 'ia', file: 'impacto.ogg', duration: 3, license: AI_LICENSE, credit: AI_SFX, hint: 'Golpe grave de cinema' },
   { id: 'whoosh', name: 'Whoosh', category: 'tensao', origin: 'ia', file: 'whoosh.ogg', duration: 1.4, license: AI_LICENSE, credit: AI_SFX, hint: 'Passagem rápida de ar, para transição' },
-  { id: 'fanfarra', name: 'Fanfarra', category: 'celebracao', origin: 'ia', file: 'fanfarra.ogg', duration: 4.8, license: AI_LICENSE, credit: AI_SFX, hint: 'Trompetes e tímpanos de formatura' },
+  { id: 'fanfarra', name: 'Fanfarra', category: 'celebracao', origin: 'ia', file: 'fanfarra.ogg', duration: 4.9, license: AI_LICENSE, credit: AI_SFX, hint: 'Trompetes de formatura' },
   { id: 'tada', name: 'Ta-dá', category: 'celebracao', origin: 'ia', file: 'tada.ogg', duration: 2, license: AI_LICENSE, credit: AI_SFX, hint: 'Duas notas de metais, para anunciar quem ganhou' },
   {
     id: 'vinheta',
@@ -152,14 +152,14 @@ const FILE_SOUNDS: readonly FileSound[] = [
     credit: AI_SFX,
     hint: 'Cordas e sinos, para chamar o nome do formando',
   },
-  { id: 'brilho', name: 'Brilho', category: 'celebracao', origin: 'ia', file: 'brilho.ogg', duration: 1.6, license: AI_LICENSE, credit: AI_SFX, hint: 'Sininhos mágicos subindo' },
+  { id: 'brilho', name: 'Brilho', category: 'celebracao', origin: 'ia', file: 'brilho.ogg', duration: 1.6, license: AI_LICENSE, credit: AI_SFX, hint: 'Sininhos mágicos' },
   {
     id: 'contagem-falada',
     name: 'Contagem falada',
     category: 'sinais',
     origin: 'ia',
     file: 'contagem-falada.ogg',
-    duration: 2.7,
+    duration: 2.8,
     license: AI_LICENSE,
     credit: 'ElevenLabs, voz Rômulo Franklin',
     hint: 'Voz: “Três… dois… um!”',
@@ -167,7 +167,6 @@ const FILE_SOUNDS: readonly FileSound[] = [
 ]
 
 const SYNTHESIZED: readonly SynthSound[] = [
-  { id: 'sino', name: 'Sino', category: 'sinais', origin: 'sintetizado', duration: 4, hint: 'Uma badalada de sino de bronze' },
   {
     id: 'gongo',
     name: 'Gongo',
@@ -192,14 +191,6 @@ const SYNTHESIZED: readonly SynthSound[] = [
     origin: 'sintetizado',
     duration: 4,
     hint: 'Três bipes curtos e um longo',
-  },
-  {
-    id: 'buzina',
-    name: 'Buzina de erro',
-    category: 'sinais',
-    origin: 'sintetizado',
-    duration: 1,
-    hint: 'Grave e áspera, de resposta errada',
   },
   {
     id: 'tom-1khz',
@@ -253,7 +244,7 @@ export function libraryGroupsFor(kind: 'pad' | 'cue'): ReturnType<typeof library
 /** Endereço do arquivo de um som, relativo à página (funciona no navegador, no app instalado e no de Windows). */
 export const libraryFileUrl = (sound: FileSound): string => `${LIBRARY_FOLDER}/${encodeURIComponent(sound.file)}`
 
-/** Nome do áudio gravado no evento: "Sino (biblioteca).wav" (vai assim nas cópias de segurança). */
+/** Nome do áudio gravado no evento: "Gongo (biblioteca).wav" (vai assim nas cópias de segurança). */
 export function libraryAssetName(sound: LibrarySound): string {
   const extension = sound.origin === 'sintetizado' ? '.wav' : fileExtension(sound.file)
   return `${sound.name} (biblioteca)${extension}`

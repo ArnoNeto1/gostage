@@ -31,7 +31,7 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 - **Prévia no fone**, sem o público ouvir.
 - **Separar voz e instrumental** por inteligência artificial, no próprio computador (só no app de Windows).
 - **Vídeos** MP4, M4V e MOV no roteiro e nos efeitos: só o som entra (vídeos de até 20 minutos e 600 MB).
-- **Biblioteca de efeitos** com 22 sons prontos, que tocam sem internet: aplausos, ovação, rufar, fanfarra, sinos, contagem, tom de teste e ruído rosa para a passagem de som.
+- **Biblioteca de efeitos** com 20 sons prontos, que tocam sem internet: aplausos, ovação, rufar, fanfarra, gongo, contagem, tom de teste e ruído rosa para a passagem de som.
 - **Desfazer e refazer**, **roteiro para imprimir** e **checagem antes do evento**.
 - **Cópia de segurança**: exportar e importar o evento num arquivo `.gostage.zip` (as cópias `.stagecue.zip` antigas também entram), e cópia automática numa pasta (pendrive, outro disco ou nuvem).
 

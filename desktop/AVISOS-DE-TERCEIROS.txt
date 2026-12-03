@@ -174,8 +174,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 6. Biblioteca de efeitos (janela "Biblioteca")
 -----------------------------------------------
 
-Os sons sintetizados da biblioteca (sino, gongo, campainha de escola, ding,
-contagem com bipes, buzina de erro, tom de 1 kHz e ruído rosa) são gerados na
+Os sons sintetizados da biblioteca (gongo, campainha de escola, ding,
+contagem com bipes, tom de 1 kHz e ruído rosa) são gerados na
 hora pelo próprio GoStage, a partir do código dele: não são de terceiros e não
 há arquivo de som por trás deles.
 

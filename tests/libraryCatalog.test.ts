@@ -150,7 +150,7 @@ describe('catálogo da biblioteca', () => {
     const synthesized = LIBRARY_SOUNDS.filter((sound) => sound.origin === 'sintetizado')
     for (const sound of synthesized) expect(isSynthId(sound.id), sound.id).toBe(true)
     expect(synthesized.map((sound) => sound.id).sort()).toEqual(
-      ['buzina', 'campainha', 'contagem', 'ding', 'gongo', 'ruido-rosa', 'sino', 'tom-1khz'].sort(),
+      ['campainha', 'contagem', 'ding', 'gongo', 'ruido-rosa', 'tom-1khz'].sort(),
     )
   })
 
@@ -178,9 +178,9 @@ describe('catálogo da biblioteca', () => {
   })
 
   it('origem em pt-BR ao lado do nome e o nome do áudio gravado no evento', () => {
-    const sino = LIBRARY_SOUNDS.find((sound) => sound.id === 'sino') as LibrarySound
-    expect(soundCredit(sino)).toBe('Sintetizado pelo GoStage')
-    expect(libraryAssetName(sino)).toBe('Sino (biblioteca).wav')
+    const gongo = LIBRARY_SOUNDS.find((sound) => sound.id === 'gongo') as LibrarySound
+    expect(soundCredit(gongo)).toBe('Sintetizado pelo GoStage')
+    expect(libraryAssetName(gongo)).toBe('Gongo (biblioteca).wav')
     const recording: FileSound = {
       id: 'aplausos',
       name: 'Aplausos',

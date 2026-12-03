@@ -297,16 +297,6 @@ export function fadeOut(audio: Stereo, seconds: number): void {
   }
 }
 
-/** Multiplica cada amostra por `gain(t)` (t em segundos). */
-export function shape(audio: Stereo, gain: (t: number) => number): void {
-  const [left, right] = audio.channels
-  for (let n = 0; n < left.length; n++) {
-    const g = gain(n / audio.rate)
-    left[n] *= g
-    right[n] *= g
-  }
-}
-
 export function peakOf(audio: Stereo): number {
   let peak = 0
   for (const data of audio.channels) for (const v of data) peak = Math.max(peak, Math.abs(v))
