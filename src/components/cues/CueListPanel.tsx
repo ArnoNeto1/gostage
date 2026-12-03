@@ -1,7 +1,8 @@
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ListMusic, Plus, RotateCcw } from 'lucide-react'
+import { ListMusic, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { redoEdit, undoEdit } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
 import { addCuesFromFiles } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
@@ -11,7 +12,8 @@ import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
-import { TextButton } from '../common/buttons'
+import { IconButton, TextButton } from '../common/buttons'
+import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
 import { GoButton } from './GoButton'
 
@@ -105,12 +107,12 @@ export function CueListPanel() {
         <span className="text-sm text-dim">
           {cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, {formatDuration(totalSeconds)} no total
         </span>
-        {!live && (
-          <div className="ml-auto flex items-center gap-2">
-            <ResetPlayedButton />
-            <AddAudioButton progress={progress} onFiles={importFiles} />
-          </div>
-        )}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {!live && <UndoRedoButtons />}
+          {!live && <ResetPlayedButton />}
+          <PrintButton />
+          {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
+        </div>
       </div>
       <div className="px-3 pt-3">
         <GoButton />
@@ -161,6 +163,33 @@ function AddAudioButton({ progress, onFiles }: { progress: string | null; onFile
           onFiles(files)
         }}
       />
+    </>
+  )
+}
+
+/**
+ * Desfazer/Refazer (modo edição). Só os ícones, para o cabeçalho caber numa linha num notebook de
+ * 1366 px; o nome do botão e a dica dizem o que será desfeito ou refeito.
+ */
+function UndoRedoButtons() {
+  const undoLabel = useProjectStore((s) => s.history.past.at(-1)?.label ?? null)
+  const redoLabel = useProjectStore((s) => s.history.future.at(-1)?.label ?? null)
+  return (
+    <>
+      <IconButton
+        label={undoLabel === null ? 'Desfazer (nada para desfazer)' : `Desfazer: ${undoLabel} (Ctrl+Z)`}
+        disabled={undoLabel === null}
+        onClick={() => void undoEdit()}
+      >
+        <Undo2 size={17} aria-hidden />
+      </IconButton>
+      <IconButton
+        label={redoLabel === null ? 'Refazer (nada para refazer)' : `Refazer: ${redoLabel} (Ctrl+Y)`}
+        disabled={redoLabel === null}
+        onClick={() => void redoEdit()}
+      >
+        <Redo2 size={17} aria-hidden />
+      </IconButton>
     </>
   )
 }

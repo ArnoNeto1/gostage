@@ -84,4 +84,6 @@ export async function createDemoEvent(onProgress?: (message: string) => void): P
     padAssets.push(assetId)
   }
   AudioEngine.get().preparePads(padAssets)
+  // A demonstração chega pronta, como um evento recém-aberto: montar não vira passos de Desfazer.
+  useProjectStore.getState().clearHistory()
 }

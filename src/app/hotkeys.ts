@@ -13,6 +13,8 @@ export type KeyAction =
   | 'selectNext'
   | 'selectPrev'
   | 'help'
+  | 'undo'
+  | 'redo'
   | PadKeyAction
 
 /** Teclas dos pads do banco ativo: 1–9, 0, Q, W — e o teclado numérico como atalho extra. */
@@ -62,8 +64,12 @@ export interface KeyEventLike {
 
 export interface HotkeyContext {
   focus: FocusKind
-  /** Um modal (ex.: editor de cue) está aberto. */
+  /** Uma janela (editor de faixa ou de efeito, eventos, guia, impressão) está aberta. */
   modalOpen: boolean
+  /** A janela aberta é o editor de uma faixa ou de um efeito: lá Desfazer/Refazer também valem. */
+  editorOpen: boolean
+  /** Modo ao vivo: nada muda o roteiro, então Desfazer/Refazer não agem. */
+  live: boolean
   duckMode: DuckMode
   /** Passador de slides ligado nesta máquina: PageDown = TOCAR, PageUp = faixa anterior. */
   presenterRemote: boolean
@@ -74,7 +80,10 @@ export interface HotkeyContext {
  * - Shift+Esc (PANIC) funciona sempre, até dentro de campos de texto; Esc sozinho nunca dispara nada.
  * - Foco em campo de texto ou modal aberto: nenhum outro atalho age.
  * - Repetição automática da tecla é ignorada (segurar Espaço não dispara várias cues).
- * - Teclas com Ctrl/Alt/Cmd ficam com o navegador (Ctrl+F, Ctrl+D...).
+ * - Teclas com Ctrl/Alt/Cmd ficam com o navegador (Ctrl+F, Ctrl+D...), menos Desfazer e Refazer.
+ * - Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac): só no modo edição; num campo
+ *   de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de faixa/efeito os deixa
+ *   valer (é onde a maioria das edições acontece, e os sliders de lá não têm desfazer próprio).
  * - PageDown/PageUp (passador de slides) só agem com a opção ligada; desligada, ficam com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
@@ -83,6 +92,14 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
   if (e.type === 'keyup') {
     // Soltar D sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava.
     return e.code === 'KeyD' && ctx.duckMode === 'push' ? 'duckRelease' : null
+  }
+  // Ctrl+Alt é o AltGr do Windows (caracteres especiais): nunca é Desfazer/Refazer.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const letter = letterOf(e)
+    if (letter === 'z' || letter === 'y') {
+      if (ctx.live || ctx.focus === 'text' || e.repeat || (ctx.modalOpen && !ctx.editorOpen)) return null
+      return letter === 'z' && !e.shiftKey ? 'undo' : 'redo'
+    }
   }
   if (ctx.focus === 'text' || ctx.modalOpen) return null
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return null
@@ -110,6 +127,16 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
       return slot === undefined ? null : `pad:${slot}`
     }
   }
+}
+
+/**
+ * Letra da tecla pelo caractere que ela produz (Ctrl+Z é o Z de qualquer teclado latino, onde quer
+ * que ele fique); em teclado não latino, pela posição.
+ */
+function letterOf(e: KeyEventLike): string {
+  const key = e.key.toLowerCase()
+  if (/^[a-z]$/.test(key)) return key
+  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : ''
 }
 
 const TEXT_INPUT_TYPES = new Set([

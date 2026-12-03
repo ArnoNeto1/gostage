@@ -1,0 +1,141 @@
+import { autoEndFade, playRegion } from '../audio/decisions'
+import { PAD_MODE_LABEL, TAGS, padHotkey } from '../domain/defaults'
+import type { AssetMeta, Cue, Pad, PadBank, Project } from '../domain/types'
+import { formatDuration } from '../lib/time'
+
+// Roteiro para imprimir (funções puras, testadas em tests/printSheet.test.ts): o que vai na folha
+// do mestre de cerimônias e do diretor, já em texto pronto.
+
+/** Uma faixa do roteiro na folha. */
+export interface PrintCue {
+  /** "01", "02"... (a mesma numeração da tela). */
+  number: string
+  name: string
+  /** Etiqueta: "Entrada", "Hino"... */
+  tag: string
+  /** Nota de deixa ('' = sem nota). */
+  note: string
+  hasAudio: boolean
+  /** Duração do trecho que toca ("3:25"; "—" se desconhecida). */
+  duration: string
+  /** Como entra: "Sobrepor", "Abaixar as anteriores", "Transição cruzada (4 s)"... */
+  enters: string
+  /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Emendar na próxima (6 s)". */
+  exits: string
+}
+
+/** Um efeito da mesa na folha. */
+export interface PrintPad {
+  bank: PadBank
+  /** Tecla de atalho: "1"... "0", "Q", "W". */
+  key: string
+  name: string
+  /** "Sobrepor", "Recomeçar" ou "Liga-desliga". */
+  mode: string
+  loop: boolean
+  hasAudio: boolean
+  /** Duração do trecho com décimos ("0:02,5"; "—" se desconhecida). */
+  duration: string
+}
+
+export interface PrintSheet {
+  eventName: string
+  /** "3 de dezembro de 2026, 14:32". */
+  printedAt: string
+  /** "1 faixa", "12 faixas". */
+  cueCount: string
+  /** Soma dos trechos (a mesma conta do cabeçalho do roteiro). */
+  totalDuration: string
+  cues: PrintCue[]
+  /** Efeitos por banco e tecla. */
+  pads: PrintPad[]
+}
+
+/** Segundos curtos, à brasileira: "4 s", "1,5 s". */
+export function seconds(value: number): string {
+  return `${value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`
+}
+
+/** Como a faixa entra: a transição sobre o que já toca e, se houver, a entrada gradual. */
+export function cueEnters(cue: Pick<Cue, 'transition' | 'fadeIn' | 'crossfadeDuration'>): string {
+  // Na transição cruzada, a entrada dura o mesmo que a saída das outras (a entrada gradual não vale).
+  if (cue.transition === 'crossfade') return `Transição cruzada (${seconds(cue.crossfadeDuration)})`
+  const base = cue.transition === 'fadeOutOthers' ? 'Abaixar as anteriores' : 'Sobrepor'
+  return cue.fadeIn > 0 ? `${base} · Entrada gradual (${seconds(cue.fadeIn)})` : base
+}
+
+/**
+ * Como a faixa sai: repetindo, só sai quando o operador abaixar; com a emenda, a próxima entra
+ * sozinha; com o Fim do trecho antes do fim do arquivo, sai com a saída gradual; senão, toca até o fim.
+ */
+export function cueExits(
+  cue: Pick<Cue, 'loop' | 'autoFollow' | 'autoFollowSeconds' | 'trimIn' | 'trimOut' | 'fadeOut'>,
+  duration: number,
+): string {
+  if (cue.loop) return 'Repetir (até abaixar)'
+  if (cue.autoFollow) return `Emendar na próxima (${seconds(cue.autoFollowSeconds)})`
+  const fade = autoEndFade(playRegion(duration, cue.trimIn, cue.trimOut), cue.trimOut, duration, cue.fadeOut)
+  return fade > 0 ? `Saída gradual (${seconds(fade)})` : 'Até o fim'
+}
+
+/** Duração do trecho: "3:25" (ou "0:02,5" com décimos); desconhecida = "—". */
+export function regionDuration(length: number, tenths = false): string {
+  if (!Number.isFinite(length) || length <= 0) return '—'
+  return tenths ? formatDuration(length, { tenths: true }).replace('.', ',') : formatDuration(length)
+}
+
+type Assets = Readonly<Record<string, AssetMeta>>
+
+const durationOf = (assets: Assets, assetId: string | null): number => (assetId ? (assets[assetId]?.duration ?? 0) : 0)
+
+/** Duração (s) do trecho que a faixa toca; infinita se não dá para saber. */
+const cueLength = (cue: Cue, assets: Assets): number =>
+  playRegion(durationOf(assets, cue.assetId), cue.trimIn, cue.trimOut).length
+
+function printCue(cue: Cue, index: number, assets: Assets): PrintCue {
+  return {
+    number: String(index + 1).padStart(2, '0'),
+    name: cue.name.trim() || 'Sem nome',
+    tag: TAGS[cue.tag].label,
+    note: cue.note.trim(),
+    hasAudio: cue.assetId !== null,
+    duration: regionDuration(cueLength(cue, assets)),
+    enters: cueEnters(cue),
+    exits: cueExits(cue, durationOf(assets, cue.assetId)),
+  }
+}
+
+function printPad(pad: Pad, assets: Assets): PrintPad {
+  const { length } = playRegion(durationOf(assets, pad.assetId), pad.trimIn, pad.trimOut)
+  return {
+    bank: pad.bank,
+    key: padHotkey(pad.slot),
+    name: pad.name.trim() || 'Sem nome',
+    mode: PAD_MODE_LABEL[pad.mode],
+    loop: pad.loop,
+    hasAudio: pad.assetId !== null,
+    duration: regionDuration(length, true),
+  }
+}
+
+/** Monta a folha do evento aberto. `now` é o momento da impressão (data no cabeçalho). */
+export function buildPrintSheet(project: Project, assets: Assets, now: Date): PrintSheet {
+  const total = project.cues.reduce((sum, cue) => {
+    const length = cueLength(cue, assets)
+    return Number.isFinite(length) ? sum + length : sum
+  }, 0)
+  const pads = project.pads
+    .slice()
+    .sort((a, b) => a.bank.localeCompare(b.bank) || a.slot - b.slot)
+    .map((pad) => printPad(pad, assets))
+  const date = now.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  return {
+    eventName: project.name.trim() || 'Evento sem nome',
+    printedAt: `${date}, ${time}`,
+    cueCount: project.cues.length === 1 ? '1 faixa' : `${project.cues.length} faixas`,
+    totalDuration: formatDuration(total),
+    cues: project.cues.map((cue, index) => printCue(cue, index, assets)),
+    pads,
+  }
+}

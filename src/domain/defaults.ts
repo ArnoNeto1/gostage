@@ -1,5 +1,5 @@
 import { newId } from '../lib/ids'
-import type { Cue, Pad, PadBank, PadColor, Project, ProjectSettings, TagId } from './types'
+import type { Cue, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
 
 export const SCHEMA_VERSION = 1 as const
 
@@ -30,6 +30,13 @@ export const PAD_COLORS: Readonly<Record<PadColor, string>> = {
   pink: '#DB2777',
 }
 export const PAD_COLOR_IDS = Object.keys(PAD_COLORS) as PadColor[]
+
+/** Nome de cada modo de disparo dos efeitos (mesa de efeitos e roteiro impresso). */
+export const PAD_MODE_LABEL: Readonly<Record<PadMode, string>> = {
+  overlap: 'Sobrepor',
+  retrigger: 'Recomeçar',
+  toggle: 'Liga-desliga',
+}
 
 export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   masterVolume: 1,

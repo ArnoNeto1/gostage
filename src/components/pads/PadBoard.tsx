@@ -4,7 +4,7 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { triggerPad } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
 import { assignPadFromFile } from '../../app/importActions'
-import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, padHotkey } from '../../domain/defaults'
+import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, PAD_MODE_LABEL as MODE_LABEL, padHotkey } from '../../domain/defaults'
 import type { Pad, PadBank, PadMode } from '../../domain/types'
 import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { useFrame } from '../../hooks/useFrame'
@@ -14,8 +14,6 @@ import { useUiStore } from '../../store/uiStore'
 
 const EMPTY_PADS: Pad[] = []
 const SLOTS = Array.from({ length: PADS_PER_BANK }, (_, slot) => slot)
-
-export const MODE_LABEL: Record<PadMode, string> = { overlap: 'Sobrepor', retrigger: 'Recomeçar', toggle: 'Liga-desliga' }
 
 const MODE_ICON: Record<PadMode, ReactNode> = {
   overlap: <Layers size={15} aria-hidden />,

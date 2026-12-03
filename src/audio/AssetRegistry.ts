@@ -87,6 +87,11 @@ export class AssetRegistry {
     this.padAssets.add(assetId)
   }
 
+  /** O áudio está marcado como de efeito (preparado ou na fila para decodificar)? */
+  isPadAsset(assetId: string): boolean {
+    return this.padAssets.has(assetId)
+  }
+
   /** Assets marcados como de pad que estão carregados. */
   padAssetIds(): string[] {
     return [...this.padAssets].filter((id) => this.blobs.has(id))

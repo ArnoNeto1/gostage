@@ -16,6 +16,8 @@ const press = (code: string, extra: Partial<KeyEventLike> = {}): KeyEventLike =>
 const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
   focus: 'other',
   modalOpen: false,
+  editorOpen: false,
+  live: false,
   duckMode: 'toggle',
   presenterRemote: false,
   ...extra,
@@ -139,5 +141,63 @@ describe('passador de slides (PageDown/PageUp)', () => {
 
   it('com o passador ligado, Shift+Esc continua parando tudo', () => {
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), remote({ focus: 'text' }))).toBe('panic')
+  })
+})
+
+describe('Desfazer e Refazer (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)', () => {
+  const ctrl = (code: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => press(code, { ctrlKey: true, ...extra })
+  const undo = (extra: Partial<KeyEventLike> = {}): KeyEventLike => ctrl('KeyZ', extra)
+  const redoY = (extra: Partial<KeyEventLike> = {}): KeyEventLike => ctrl('KeyY', extra)
+  const redoShiftZ = (extra: Partial<KeyEventLike> = {}): KeyEventLike => ctrl('KeyZ', { shiftKey: true, key: 'Z', ...extra })
+
+  it('Ctrl+Z desfaz; Ctrl+Y e Ctrl+Shift+Z refazem; Cmd no Mac também', () => {
+    expect(resolveKeyAction(undo(), context())).toBe('undo')
+    expect(resolveKeyAction(redoY(), context())).toBe('redo')
+    expect(resolveKeyAction(redoShiftZ(), context())).toBe('redo')
+    expect(resolveKeyAction(undo({ ctrlKey: false, metaKey: true }), context())).toBe('undo')
+    expect(resolveKeyAction(redoShiftZ({ ctrlKey: false, metaKey: true }), context())).toBe('redo')
+  })
+
+  it('pela letra produzida: vale no QWERTZ (Z na posição do Y) e em teclado não latino', () => {
+    expect(resolveKeyAction(ctrl('KeyY', { key: 'z' }), context())).toBe('undo')
+    expect(resolveKeyAction(ctrl('KeyZ', { key: 'я' }), context())).toBe('undo')
+  })
+
+  it('ao vivo não agem: nada muda o roteiro', () => {
+    for (const key of [undo(), redoY(), redoShiftZ()]) {
+      expect(resolveKeyAction(key, context({ live: true }))).toBeNull()
+    }
+  })
+
+  it('num campo de texto, o Ctrl+Z fica com o próprio campo', () => {
+    expect(resolveKeyAction(undo(), context({ focus: 'text' }))).toBeNull()
+    expect(resolveKeyAction(redoY(), context({ focus: 'text', editorOpen: true, modalOpen: true }))).toBeNull()
+  })
+
+  it('valem com o editor de faixa/efeito aberto (até num slider); com as outras janelas, não', () => {
+    const editor = context({ modalOpen: true, editorOpen: true })
+    expect(resolveKeyAction(undo(), editor)).toBe('undo')
+    expect(resolveKeyAction(redoShiftZ(), { ...editor, focus: 'range' })).toBe('redo')
+    expect(resolveKeyAction(undo(), context({ modalOpen: true }))).toBeNull()
+    // Com o editor aberto, os outros atalhos continuam travados.
+    expect(resolveKeyAction(press('Space'), editor)).toBeNull()
+  })
+
+  it('segurar não repete; Ctrl+Alt (AltGr) nunca é Desfazer', () => {
+    expect(resolveKeyAction(undo({ repeat: true }), context())).toBeNull()
+    expect(resolveKeyAction(undo({ altKey: true }), context())).toBeNull()
+    expect(resolveKeyAction(redoY({ altKey: true }), context())).toBeNull()
+  })
+
+  it('Z e Y sem Ctrl não fazem nada; as outras teclas com Ctrl seguem com o navegador', () => {
+    expect(resolveKeyAction(press('KeyZ'), context())).toBeNull()
+    expect(resolveKeyAction(ctrl('KeyX'), context())).toBeNull()
+    expect(resolveKeyAction(ctrl('KeyS'), context())).toBeNull()
+  })
+
+  it('Shift+Esc continua parando tudo, até com o editor aberto num campo', () => {
+    const typing = context({ modalOpen: true, editorOpen: true, focus: 'text' })
+    expect(resolveKeyAction(press('Escape', { shiftKey: true }), typing)).toBe('panic')
+    expect(resolveKeyAction(press('Escape', { shiftKey: true }), context({ live: true }))).toBe('panic')
   })
 })

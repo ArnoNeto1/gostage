@@ -101,3 +101,36 @@
     }
   }
 }
+
+/* Roteiro para imprimir: a cópia da folha que vai para o papel fica fora do app (#root),
+   montada só com a janela "Imprimir roteiro" aberta, e não aparece na tela. */
+.print-host {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  :root {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    height: auto;
+    background: #fff;
+    color: #000;
+  }
+
+  /* Com a folha montada, o papel leva só ela: o app inteiro (e a janela da prévia) some. */
+  body:has(> .print-host) > #root {
+    display: none;
+  }
+
+  .print-host {
+    display: block;
+  }
+}

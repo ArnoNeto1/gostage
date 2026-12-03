@@ -105,6 +105,26 @@ export function triggerPadSlot(slot: number): void {
   if (pad) triggerPad(pad)
 }
 
+/** Desfaz ou refaz e avisa o que foi. Só no modo edição: ao vivo, nada muda o roteiro. */
+function travelHistory(move: () => string | null, done: string): boolean {
+  const ui = useUiStore.getState()
+  if (ui.mode !== 'edit') return false
+  const label = move()
+  if (label === null) return false
+  // O aviso deste passo vai para o alto, mesmo se um igual ainda estiver na tela (desfazer, refazer
+  // e desfazer de novo a mesma coisa).
+  const message = `${done}: ${label}`
+  for (const toast of ui.toasts) if (toast.message === message) ui.dismissToast(toast.id)
+  ui.pushToast('info', message)
+  return true
+}
+
+/** Desfazer (botão do roteiro e Ctrl+Z). */
+export const undoEdit = (): boolean => travelHistory(useProjectStore.getState().undo, 'Desfeito')
+
+/** Refazer (botão do roteiro, Ctrl+Y e Ctrl+Shift+Z). */
+export const redoEdit = (): boolean => travelHistory(useProjectStore.getState().redo, 'Refeito')
+
 /** Despacha uma ação de teclado já validada pelos atalhos (ver hotkeys.ts). */
 export function dispatchKeyAction(action: KeyAction): void {
   const slot = padSlotOf(action)
@@ -139,6 +159,12 @@ export function dispatchKeyAction(action: KeyAction): void {
       break
     case 'help':
       useUiStore.getState().openDialog('shortcuts')
+      break
+    case 'undo':
+      undoEdit()
+      break
+    case 'redo':
+      redoEdit()
       break
   }
 }

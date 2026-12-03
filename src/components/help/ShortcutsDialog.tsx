@@ -40,17 +40,31 @@ export function ShortcutsDialog() {
           <Row keys={['Num 1', '…', 'Num 0']}>Teclado numérico: os 10 primeiros</Row>
           <Row keys={['Mouse']}>O efeito toca ao apertar o botão, sem esperar soltar</Row>
         </Group>
+        <Group title="Edição (só no modo edição)">
+          <Row keys={['Ctrl', 'Z']}>Desfazer: volta a última mudança no roteiro, nos efeitos, no nome ou nos ajustes do evento</Row>
+          <Row keys={['Ctrl', 'Y']}>Refazer o que foi desfeito (também Ctrl + Shift + Z)</Row>
+        </Group>
       </div>
       <section className="mt-6">
         <h3 className="mb-2 font-display text-lg font-semibold text-dim">Travas de segurança</h3>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-ink marker:text-faint">
-          <li>Enquanto você digita num campo ou com uma janela aberta, os atalhos não agem. Só o Parar tudo funciona sempre.</li>
+          <li>
+            Enquanto você digita num campo ou com uma janela aberta, os atalhos não agem. Só o Parar tudo funciona sempre (e,
+            no editor de uma faixa ou de um efeito, também Desfazer e Refazer).
+          </li>
           <li>Segurar uma tecla não toca de novo.</li>
           <li>Dois toques no Tocar em menos de {doubleTap} s tocam uma faixa só.</li>
           <li>Esc sozinho não faz nada: o Parar tudo exige o Shift junto.</li>
-          <li>Ao vivo, a edição fica travada. Para voltar a editar, segure o botão &quot;Segure para editar&quot; por 1 s.</li>
+          <li>
+            Ao vivo, a edição fica travada, Desfazer e Refazer também. Para voltar a editar, segure o botão &quot;Segure para
+            editar&quot; por 1 s.
+          </li>
           <li>Ao vivo, mudar a posição de uma faixa que está tocando exige Alt + clique na barra.</li>
-          <li>Teclas com Ctrl, Alt ou Cmd ficam com o navegador.</li>
+          <li>
+            Teclas com Ctrl, Alt ou Cmd ficam com o navegador, menos Desfazer e Refazer. Num campo de texto, o Ctrl+Z desfaz a
+            digitação do próprio campo.
+          </li>
+          <li>O volume Geral não entra no Desfazer: é ajuste da hora, não edição do evento.</li>
         </ul>
       </section>
     </Modal>

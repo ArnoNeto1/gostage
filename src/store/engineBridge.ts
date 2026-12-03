@@ -11,6 +11,9 @@ import { useUiStore } from './uiStore'
  * - avisos do motor → toasts;
  * - settings do projeto aberto → motor;
  * - pad trocado ou esvaziado → motor solta o AudioBuffer que saiu de uso;
+ * - pad que some (esvaziado, ou por Desfazer/Refazer) → as vozes dele param;
+ * - áudio de pad que reaparece (Desfazer "Esvaziar efeito") → motor prepara de novo;
+ * - volume salvo de pad que muda (editor, Desfazer/Refazer) → as vozes tocando seguem o novo;
  * - cue excluída → sai a marca de "já tocada" dela.
  */
 export function connectEngineToStores(): () => void {
@@ -42,14 +45,31 @@ export function connectEngineToStores(): () => void {
     engine.applySettings(settings)
   }
   let lastPads: readonly Pad[] | null = null
+  let padIds = new Set<string>()
   let padAudio = new Set<string>()
-  const syncPadAudio = (pads: readonly Pad[] = []): void => {
+  const syncPads = (pads: readonly Pad[] = []): void => {
     if (pads === lastPads) return
+    const volumeBefore = new Map((lastPads ?? []).map((pad) => [pad.id, pad.volume]))
     lastPads = pads
-    const next = new Set<string>()
-    for (const pad of pads) if (pad.assetId) next.add(pad.assetId)
-    for (const id of padAudio) if (!next.has(id)) engine.releasePadAudio(id)
-    padAudio = next
+    const ids = new Set<string>()
+    const audio = new Set<string>()
+    for (const pad of pads) {
+      ids.add(pad.id)
+      if (pad.assetId) audio.add(pad.assetId)
+      // Volume salvo que mudou (editor, Desfazer/Refazer) vale já para o que está tocando.
+      const before = volumeBefore.get(pad.id)
+      if (before !== undefined && before !== pad.volume) engine.setPadVolume(pad.id, pad.volume)
+    }
+    // Pad que saiu do evento some da mesa e do "Tocando agora": o som dele para junto, como no
+    // Esvaziar efeito (senão só o Abaixar tudo ou o Parar tudo o alcançariam).
+    for (const id of padIds) if (!ids.has(id)) engine.releasePad(id)
+    for (const id of padAudio) if (!audio.has(id)) engine.releasePadAudio(id)
+    // Áudio de pad que voltou (Desfazer "Esvaziar efeito" ou a troca de áudio) e ainda não está
+    // preparado: decodifica de novo. Abrir evento e importar já preparam (aí já está marcado).
+    const missing = [...audio].filter((id) => !padAudio.has(id) && !engine.registry.isPadAsset(id))
+    if (missing.length > 0) engine.preparePads(missing)
+    padIds = ids
+    padAudio = audio
   }
 
   let lastCues: readonly Cue[] | null = null
@@ -62,7 +82,7 @@ export function connectEngineToStores(): () => void {
   const syncProject = (): void => {
     const project = useProjectStore.getState().project
     syncSettings(project?.settings)
-    syncPadAudio(project?.pads)
+    syncPads(project?.pads)
     syncPlayed(project?.cues)
   }
   syncProject()

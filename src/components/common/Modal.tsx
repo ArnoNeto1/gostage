@@ -6,8 +6,11 @@ interface ModalProps {
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
-  size?: 'md' | 'lg'
+  /** 'xl' cabe uma folha A4 em tamanho real (roteiro para imprimir). */
+  size?: 'md' | 'lg' | 'xl'
 }
+
+const WIDTH: Record<NonNullable<ModalProps['size']>, string> = { md: 'max-w-xl', lg: 'max-w-3xl', xl: 'max-w-4xl' }
 
 /** Diálogo modal: Esc ou clique fora fecha; o foco entra ao abrir e volta ao fechar. */
 export function Modal({ title, onClose, children, footer, size = 'lg' }: ModalProps) {
@@ -44,7 +47,7 @@ export function Modal({ title, onClose, children, footer, size = 'lg' }: ModalPr
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`w-full ${size === 'md' ? 'max-w-xl' : 'max-w-3xl'} rounded-xl border border-line-strong bg-panel shadow-2xl shadow-black/50 outline-none`}
+        className={`w-full ${WIDTH[size]} rounded-xl border border-line-strong bg-panel shadow-2xl shadow-black/50 outline-none`}
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3">
           <h2 className="font-display text-2xl font-semibold">{title}</h2>

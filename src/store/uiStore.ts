@@ -4,8 +4,8 @@ import type { StorageStatus } from '../persistence/storage'
 
 export type OperationMode = 'edit' | 'live'
 export type ToastLevel = 'error' | 'warning' | 'info'
-/** Janelas de apoio: gestão de eventos/backup e guia de atalhos. */
-export type DialogId = 'events' | 'shortcuts'
+/** Janelas de apoio: gestão de eventos/backup, guia de atalhos e roteiro para imprimir. */
+export type DialogId = 'events' | 'shortcuts' | 'print'
 
 export interface Toast {
   id: number

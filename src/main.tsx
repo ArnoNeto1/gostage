@@ -29,8 +29,11 @@ installDropGuard()
 installDesktopBridge()
 installHotkeys(controller.dispatchKeyAction, () => {
   const ui = useUiStore.getState()
+  const editing = ui.editingCueId !== null || ui.editingPadId !== null
   return {
-    modalOpen: ui.editingCueId !== null || ui.editingPadId !== null || ui.dialog !== null,
+    modalOpen: editing || ui.dialog !== null,
+    editorOpen: editing && ui.dialog === null,
+    live: ui.mode === 'live',
     duckMode: useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
     presenterRemote: ui.presenterRemote,
   }

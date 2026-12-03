@@ -3,13 +3,27 @@ import { PADS_PER_BANK, createCue, createPad } from '../domain/defaults'
 import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
 import { normalizeCue, normalizePad, normalizeSettings } from '../domain/validation'
 import { newId } from '../lib/ids'
+import { changedFields, cueEdit, padEdit, padRef, quoted, settingsEdit } from './editLabels'
+import {
+  EMPTY_HISTORY,
+  applyContent,
+  contentOf,
+  recordEdit,
+  redoStep,
+  undoStep,
+  type EditHistory,
+  type EditInfo,
+  type EditableContent,
+  type HistoryMove,
+} from './history'
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 export type SaveStatus = 'saved' | 'pending' | 'error'
 
 /**
  * Dados do evento aberto (persistidos pelo autosave). Estado puro: I/O fica nos serviços,
- * áudio fica no motor. Toda edição passa por `mutate`, que incrementa `revision`.
+ * áudio fica no motor. Toda edição passa por `mutate`, que incrementa `revision` e registra o
+ * passo de Desfazer/Refazer.
  */
 export interface ProjectState {
   status: LoadStatus
@@ -21,6 +35,8 @@ export interface ProjectState {
   /** Incrementa a cada edição do projeto — o autosave observa isto. */
   revision: number
   saveStatus: SaveStatus
+  /** Desfazer/Refazer do evento aberto (até 50 passos; zera ao abrir ou fechar um evento). */
+  history: EditHistory
 
   setProjects(list: ProjectSummary[]): void
   beginLoading(): void
@@ -41,6 +57,13 @@ export interface ProjectState {
   updatePad(id: string, patch: Partial<Pad>): void
   removePad(id: string): void
   updateSettings(patch: Partial<ProjectSettings>): void
+
+  /** Desfaz a última edição. Devolve o nome dela, ou `null` se não havia o que desfazer. */
+  undo(): string | null
+  /** Refaz a última edição desfeita. Devolve o nome dela, ou `null` se não havia o que refazer. */
+  redo(): string | null
+  /** Esquece o histórico (evento recém-montado, como a demonstração). */
+  clearHistory(): void
 }
 
 /** Move um item (semântica do `arrayMove` do dnd-kit). Índices inválidos não mudam nada. */
@@ -53,14 +76,38 @@ export function arrayMove<T>(list: readonly T[], from: number, to: number): T[] 
 }
 
 export const useProjectStore = create<ProjectState>()((set, get) => {
-  /** Aplica uma edição ao projeto aberto. A receita devolve `null` quando nada muda. */
-  const mutate = (recipe: (project: Project) => Project | null): void => {
+  /**
+   * Aplica uma edição ao projeto aberto. A receita devolve `null` quando nada muda; `edit` é o
+   * passo para Desfazer/Refazer (`null` = não registra, como o volume Geral).
+   */
+  const mutate = (recipe: (project: Project) => Project | null, edit: EditInfo | null): void => {
     set((state) => {
       if (!state.project) return state
       const next = recipe(state.project)
       if (!next || next === state.project) return state
-      return { project: { ...next, updatedAt: Date.now() }, revision: state.revision + 1, saveStatus: 'pending' }
+      const now = Date.now()
+      return {
+        project: { ...next, updatedAt: now },
+        revision: state.revision + 1,
+        saveStatus: 'pending',
+        history: edit ? recordEdit(state.history, contentOf(state.project), edit, now) : state.history,
+      }
     })
+  }
+
+  /** Desfazer ou refazer: põe no evento o conteúdo do passo e devolve o nome dele. */
+  const travel = (move: (history: EditHistory, current: EditableContent) => HistoryMove | null): string | null => {
+    const { project, history } = get()
+    if (!project) return null
+    const result = move(history, contentOf(project))
+    if (!result) return null
+    set((state) => ({
+      project: { ...applyContent(project, result.restore), updatedAt: Date.now() },
+      history: result.history,
+      revision: state.revision + 1,
+      saveStatus: 'pending',
+    }))
+    return result.label
   }
 
   return {
@@ -71,6 +118,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     assets: {},
     revision: 0,
     saveStatus: 'saved',
+    history: EMPTY_HISTORY,
 
     setProjects: (projects) => set({ projects }),
     beginLoading: () => set({ status: 'loading', error: null }),
@@ -82,8 +130,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         status: 'ready',
         error: null,
         saveStatus: 'saved',
+        history: EMPTY_HISTORY,
       }),
-    closeProject: () => set({ project: null, assets: {}, status: 'idle' }),
+    closeProject: () => set({ project: null, assets: {}, status: 'idle', history: EMPTY_HISTORY }),
     upsertAsset: (meta) => set((s) => ({ assets: { ...s.assets, [meta.id]: meta } })),
     removeAssetMeta: (assetId) =>
       set((s) => {
@@ -94,44 +143,64 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       }),
     setSaveStatus: (saveStatus) => set({ saveStatus }),
 
-    renameProject: (name) =>
-      mutate((p) => {
-        const next = name.slice(0, 200)
-        return next === p.name ? null : { ...p, name: next }
-      }),
+    renameProject: (name) => {
+      const next = name.slice(0, 200)
+      mutate((p) => (next === p.name ? null : { ...p, name: next }), { label: 'Renomear o evento', key: 'evento:name' })
+    },
 
     addCue: (partial = {}, index) => {
       if (!get().project) return null
       const cue = normalizeCue(createCue(partial))
-      mutate((p) => {
-        const cues = p.cues.slice()
-        const at = index === undefined ? cues.length : Math.max(0, Math.min(index, cues.length))
-        cues.splice(at, 0, cue)
-        return { ...p, cues }
-      })
+      mutate(
+        (p) => {
+          const cues = p.cues.slice()
+          const at = index === undefined ? cues.length : Math.max(0, Math.min(index, cues.length))
+          cues.splice(at, 0, cue)
+          return { ...p, cues }
+        },
+        { label: `Adicionar faixa ${quoted(cue.name)}` },
+      )
       return cue
     },
 
-    updateCue: (id, patch) =>
+    updateCue: (id, patch) => {
+      const current = get().project?.cues.find((c) => c.id === id)
+      if (!current) return
+      const next = normalizeCue({ ...current, ...patch, id })
+      const changed = changedFields(current, next)
+      // Nada mudou de fato (ex.: clicar na etiqueta que já está marcada): nem revisão, nem passo.
+      if (changed.length === 0) return
       mutate((p) => {
         const index = p.cues.findIndex((c) => c.id === id)
         if (index < 0) return null
         const cues = p.cues.slice()
-        cues[index] = normalizeCue({ ...cues[index], ...patch, id })
+        cues[index] = next
         return { ...p, cues }
-      }),
+      }, cueEdit(current, changed))
+    },
 
-    removeCue: (id) =>
-      mutate((p) => {
-        const cues = p.cues.filter((c) => c.id !== id)
-        return cues.length === p.cues.length ? null : { ...p, cues }
-      }),
+    removeCue: (id) => {
+      const cue = get().project?.cues.find((c) => c.id === id)
+      if (!cue) return
+      mutate(
+        (p) => {
+          const cues = p.cues.filter((c) => c.id !== id)
+          return cues.length === p.cues.length ? null : { ...p, cues }
+        },
+        { label: `Excluir faixa ${quoted(cue.name)}` },
+      )
+    },
 
-    moveCue: (fromIndex, toIndex) =>
-      mutate((p) => {
-        const cues = arrayMove(p.cues, fromIndex, toIndex)
-        return cues.every((c, i) => c === p.cues[i]) ? null : { ...p, cues }
-      }),
+    moveCue: (fromIndex, toIndex) => {
+      const cue = get().project?.cues[fromIndex]
+      mutate(
+        (p) => {
+          const cues = arrayMove(p.cues, fromIndex, toIndex)
+          return cues.every((c, i) => c === p.cues[i]) ? null : { ...p, cues }
+        },
+        { label: `Mover faixa ${quoted(cue?.name ?? '')}` },
+      )
+    },
 
     duplicateCue: (id) => {
       const project = get().project
@@ -139,11 +208,14 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       if (!project || index < 0) return null
       const source = project.cues[index]
       const copy = normalizeCue({ ...source, id: newId(), name: `${source.name} (cópia)` })
-      mutate((p) => {
-        const cues = p.cues.slice()
-        cues.splice(index + 1, 0, copy)
-        return { ...p, cues }
-      })
+      mutate(
+        (p) => {
+          const cues = p.cues.slice()
+          cues.splice(index + 1, 0, copy)
+          return { ...p, cues }
+        },
+        { label: `Duplicar faixa ${quoted(source.name)}` },
+      )
       return copy
     },
 
@@ -154,30 +226,57 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const pad = normalizePad(
         existing ? { ...existing, ...patch, id: existing.id, bank, slot } : createPad(bank, slot, { ...patch, bank, slot }),
       )
-      mutate((p) => {
-        const pads = p.pads.filter((pd) => !(pd.bank === bank && pd.slot === slot))
-        pads.push(pad)
-        return { ...p, pads }
-      })
+      const changed = existing ? changedFields(existing, pad) : []
+      if (existing && changed.length === 0) return existing
+      mutate(
+        (p) => {
+          const pads = p.pads.filter((pd) => !(pd.bank === bank && pd.slot === slot))
+          pads.push(pad)
+          return { ...p, pads }
+        },
+        existing ? padEdit(existing, changed) : { label: `Criar efeito ${padRef(pad)}` },
+      )
       return pad
     },
 
-    updatePad: (id, patch) =>
+    updatePad: (id, patch) => {
+      const current = get().project?.pads.find((pd) => pd.id === id)
+      if (!current) return
+      const next = normalizePad({ ...current, ...patch, id, bank: current.bank, slot: current.slot })
+      const changed = changedFields(current, next)
+      if (changed.length === 0) return
       mutate((p) => {
         const index = p.pads.findIndex((pd) => pd.id === id)
         if (index < 0) return null
         const pads = p.pads.slice()
-        const current = pads[index]
-        pads[index] = normalizePad({ ...current, ...patch, id, bank: current.bank, slot: current.slot })
+        pads[index] = next
         return { ...p, pads }
-      }),
+      }, padEdit(current, changed))
+    },
 
-    removePad: (id) =>
-      mutate((p) => {
-        const pads = p.pads.filter((pd) => pd.id !== id)
-        return pads.length === p.pads.length ? null : { ...p, pads }
-      }),
+    removePad: (id) => {
+      const pad = get().project?.pads.find((pd) => pd.id === id)
+      if (!pad) return
+      mutate(
+        (p) => {
+          const pads = p.pads.filter((pd) => pd.id !== id)
+          return pads.length === p.pads.length ? null : { ...p, pads }
+        },
+        { label: `Esvaziar efeito ${padRef(pad)}` },
+      )
+    },
 
-    updateSettings: (patch) => mutate((p) => ({ ...p, settings: normalizeSettings({ ...p.settings, ...patch }) })),
+    updateSettings: (patch) => {
+      const current = get().project?.settings
+      if (!current) return
+      const next = normalizeSettings({ ...current, ...patch })
+      const changed = changedFields(current, next)
+      if (changed.length === 0) return
+      mutate((p) => ({ ...p, settings: next }), settingsEdit(changed))
+    },
+
+    undo: () => travel(undoStep),
+    redo: () => travel(redoStep),
+    clearHistory: () => set({ history: EMPTY_HISTORY }),
   }
 })
