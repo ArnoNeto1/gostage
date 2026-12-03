@@ -73,7 +73,10 @@ export interface ProjectSettings {
   manualFadeOut: number
   /** Crossfade entre o fim e o Trim In quando uma cue está em loop. */
   loopCrossfade: number
-  /** Nivelar o volume das músicas: cada faixa do roteiro recebe um ganho para chegar ao mesmo volume. */
+  /**
+   * Nivelar o volume das músicas: cada faixa do roteiro recebe um ganho para chegar ao mesmo volume.
+   * Evento novo nasce ligado; evento de versão anterior (sem o campo) abre desligado.
+   */
   levelMusic: boolean
 }
 
@@ -101,7 +104,9 @@ export interface ProjectSummary {
  * Volume medido de um áudio (ITU-R BS.1770-4 / EBU R128), usado por "Nivelar o volume das músicas":
  * - 'measured': loudness integrada (LUFS) e pico de amostra (dBFS);
  * - 'silent': nada passou do gate (silêncio ou menos de 0,4 s) — toca sem ajuste;
- * - 'tooLong': não medido, longo demais para decodificar inteiro — toca sem ajuste.
+ * - 'tooLong': não medido — toca sem ajuste. Longo demais para decodificar inteiro, sem duração
+ *   conhecida (decodificar sem limite pode derrubar o app) ou que não terminou a análise duas vezes
+ *   seguidas (o app caiu no meio dela).
  */
 export type AssetLoudness =
   | { status: 'measured'; lufs: number; peak: number }
@@ -125,7 +130,7 @@ export interface AssetWaveform {
 /** Análise de um áudio (uma decodificação só): o volume medido e a forma de onda. */
 export interface AssetAnalysis {
   loudness: AssetLoudness
-  /** `null` = não calculada (arquivo longo demais). */
+  /** `null` = não calculada (arquivo longo demais ou sem duração conhecida). */
   waveform: AssetWaveform | null
 }
 
@@ -148,7 +153,11 @@ export interface AssetMeta {
   waveform?: AssetWaveform | null
 }
 
-/** Registro completo no IndexedDB. Assets são imutáveis: arquivo novo = id novo. */
+/**
+ * Áudio completo: metadados, análise e o arquivo. No banco, o arquivo e a análise ficam em stores
+ * separadas (persistence/db.ts): mudar a análise nunca regrava o arquivo. Assets são imutáveis:
+ * arquivo novo = id novo.
+ */
 export interface AssetRecord extends AssetMeta {
   blob: Blob
 }

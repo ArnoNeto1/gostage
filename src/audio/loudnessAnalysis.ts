@@ -122,7 +122,17 @@ function toAssetLoudness({ lufs, peakDb }: LoudnessResult): AssetLoudness {
   return value
 }
 
-const TOO_LONG: AssetAnalysis = { loudness: { status: 'tooLong' }, waveform: null }
+/** Resultado de quem não é medido: sem volume medido e sem forma de onda (toca sem ajuste). */
+export const TOO_LONG: AssetAnalysis = { loudness: { status: 'tooLong' }, waveform: null }
+
+/**
+ * Dá para decodificar inteiro sem risco? Só com a duração conhecida e dentro dos limites. Duração
+ * ausente, 0 ou não finita conta como longa demais: o arquivo inteiro seria decodificado sem limite
+ * (horas de áudio viram GB de memória e derrubam a página), e a decodificação não tem como parar.
+ */
+export function withinMeasureLimits(duration: number, bytes: number): boolean {
+  return Number.isFinite(duration) && duration > 0 && duration <= MEASURE_MAX_SECONDS && bytes <= MEASURE_MAX_BYTES
+}
 
 let workerUsable = typeof Worker === 'function'
 /** Contexto só para decodificar (nunca renderiza nem abre a placa de som): um para a sessão toda. */
@@ -132,13 +142,18 @@ let decoder: OfflineAudioContext | null = null
  * Analisa um áudio: mede o volume (ITU-R BS.1770-4) e calcula a forma de onda do editor na MESMA
  * decodificação. Decodifica num OfflineAudioContext próprio (nunca o do evento, e sem abrir a placa
  * de som) e faz as contas num Web Worker — sem ele, na thread principal, em partes. Áudio longo
- * demais nem é decodificado (fica sem as duas). `signal` abandona a análise no próximo trecho. O
- * áudio decodificado só existe dentro desta função: sai da memória ao terminar.
+ * demais ou sem duração conhecida nem é decodificado (fica sem as duas). `signal` abandona a análise
+ * antes de decodificar e no próximo trecho. O áudio decodificado só existe dentro desta função: sai
+ * da memória ao terminar.
  */
 export async function analyzeAudio(blob: Blob, duration: number, signal: AbortSignal): Promise<AssetAnalysis> {
-  if (duration > MEASURE_MAX_SECONDS || blob.size > MEASURE_MAX_BYTES) return TOO_LONG
+  if (!withinMeasureLimits(duration, blob.size)) return TOO_LONG
+  signal.throwIfAborted()
   decoder ??= new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: DECODE_SAMPLE_RATE })
-  const decoded = await decoder.decodeAudioData(await blob.arrayBuffer())
+  const data = await blob.arrayBuffer()
+  // A decodificação não pode ser interrompida: se algo começou a tocar enquanto o arquivo era lido, nem começa.
+  signal.throwIfAborted()
+  const decoded = await decoder.decodeAudioData(data)
   signal.throwIfAborted()
   if (decoded.duration > MEASURE_MAX_SECONDS) return TOO_LONG
   let measured: Measured | null = null

@@ -14,7 +14,7 @@ import { importProjectZip } from '../src/backup/importZip'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
 import type { AssetRecord } from '../src/domain/types'
 import { getProjectAssets, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
-import { DB_NAME, closeDb } from '../src/persistence/db'
+import { DB_NAME, closeDb, getDb } from '../src/persistence/db'
 import { getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
 
 const PATTERN = [11, 22, 33, 44, 55, 66, 77, 88]
@@ -186,6 +186,33 @@ describe('exportar e importar .stagecue.zip', () => {
     expect(audioOf(0)?.loudness).toEqual({ status: 'measured', lufs: -9.8, peak: -0.3 })
     expect(audioOf(1)?.loudness).toBeNull()
     expect(imported?.settings.levelMusic).toBe(false)
+
+    // O volume do manifesto foi gravado na store da análise; o registro do áudio leva só o arquivo.
+    const db = await getDb()
+    const measuredId = audioOf(0)?.id ?? ''
+    expect(await db.get('analysis', measuredId)).toEqual({ loudness: { status: 'measured', lufs: -9.8, peak: -0.3 }, waveform: null })
+    expect(await db.get('analysis', audioOf(1)?.id ?? '')).toBeUndefined()
+    expect(Object.keys((await db.get('assets', measuredId)) ?? {})).not.toContain('loudness')
+  })
+
+  it('cópia feita na 0.2.0 (sem o ajuste "Nivelar o volume") entra com o nivelamento desligado', async () => {
+    const project = createProject('Formatura 0.2.0')
+    const manifest = JSON.parse(JSON.stringify(buildManifest(project, [])))
+    delete manifest.project.settings.levelMusic
+    const zip = new JSZip()
+    zip.file(MANIFEST_PATH, JSON.stringify(manifest))
+
+    const result = await importProjectZip(await zip.generateAsync({ type: 'blob' }))
+
+    expect(result.project.settings.levelMusic).toBe(false)
+    expect((await getProject(result.project.id))?.settings.levelMusic).toBe(false)
+  })
+
+  it('evento novo exportado e importado continua nivelando', async () => {
+    const project = createProject('Formatura 0.3.0')
+    await saveProject(project)
+    const result = await importProjectZip(await exportProjectZip(project.id))
+    expect((await getProject(result.project.id))?.settings.levelMusic).toBe(true)
   })
 
   it('a forma de onda não vai no backup (o manifesto copia campo a campo) e é recalculada depois de importar', async () => {

@@ -1,5 +1,6 @@
 import type { AssetRecord, Project, ProjectSummary } from '../domain/types'
 import { sanitizeProject } from '../domain/validation'
+import { splitAsset } from './assetRepo'
 import { getDb } from './db'
 
 export async function listProjects(): Promise<ProjectSummary[]> {
@@ -28,25 +29,35 @@ export async function saveProject(project: Project): Promise<void> {
   await db.put('projects', project)
 }
 
-/** Grava um evento novo junto com os áudios dele numa transação só: entra tudo ou nada. */
+/**
+ * Grava um evento novo junto com os áudios dele (e a análise que vier com eles, na store própria)
+ * numa transação só: entra tudo ou nada.
+ */
 export async function saveProjectWithAssets(project: Project, assets: readonly AssetRecord[]): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['projects', 'assets'], 'readwrite')
+  const tx = db.transaction(['projects', 'assets', 'analysis'], 'readwrite')
   const assetStore = tx.objectStore('assets')
-  const writes: Promise<unknown>[] = assets.map((record) => assetStore.put(record))
+  const analysisStore = tx.objectStore('analysis')
+  const writes: Promise<unknown>[] = []
+  for (const record of assets) {
+    const { stored, analysis } = splitAsset(record)
+    writes.push(assetStore.put(stored))
+    if (analysis) writes.push(analysisStore.put(analysis, record.id))
+  }
   writes.push(tx.objectStore('projects').put(project), tx.done)
   await Promise.all(writes)
 }
 
-/** Apaga o projeto e todos os seus áudios numa única transação. */
+/** Apaga o projeto e todos os seus áudios (com a análise de cada um) numa única transação. */
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['projects', 'assets'], 'readwrite')
-  await tx.objectStore('projects').delete(id)
-  let cursor = await tx.objectStore('assets').index('by-project').openCursor(id)
-  while (cursor) {
-    await cursor.delete()
-    cursor = await cursor.continue()
-  }
-  await tx.done
+  const tx = db.transaction(['projects', 'assets', 'analysis'], 'readwrite')
+  const assets = tx.objectStore('assets')
+  const analysis = tx.objectStore('analysis')
+  const assetIds = await assets.index('by-project').getAllKeys(id)
+  await Promise.all([
+    tx.objectStore('projects').delete(id),
+    ...assetIds.flatMap((assetId) => [assets.delete(assetId), analysis.delete(assetId)]),
+    tx.done,
+  ])
 }
