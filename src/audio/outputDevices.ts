@@ -1,3 +1,4 @@
+import { resolveOutputId } from './decisions'
 import type { EngineNotice, OutputDevice, OutputState } from './types'
 
 type SinkCapableContext = AudioContext & { setSinkId?: (sinkId: string) => Promise<void> }
@@ -66,15 +67,19 @@ export interface OutputRouterHooks {
 /**
  * Escolha da saída de áudio (P2, HDMI, interface USB) com fallback seguro: se a saída
  * escolhida sumir no meio do evento, o som cai na padrão (com aviso) e volta quando ela reaparece.
+ * "Padrão do sistema" ('') fixa o aparelho real na ativação: plugar um microfone ou interface USB
+ * (que vira a padrão do Windows) não leva as músicas embora; só avisa.
  */
 export class OutputRouter {
   private state: OutputState
   private readonly hooks: OutputRouterHooks
   private listening = false
+  /** Padrão do Windows que já gerou aviso (para não repetir a cada devicechange). */
+  private warnedDefault = ''
 
   constructor(hooks: OutputRouterHooks) {
     this.hooks = hooks
-    this.state = { supported: supportsSinkSelection(), deviceId: '', devices: [], labelsAvailable: false, missing: false }
+    this.state = { supported: supportsSinkSelection(), deviceId: '', activeDeviceId: '', devices: [], labelsAvailable: false, missing: false }
   }
 
   get snapshot(): OutputState {
@@ -87,7 +92,7 @@ export class OutputRouter {
       navigator.mediaDevices?.addEventListener?.('devicechange', this.onDeviceChange)
       this.listening = true
     }
-    if (this.state.deviceId) await this.apply(this.state.deviceId)
+    await this.apply(this.state.deviceId)
     await this.refresh()
   }
 
@@ -99,6 +104,7 @@ export class OutputRouter {
 
   /** Define a saída ('' = padrão). Aplicada já, se o motor estiver ativo; senão, na ativação. */
   async select(deviceId: string): Promise<boolean> {
+    this.warnedDefault = ''
     this.update({ deviceId, missing: false })
     return this.hooks.getContext() ? this.apply(deviceId) : true
   }
@@ -131,8 +137,15 @@ export class OutputRouter {
       if (deviceId) this.hooks.notice('warning', 'Este navegador não permite escolher a saída; usando a padrão do sistema')
       return false
     }
+    // Padrão do sistema: troca o apelido pelo aparelho real (sem nomes, segue o '' de sempre).
+    let target = deviceId
+    if (deviceId === '') {
+      await this.refresh()
+      target = this.pinnedDefault()
+    }
     try {
-      await applySinkId(ctx, deviceId)
+      await applySinkId(ctx, target)
+      this.update({ activeDeviceId: target })
       return true
     } catch (err) {
       this.hooks.notice('error', `Saída de áudio indisponível (${errorMessage(err)}). Usando a padrão do sistema.`)
@@ -141,9 +154,19 @@ export class OutputRouter {
       } catch {
         // segue na saída atual
       }
-      this.update({ missing: deviceId !== '' })
+      this.update({ missing: deviceId !== '', activeDeviceId: '' })
       return false
     }
+  }
+
+  /** Aparelho real por trás da padrão do sistema agora; '' se não dá para saber (nomes escondidos, empate). */
+  private pinnedDefault(): string {
+    const id = resolveOutputId('', this.state.devices)
+    return id === 'default' ? '' : id
+  }
+
+  private labelOf(deviceId: string): string {
+    return this.state.devices.find((d) => d.deviceId === deviceId)?.label ?? deviceId
   }
 
   private readonly onDeviceChange = (): void => {
@@ -154,7 +177,11 @@ export class OutputRouter {
     await this.refresh()
     const ctx = this.hooks.getContext()
     const { deviceId, devices, labelsAvailable, missing, supported } = this.state
-    if (!ctx || !deviceId || !labelsAvailable || !supported) return
+    if (!ctx || !labelsAvailable || !supported) return
+    if (!deviceId) {
+      await this.handleDefaultChange(ctx)
+      return
+    }
     const present = devices.some((d) => d.deviceId === deviceId)
     if (!present && !missing) {
       this.update({ missing: true })
@@ -172,6 +199,34 @@ export class OutputRouter {
       } catch {
         // continua na padrão
       }
+    }
+  }
+
+  /** Escolha "Padrão do sistema" fixada num aparelho: troca da padrão só avisa; aparelho que sumiu cai na nova padrão. */
+  private async handleDefaultChange(ctx: AudioContext): Promise<void> {
+    const pinned = this.state.activeDeviceId
+    if (!pinned) return
+    if (!this.state.devices.some((d) => d.deviceId === pinned)) {
+      this.warnedDefault = ''
+      this.hooks.notice('error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema')
+      const next = this.pinnedDefault()
+      try {
+        await applySinkId(ctx, next)
+        this.update({ activeDeviceId: next })
+      } catch {
+        // segue na saída atual
+      }
+      return
+    }
+    const current = this.pinnedDefault()
+    if (current === '' || current === pinned) {
+      this.warnedDefault = ''
+    } else if (current !== this.warnedDefault) {
+      this.warnedDefault = current
+      this.hooks.notice(
+        'warning',
+        `O Windows trocou a saída padrão para ${this.labelOf(current)}. O GoStage continua em ${this.labelOf(pinned)}; para trocar, use Ajustes de áudio.`,
+      )
     }
   }
 

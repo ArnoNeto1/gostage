@@ -12,7 +12,7 @@ const EMPTY_SNAPSHOT: EngineSnapshot = {
   activeCount: 0,
   duckActive: false,
   armedCueId: null,
-  output: { supported: false, deviceId: '', devices: [], labelsAvailable: false, missing: false },
+  output: { supported: false, deviceId: '', activeDeviceId: '', devices: [], labelsAvailable: false, missing: false },
   preview: { deviceId: '', volume: 1, missing: false, route: 'main' },
   inputs: { channels: [], devices: [], labelsAvailable: false },
   lastNotice: null,

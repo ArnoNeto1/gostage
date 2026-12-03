@@ -121,6 +121,7 @@ function setup() {
   const outputs: OutputState = {
     supported: true,
     deviceId: '',
+    activeDeviceId: '',
     devices: [
       { deviceId: '', label: 'Padrão do sistema', groupId: '' },
       { deviceId: 'fone-1', label: 'Fone USB', groupId: 'g-fone' },
@@ -231,7 +232,7 @@ describe('prévias seguidas (anti-clique-duplo só nas faixas do roteiro)', () =
     const hooks: PreviewOutputHooks = {
       main: () => ({ ctx: ctx as unknown as AudioContext, player }),
       resumeMain: () => undefined,
-      outputs: () => ({ supported: true, deviceId: '', devices: [], labelsAvailable: false, missing: false }),
+      outputs: () => ({ supported: true, deviceId: '', activeDeviceId: '', devices: [], labelsAvailable: false, missing: false }),
       onChange: () => undefined,
       notice: () => undefined,
     }

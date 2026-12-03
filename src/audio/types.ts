@@ -46,6 +46,8 @@ export interface OutputState {
   supported: boolean
   /** Saída escolhida ('' = padrão do sistema). */
   deviceId: string
+  /** Aparelho real em uso ('' se não se sabe: "Padrão do sistema" sem nomes para resolver o apelido). */
+  activeDeviceId: string
   devices: OutputDevice[]
   /** O navegador só revela os nomes após permissão de microfone. */
   labelsAvailable: boolean
