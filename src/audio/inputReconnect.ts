@@ -26,7 +26,36 @@ export function matchAllChannels(
     const m = matchChannelDevice(ch, devices, claimed)
     if (m) out.set(ch.id, m)
   }
+  // Um aparelho achado só pelo nome por canais de mais de um aparelho original: não dá para saber de quem é.
+  const origins = new Map<string, Set<string>>()
+  for (const ch of channels) {
+    const m = out.get(ch.id)
+    if (m?.by === 'name') origins.set(m.deviceId, (origins.get(m.deviceId) ?? new Set()).add(ch.deviceId))
+  }
+  for (const ch of channels) {
+    const m = out.get(ch.id)
+    if (m?.by === 'name' && (origins.get(m.deviceId)?.size ?? 0) > 1) out.delete(ch.id)
+  }
   return out
+}
+
+/** Decisão por canal (sem os avisos de aparelho novo). Canal sem id guardado fica de fora. */
+export function planChannels(channels: readonly ReconnectChannel[], devices: readonly InputDevice[]): ChannelAction[] {
+  const matches = matchAllChannels(channels, devices)
+  const actions: ChannelAction[] = []
+  for (const ch of channels) {
+    if (ch.deviceId === '') continue
+    const m = matches.get(ch.id)
+    if (!m) {
+      if (ch.connection !== 'desconectado') actions.push({ kind: 'missing', id: ch.id })
+    } else if (m.by === 'id') {
+      if (ch.connection === 'desconectado') actions.push({ kind: 'reopen', id: ch.id })
+    } else {
+      const groupId = devices.find((d) => d.deviceId === m.deviceId)?.groupId ?? ''
+      actions.push({ kind: 'rebind', id: ch.id, deviceId: m.deviceId, groupId })
+    }
+  }
+  return actions
 }
 
 /**
@@ -38,21 +67,9 @@ export function planDeviceChange(
   before: readonly InputDevice[],
   after: readonly InputDevice[],
 ): { actions: ChannelAction[]; available: InputDevice[] } {
-  const matches = matchAllChannels(channels, after)
-  const actions: ChannelAction[] = []
+  const actions = planChannels(channels, after)
   const taken = new Set(channels.map((c) => c.deviceId))
-  for (const ch of channels) {
-    const m = matches.get(ch.id)
-    if (!m) {
-      if (ch.connection !== 'desconectado') actions.push({ kind: 'missing', id: ch.id })
-    } else if (m.by === 'id') {
-      if (ch.connection === 'desconectado') actions.push({ kind: 'reopen', id: ch.id })
-    } else {
-      const device = after.find((d) => d.deviceId === m.deviceId)
-      taken.add(m.deviceId)
-      actions.push({ kind: 'rebind', id: ch.id, deviceId: m.deviceId, groupId: device?.groupId ?? '' })
-    }
-  }
+  for (const a of actions) if (a.kind === 'rebind') taken.add(a.deviceId)
   const available = diffInputDevices(before, after).added.filter((d) => d.deviceId !== '' && !taken.has(d.deviceId))
   return { actions, available }
 }

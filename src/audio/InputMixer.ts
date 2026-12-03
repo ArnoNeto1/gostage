@@ -1,7 +1,7 @@
 import { CUT_RAMP, FADER_RAMP, INPUT_MAX_CHANNELS, INPUT_NAME_MAX, INPUT_VOLUME_MAX } from './constants'
 import { buildChannelNodes, disconnectChannelNodes, makeTap, openDefaultStream, type ChannelNodes, type DeviceTap } from './inputGraph'
 import { describeInputError, listInputDevices } from './inputDevices'
-import { matchAllChannels, planDeviceChange } from './inputReconnect'
+import { planChannels, planDeviceChange, type ChannelAction } from './inputReconnect'
 import { computeLevels } from './metering'
 import { rampTo } from './ramp'
 import { requestDeviceLabels } from './outputDevices'
@@ -217,7 +217,9 @@ export class InputMixer {
 
   /** Relê a lista de aparelhos para o snapshot. */
   async refreshDevices(): Promise<void> {
-    await this.listInto()
+    // Com a mesa ligada passa pela mesma reconciliação do `devicechange` (canal desconectado reabre).
+    if (this.ctx) await this.syncDevices()
+    else await this.listInto()
     this.notify()
   }
 
@@ -295,7 +297,7 @@ export class InputMixer {
 
   /** Abre o aparelho (se preciso) e liga os canais dele. Erro vira estado `erro` + aviso. */
   private async connectAll(): Promise<void> {
-    if (this.listOk) this.matchStored()
+    if (this.listOk) this.applyActions(planChannels(this.channels, this.devices))
     for (const c of this.channels) if (c.deviceId === '') c.connection = 'desconectado'
     const ids = new Set(this.channels.filter((c) => c.connection !== 'desconectado').map((c) => c.deviceId))
     await Promise.all([...ids].map((id) => this.connectDevice(id)))
@@ -322,7 +324,7 @@ export class InputMixer {
       }
       if (!tap || this.epoch !== epoch) return
       for (const ch of this.channels) {
-        if (ch.deviceId === deviceId && !this.nodes.has(ch.id)) {
+        if (ch.deviceId === deviceId && ch.connection !== 'desconectado' && !this.nodes.has(ch.id)) {
           this.nodes.set(ch.id, buildChannelNodes(ctx, tap, this.bus as AudioNode, ch))
           ch.connection = 'ok'
           ch.error = null
@@ -333,7 +335,7 @@ export class InputMixer {
       if (this.epoch !== epoch) return
       const reason = describeInputError(err)
       for (const ch of this.channels) {
-        if (ch.deviceId !== deviceId || this.nodes.has(ch.id)) continue
+        if (ch.deviceId !== deviceId || ch.connection === 'desconectado' || this.nodes.has(ch.id)) continue
         ch.connection = 'erro'
         ch.error = reason
         this.hooks.notice('error', `"${ch.name}": ${reason}`)
@@ -347,7 +349,7 @@ export class InputMixer {
     const existing = this.taps.get(deviceId)
     // Desligou/recarregou ou todos os canais saíram enquanto abria: devolve o aparelho. Se outro
     // já abriu o mesmo aparelho, fica com o dele e solta este stream.
-    if (this.epoch !== epoch || existing || !this.channels.some((c) => c.deviceId === deviceId)) {
+    if (this.epoch !== epoch || existing || !this.channels.some((c) => c.deviceId === deviceId && c.connection !== 'desconectado')) {
       for (const t of stream.getTracks()) t.stop()
       return this.epoch === epoch ? (existing ?? null) : null
     }
@@ -416,22 +418,7 @@ export class InputMixer {
     this.labelsAvailable = res.labelsAvailable
     this.listOk = true
     const plan = planDeviceChange(this.channels, before, res.devices)
-    const back: string[] = []
-    let moved = false
-    for (const a of plan.actions) {
-      const ch = this.find(a.id)
-      if (!ch) continue
-      if (a.kind === 'missing') this.markGone(ch)
-      else {
-        if (a.kind === 'rebind') {
-          this.rebind(ch, a.deviceId, a.groupId)
-          moved = true
-        } else ch.connection = 'aguardando' // o mesmo id voltou: mantém volume e Cortar
-        back.push(ch.id)
-      }
-    }
-    if (moved) this.changed()
-    else this.notify()
+    const back = this.applyActions(plan.actions)
     if (listed) for (const d of plan.available) this.hooks.notice('info', `Entrada disponível: ${d.label}`)
     await this.reconnect(back, epoch)
   }
@@ -447,20 +434,25 @@ export class InputMixer {
     }
   }
 
-  /** Na ativação ou ao recarregar: cada canal acha seu aparelho; sem ele, fica desconectado sem pedir o microfone. */
-  private matchStored(): void {
-    const found = matchAllChannels(this.channels, this.devices)
+  /** Aplica a decisão e devolve os canais a reabrir. Sem aparelho: desconectado, sem pedir o microfone. */
+  private applyActions(actions: ChannelAction[]): string[] {
+    const back: string[] = []
     let moved = false
-    for (const ch of this.channels) {
-      if (ch.deviceId === '') continue
-      const m = found.get(ch.id)
-      if (!m) this.markGone(ch)
-      else if (m.by === 'name') {
-        this.rebind(ch, m.deviceId, this.devices.find((d) => d.deviceId === m.deviceId)?.groupId ?? '')
-        moved = true
+    for (const a of actions) {
+      const ch = this.find(a.id)
+      if (!ch) continue
+      if (a.kind === 'missing') this.markGone(ch)
+      else {
+        if (a.kind === 'rebind') {
+          this.rebind(ch, a.deviceId, a.groupId)
+          moved = true
+        } else ch.connection = 'aguardando' // o mesmo id voltou: mantém volume e Cortar
+        back.push(ch.id)
       }
     }
     if (moved) this.changed()
+    else this.notify()
+    return back
   }
 
   /** O aparelho do canal sumiu: tira os nós e avisa uma vez (a marca é o próprio estado `desconectado`). */

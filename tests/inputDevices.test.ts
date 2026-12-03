@@ -112,3 +112,14 @@ describe('inputConstraints', () => {
     })
   })
 })
+
+describe('listInputDevices com ids ocultos', () => {
+  it('só entradas com deviceId vazio (sem permissão): falha para quem chama abrir pelo id guardado', async () => {
+    await expect(listInputDevices({ enumerateDevices: async () => [info('audioinput', '', '')] })).rejects.toThrow()
+  })
+
+  it('entrada com deviceId vazio sai da lista; as com id ficam', async () => {
+    const r = await listInputDevices({ enumerateDevices: async () => [info('audioinput', '', ''), info('audioinput', 'a', 'Mic')] })
+    expect(r.devices.map((d) => d.deviceId)).toEqual(['a'])
+  })
+})

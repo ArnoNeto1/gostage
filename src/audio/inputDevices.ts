@@ -21,8 +21,11 @@ export async function listInputDevices(
   const inputs = (await media.enumerateDevices()).filter(
     (d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications',
   )
+  // Antes da permissão de microfone o navegador esconde os ids (deviceId ''): a lista não serve para
+  // reconhecer aparelhos. Falha de propósito, e quem chama abre os canais pelo id guardado.
+  if (inputs.length > 0 && inputs.every((d) => d.deviceId === '')) throw new Error('ids dos aparelhos ocultos')
   const labelsAvailable = inputs.some((d) => d.label !== '')
-  const devices = inputs.map((d, i) => ({
+  const devices = inputs.filter((d) => d.deviceId !== '').map((d, i) => ({
     deviceId: d.deviceId,
     label: d.label || `Entrada ${i + 1}`,
     named: d.label !== '',

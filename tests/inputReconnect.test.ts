@@ -55,3 +55,20 @@ describe('matchAllChannels', () => {
     expect(roubo.get('a')).toBeUndefined()
   })
 })
+
+describe('dois aparelhos originais com o mesmo nome', () => {
+  it('só um aparelho com o nome: nenhum dos dois canais religa (o outro perderia o id)', () => {
+    const a = { ...ch('a', 'a1', 'desconectado'), deviceLabel: 'USB Mic' }
+    const b = { ...ch('b', 'b1', 'desconectado'), deviceLabel: 'USB Mic' }
+    const novo: InputDevice = { deviceId: 'n1', label: 'USB Mic', groupId: 'g', named: true }
+    expect(matchAllChannels([a, b], [novo]).size).toBe(0)
+    expect(planDeviceChange([a, b], [], [novo]).actions).toEqual([])
+  })
+
+  it('o par 0/1 do mesmo aparelho continua religando junto', () => {
+    const l = { ...ch('l', 'u1', 'desconectado', 0), deviceLabel: 'USB Mic' }
+    const r = { ...ch('r', 'u1', 'desconectado', 1), deviceLabel: 'USB Mic' }
+    const novo: InputDevice = { deviceId: 'n1', label: 'USB Mic', groupId: 'g', named: true }
+    expect(planDeviceChange([l, r], [], [novo]).actions.map((a) => a.kind)).toEqual(['rebind', 'rebind'])
+  })
+})
