@@ -365,6 +365,21 @@ describe('InputMixer: ids ocultos e reconciliação ao listar', () => {
     expect(mixer.snapshot.channels[0].connection).toBe('ok')
   })
 
+  it('revealNames diz se a permissão foi dada, negada ou se não há aparelho de entrada', async () => {
+    const s = setupRec()
+    const getUserMedia = vi.fn()
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+    const stream = new FakeStream()
+    getUserMedia.mockResolvedValueOnce(stream)
+    expect(await s.mixer.revealNames()).toBe('granted')
+    expect(stream.tracks[0].stopped).toBe(true)
+    getUserMedia.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'NotAllowedError' }))
+    expect(await s.mixer.revealNames()).toBe('denied')
+    getUserMedia.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'NotFoundError' }))
+    expect(await s.mixer.revealNames()).toBe('missing')
+    expect(s.hooks.listDevices).toHaveBeenCalledTimes(3) // relê a lista nos três casos
+  })
+
   it('revealNames com o aparelho agora visível reabre o canal desconectado', async () => {
     const s = setupRec([dev('usb')])
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => new FakeStream() } })

@@ -33,20 +33,28 @@ export async function listOutputDevices(): Promise<{ devices: OutputDevice[]; la
   return { devices, labelsAvailable }
 }
 
+/** Resposta ao pedido de microfone: dada, negada, ou não há aparelho de entrada (nada a permitir). */
+export type MicPermission = 'granted' | 'denied' | 'missing'
+
 /**
- * Pede permissão de microfone SÓ para o navegador revelar os nomes das saídas.
- * Nada é gravado: as trilhas são encerradas na hora.
+ * Pede a permissão de microfone para o navegador revelar os nomes dos aparelhos (saídas e
+ * entradas). Nada é gravado: as trilhas são encerradas na hora.
  */
-export async function requestDeviceLabels(): Promise<boolean> {
+export async function requestMicPermission(): Promise<MicPermission> {
   const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined
-  if (!media?.getUserMedia) return false
+  if (!media?.getUserMedia) return 'denied'
   try {
     const stream = await media.getUserMedia({ audio: true })
     for (const track of stream.getTracks()) track.stop()
-    return true
-  } catch {
-    return false
+    return 'granted'
+  } catch (err) {
+    return (err as { name?: unknown } | null)?.name === 'NotFoundError' ? 'missing' : 'denied'
   }
+}
+
+/** Pede a permissão de microfone para revelar os nomes das saídas (ver `requestMicPermission`). */
+export async function requestDeviceLabels(): Promise<boolean> {
+  return (await requestMicPermission()) === 'granted'
 }
 
 /** Direciona o AudioContext para uma saída ('' = padrão do sistema). */

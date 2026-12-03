@@ -5,7 +5,7 @@ import { InputNotices } from './inputNotices'
 import { planChannels, planDeviceChange, type ChannelAction } from './inputReconnect'
 import { computeLevels } from './metering'
 import { rampTo } from './ramp'
-import { requestDeviceLabels } from './outputDevices'
+import { requestMicPermission, type MicPermission } from './outputDevices'
 import type { InputChannelConfig, InputChannelState, InputDevice, InputMeterReading, InputMixerState } from './types'
 
 export interface InputMixerHooks {
@@ -221,11 +221,11 @@ export class InputMixer {
     this.notify()
   }
 
-  /** Pede a permissão de microfone (o navegador só revela os nomes depois dela). */
-  async revealNames(): Promise<boolean> {
-    const granted = await requestDeviceLabels()
+  /** Pede a permissão de microfone (o navegador só revela os nomes depois dela) e diz a resposta. */
+  async revealNames(): Promise<MicPermission> {
+    const permission = await requestMicPermission()
     await this.refreshDevices()
-    return granted
+    return permission
   }
 
   // ------------------------------------------------------------------ interno

@@ -1,14 +1,17 @@
 import { Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { INPUT_NAME_MAX } from '../../audio/constants'
-import type { InputChannelState, InputDevice } from '../../audio/types'
+import type { MicPermission } from '../../audio/outputDevices'
+import type { InputChannelState } from '../../audio/types'
 import { addInputChannel, removeInputChannel, renameInputChannel, swapInputDevice } from '../../app/inputActions'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useUiStore, type InputDialogTarget } from '../../store/uiStore'
 import { ConfirmButton, TextButton } from '../common/buttons'
 import { Field, textInputClass } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { deviceListNote, deviceOptions, pickDevice, type DeviceListNote } from './deviceChoice'
 
 const LATENCY_HINT = 'O som passa pelo computador e chega às caixas uns 20 a 50 ms depois.'
 
@@ -97,29 +100,38 @@ function EditForm({ channel }: { channel: InputChannelState }) {
   )
 }
 
-const deviceText = (d: InputDevice): string => (d.named ? d.label : `${d.label} (nome provisório)`)
+/** Texto no lugar da lista de aparelhos; o da permissão negada diz como liberar (no app ou no navegador). */
+function noteText(note: NonNullable<DeviceListNote>): string {
+  if (note === 'searching') return 'Procurando aparelhos…'
+  if (note === 'empty') return 'Nenhum aparelho de entrada encontrado.'
+  return isDesktopApp()
+    ? 'O Windows não deixou o GoStage usar o microfone, e sem essa permissão os aparelhos não aparecem. Libere em Configurações > Privacidade e segurança > Microfone e clique em "Mostrar os nomes".'
+    : 'O navegador não deixou usar o microfone, e sem essa permissão os aparelhos não aparecem. Libere no ícone ao lado do endereço e clique em "Mostrar os nomes".'
+}
 
 /** Escolha do aparelho e do canal: serve para criar a entrada e para trocar o aparelho de uma existente. */
 function DeviceForm({ mode, channel }: { mode: 'add' | 'swap'; channel: InputChannelState | null }) {
   const inputs = usePlaybackStore((s) => s.engine.inputs)
   const { devices, channels, labelsAvailable } = inputs
-  const [deviceId, setDeviceId] = useState(channel?.deviceId ?? devices[0]?.deviceId ?? '')
+  // Sem os nomes (antes da permissão de microfone) o navegador esconde os aparelhos: a janela pede sozinha.
+  const autoReveal = useRef(!labelsAvailable)
+  const [deviceId, setDeviceId] = useState(channel?.deviceId ?? '')
   const [side, setSide] = useState<0 | 1>(channel?.channel ?? 0)
   const [name, setName] = useState(channel?.name ?? `Entrada ${channels.length + 1}`)
-  const [revealing, setRevealing] = useState(false)
+  const [revealing, setRevealing] = useState(autoReveal.current)
+  const [permission, setPermission] = useState<MicPermission | null>(null)
 
-  // Lista do navegador; o aparelho atual do canal entra mesmo se sumiu (a escolha mostra o que está salvo).
-  const list: InputDevice[] =
-    channel && !devices.some((d) => d.deviceId === channel.deviceId)
-      ? [{ deviceId: channel.deviceId, label: channel.deviceLabel, groupId: channel.groupId, named: true }, ...devices]
-      : devices
-  const selected = list.some((d) => d.deviceId === deviceId) ? deviceId : (list[0]?.deviceId ?? '')
+  // Só aparelho presente é escolha: o do canal se ainda está na lista; senão, o primeiro.
+  const selected = pickDevice(devices, deviceId)
+  const options = deviceOptions(devices, channel)
+  const note = deviceListNote({ present: devices.length, labelsAvailable, revealing, permission })
   const count = knownChannels(channels, selected)
   // Aparelho que já se sabe mono só oferece o canal 1; sem saber, oferece os dois.
   const twoChannels = count === null || count >= 2
   const side0: 0 | 1 = twoChannels ? side : 0
   const trimmed = name.trim()
-  const canSubmit = selected !== '' && (mode === 'swap' || trimmed !== '')
+  // Só com a lista à vista: o operador vê o aparelho que confirma.
+  const canSubmit = note === null && selected !== '' && (mode === 'swap' || trimmed !== '')
 
   const submit = (): void => {
     if (!canSubmit) return
@@ -135,11 +147,17 @@ function DeviceForm({ mode, channel }: { mode: 'add' | 'swap'; channel: InputCha
   const reveal = async (): Promise<void> => {
     setRevealing(true)
     try {
-      await AudioEngine.get().inputs.revealNames()
+      setPermission(await AudioEngine.get().inputs.revealNames())
     } finally {
       setRevealing(false)
     }
   }
+
+  useEffect(() => {
+    if (!autoReveal.current) return
+    autoReveal.current = false // uma vez por abertura (o StrictMode roda o efeito duas vezes)
+    void reveal()
+  }, [])
 
   return (
     <Modal
@@ -174,16 +192,18 @@ function DeviceForm({ mode, channel }: { mode: 'add' | 'swap'; channel: InputCha
           </Field>
         )}
         <Field label="Aparelho">
-          {list.length === 0 ? (
-            <p className="text-sm text-warn">Nenhum aparelho de entrada encontrado.</p>
-          ) : (
+          {note === null ? (
             <select className={textInputClass} value={selected} aria-label="Aparelho de entrada" onChange={(e) => setDeviceId(e.target.value)}>
-              {list.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {deviceText(d)}
+              {options.map((o) => (
+                <option key={o.deviceId} value={o.deviceId} disabled={o.disabled}>
+                  {o.text}
                 </option>
               ))}
             </select>
+          ) : (
+            <p role="status" className={`text-sm ${note === 'searching' ? 'text-dim' : 'text-warn'}`}>
+              {noteText(note)}
+            </p>
           )}
         </Field>
         {!labelsAvailable && (
