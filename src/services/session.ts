@@ -3,10 +3,11 @@ import { sanitizePreviewDevice, sanitizePreviewVolume } from '../audio/decisions
 import { getKv, setKv } from '../persistence/db'
 import { requestPersistentStorage } from '../persistence/storage'
 import { useUiStore } from '../store/uiStore'
+import { loadInputChannels } from './inputPreferences'
 import { wakeLock } from './wakeLock'
 
 /**
- * Preferências desta máquina (passador de slides, saída de áudio, fone da prévia), carregadas
+ * Preferências desta máquina (passador de slides, saída de áudio, fone da prévia, mesa de entradas), carregadas
  * antes da ativação do motor.
  */
 export async function loadMachinePreferences(): Promise<void> {
@@ -18,6 +19,8 @@ export async function loadMachinePreferences(): Promise<void> {
   // Fone da prévia: dado antigo ou estranho volta ao padrão (mesmas caixas do evento, volume 100%).
   engine.preview.setVolume(sanitizePreviewVolume(await getKv('previewVolume')))
   engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')))
+  // Mesa de entradas: só guarda a configuração; os aparelhos abrem na ativação do áudio.
+  await loadInputChannels()
 }
 
 /**

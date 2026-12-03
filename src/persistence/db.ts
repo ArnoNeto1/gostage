@@ -128,6 +128,7 @@ export type KvKey =
   | 'backupFolder'
   | 'backupLog'
   | 'analysisPending'
+  | 'inputChannels'
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()
