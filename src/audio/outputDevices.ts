@@ -111,7 +111,8 @@ export class OutputRouter {
     this.warnedDefault = ''
     this.lostPin = ''
     this.gen++
-    this.update({ deviceId, missing: false })
+    // Padrão: o fixado antigo não vale mais; um devicechange durante o apply não decide por ele.
+    this.update(deviceId === '' ? { deviceId, missing: false, activeDeviceId: '' } : { deviceId, missing: false })
     return this.hooks.getContext() ? this.apply(deviceId) : true
   }
 
@@ -135,17 +136,24 @@ export class OutputRouter {
     const ctx = this.hooks.getContext()
     const { deviceId, activeDeviceId, supported } = this.state
     if (!ctx || !supported) return
-    const g = ++this.gen
     if (deviceId) {
+      this.gen++
+      this.update({ activeDeviceId: '' })
       void applySinkId(ctx, '').catch(() => undefined)
       return
     }
-    const pinned = activeDeviceId
-    if (!pinned) return
-    // A lista ainda pode apontar o próprio aparelho que falhou como padrão: aí vale o '' do sistema.
-    const resolved = this.pinnedDefault()
-    const next = resolved === pinned ? '' : resolved
-    this.lostPin = pinned
+    // Já com um fixado perdido: o aparelho de reserva também falhou; o fixado original segue guardado.
+    const lost = this.lostPin
+    // Sem fixado conhecido (ex.: apply('') da ativação ainda em curso): nada a desfazer, e o apply segue.
+    if (!lost && !activeDeviceId) return
+    const g = ++this.gen
+    let next = ''
+    if (!lost) {
+      // A lista ainda pode apontar o próprio aparelho que falhou como padrão: aí vale o '' do sistema.
+      const resolved = this.pinnedDefault()
+      next = resolved === activeDeviceId ? '' : resolved
+      this.lostPin = activeDeviceId
+    }
     this.update({ activeDeviceId: next, missing: true })
     void applySinkId(ctx, next).catch(() => {
       if (g === this.gen) this.update({ activeDeviceId: '' })

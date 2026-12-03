@@ -192,4 +192,46 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     await mudar(lista('usb'))
     expect(notices.filter((n) => n[0] === 'warning')).toHaveLength(1)
   })
+
+  it('error depois do devicechange do mesmo desligamento: o fixado original continua guardado', async () => {
+    const { router, notices, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(semSpk())
+    router.fallbackToDefault()
+    await new Promise((r) => setTimeout(r, 0))
+    await mudar(lista('spk'))
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
+    expect(notices.filter((n) => n[1] === 'Saída de áudio reconectada')).toHaveLength(1)
+  })
+
+  it('error durante o apply("") da ativação não tira a fixação', async () => {
+    const { router, sinks } = montar(lista('spk'))
+    const p = router.attach()
+    router.fallbackToDefault()
+    await p
+    expect(sinks).toEqual(['spk'])
+    expect(router.snapshot.activeDeviceId).toBe('spk')
+  })
+
+  it('error com saída escolhida: grava activeDeviceId vazio mesmo com apply em curso', async () => {
+    const { router, sinks } = montar(lista('spk'))
+    const p = router.select('usb')
+    router.fallbackToDefault()
+    await p
+    expect(sinks).toEqual(['usb', ''])
+    expect(router.snapshot.activeDeviceId).toBe('')
+  })
+
+  it('devicechange durante o select("") não usa o fixado velho', async () => {
+    const { router, sinks, notices, definir, emitir } = montar(lista('spk'))
+    await router.attach()
+    const p = router.select('')
+    definir(semSpk())
+    emitir()
+    await p
+    await new Promise((r) => setTimeout(r, 0))
+    expect(notices.filter((n) => n[0] === 'error')).toEqual([])
+    expect(sinks.at(-1)).toBe('usb')
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'usb', missing: false })
+  })
 })
