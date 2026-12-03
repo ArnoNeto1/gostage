@@ -73,11 +73,55 @@ export interface PreviewState {
   route: PreviewRoute
 }
 
+/** Aparelho de entrada de áudio (microfone, interface USB) como o navegador o lista. */
+export interface InputDevice {
+  deviceId: string
+  label: string
+  /** Aparelho físico ('' = o navegador não informa). */
+  groupId: string
+}
+
+/** O que se guarda de um canal de entrada (vai na configuração desta máquina). */
+export interface InputChannelConfig {
+  id: string
+  deviceId: string
+  groupId: string
+  /** Nome do aparelho na hora em que foi escolhido: acha o aparelho se o id mudar. */
+  deviceLabel: string
+  /** Qual canal do aparelho: 0 = esquerdo (ou mono), 1 = direito. */
+  channel: 0 | 1
+  name: string
+  /** Ganho linear 0–1,5. */
+  volume: number
+}
+
+export type InputConnection = 'aguardando' | 'ok' | 'desconectado' | 'erro'
+
+/** Canal de entrada ao vivo: configuração mais o que muda durante o evento. */
+export interface InputChannelState extends InputChannelConfig {
+  cut: boolean
+  connection: InputConnection
+  error: string | null
+}
+
+export interface InputMixerState {
+  channels: InputChannelState[]
+  devices: InputDevice[]
+  /** O navegador só revela os nomes após permissão de microfone. */
+  labelsAvailable: boolean
+}
+
+/** Leitura do medidor de um canal de entrada (valores lineares). */
+export interface InputMeterReading {
+  rms: number
+  peak: number
+}
+
 export interface EngineNotice {
   id: number
   at: number
-  level: 'error' | 'warning'
-  scope: 'cue' | 'pad' | 'output' | 'context' | 'asset'
+  level: 'error' | 'warning' | 'info'
+  scope: 'cue' | 'pad' | 'output' | 'context' | 'asset' | 'input'
   message: string
   refId?: string
 }

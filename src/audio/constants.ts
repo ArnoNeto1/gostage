@@ -49,3 +49,9 @@ export const METER_FFT_SIZE = 2048
 /** Pico linear (pós-proteção) a partir do qual o medidor acende CLIP: o clipper de segurança está agindo. */
 export const CLIP_THRESHOLD = 0.95
 export const MAX_CUE_GAIN = 1.5
+
+/** Mesa de entradas: máximo de canais, tamanho do nome, ganho máximo (linear) e rampa do "Cortar" (s). */
+export const INPUT_MAX_CHANNELS = 8
+export const INPUT_NAME_MAX = 40
+export const INPUT_VOLUME_MAX = 1.5
+export const CUT_RAMP = 0.02
