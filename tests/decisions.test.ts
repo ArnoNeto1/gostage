@@ -349,6 +349,45 @@ describe('crossfadeLoopTail (emenda cruzada da repetição de um efeito)', () =>
     expect(Array.from(short.slice(0, 5))).toEqual([0, 1, 2, 3, 4])
     expect(short[9]).toBeCloseTo(4, 6)
   })
+
+  /** A lei de antes, de potência constante (cos/sen), para comparar. */
+  function powerLaw(samples: Float32Array, m: number): Float32Array {
+    const out = Float32Array.from(samples)
+    for (let i = 0; i < m; i++) {
+      const x = ((i + 1) / m) * (Math.PI / 2)
+      out[samples.length - m + i] = samples[samples.length - m + i] * Math.cos(x) + samples[i] * Math.sin(x)
+    }
+    return out
+  }
+
+  it('material sem correlação continua com a lei de potência constante (cos/sen); correlação negativa conta como 0', () => {
+    const m = 200
+    // Começo +−+− e fim ++−−: a soma dos produtos é exatamente 0.
+    const orthogonal = Float32Array.from({ length: n }, (_, i) => {
+      if (i < m) return i % 2 === 0 ? 0.5 : -0.5
+      if (i >= n - m) return (i - (n - m)) % 4 < 2 ? 0.5 : -0.5
+      return 0.25
+    })
+    const expected = powerLaw(orthogonal, m)
+    crossfadeLoopTail(orthogonal, m)
+    expect(orthogonal).toEqual(expected)
+
+    // Fim em oposição de fase ao começo (ρ = −1): conta como 0, a mesma lei.
+    const opposite = wave()
+    for (let i = 0; i < m; i++) opposite[n - m + i] = -opposite[i]
+    const same = powerLaw(opposite, m)
+    crossfadeLoopTail(opposite, m)
+    expect(opposite).toEqual(same)
+  })
+
+  it('em fase (ρ = 1) a emenda é a soma linear: o nível não sobe (com cos/sen, o meio subiria +3 dB)', () => {
+    const m = 200
+    const steady = new Float32Array(n).fill(0.5)
+    crossfadeLoopTail(steady, m)
+    for (const value of steady) expect(value).toBeCloseTo(0.5, 6)
+    // O meio da emenda (θ = 45°) na lei de antes.
+    expect(powerLaw(new Float32Array(n).fill(0.5), m)[n - m + 99]).toBeCloseTo(0.5 * Math.SQRT2, 6)
+  })
 })
 
 describe('loopCrossfadeFor', () => {

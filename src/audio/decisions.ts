@@ -85,18 +85,48 @@ export function regionProgress(elapsed: number, length: number, loop: boolean, l
 
 /**
  * Emenda cruzada da repetição de um efeito, feita uma vez na cópia do trecho (um canal): nas últimas
- * `fadeFrames` amostras, o fim sai enquanto o começo do trecho entra (potência constante, como na
- * emenda das faixas). A voz toca da amostra 0 até o fim e cada volta recomeça em `fadeFrames` — o
- * começo já soou misturado —, então a volta não estala nem em música que não foi feita para repetir.
- * A última amostra é só o começo (a de índice `fadeFrames − 1`): a volta cai exatamente na seguinte.
+ * `fadeFrames` amostras, o fim sai enquanto o começo do trecho entra. A voz toca da amostra 0 até o
+ * fim e cada volta recomeça em `fadeFrames` — o começo já soou misturado —, então a volta não estala
+ * nem em música que não foi feita para repetir. A última amostra é só o começo (a de índice
+ * `fadeFrames − 1`): a volta cai exatamente na seguinte.
+ *
+ * O nível não muda na emenda, qualquer que seja o som: a lei dos ganhos segue a correlação ρ entre os
+ * dois trechos que se misturam (as últimas e as primeiras `fadeFrames` amostras), medida aqui, em cada
+ * canal. Com θ de 0 a 90° ao longo da emenda, o fim sai com cos θ / √(1 + ρ·sen 2θ) e o começo entra
+ * com sen θ / √(1 + ρ·sen 2θ). Sem correlação (ρ = 0: ruído, aplausos) é a lei de potência constante
+ * (cos/sen), a da emenda das faixas; em fase (ρ = 1: o tom de 1 kHz da passagem de som, de ciclos
+ * exatos) é a soma linear, de nível constante — com cos/sen, o meio da emenda subiria +3 dB (√2).
+ * Correlação negativa conta como 0.
  */
 export function crossfadeLoopTail(samples: Float32Array, fadeFrames: number): void {
   const n = samples.length
   const m = Math.min(Math.floor(fadeFrames), Math.floor(n / 2))
+  const rho = loopSeamCorrelation(samples, m)
   for (let i = 0; i < m; i++) {
     const x = ((i + 1) / m) * (Math.PI / 2)
-    samples[n - m + i] = samples[n - m + i] * Math.cos(x) + samples[i] * Math.sin(x)
+    const norm = 1 / Math.sqrt(1 + rho * Math.sin(2 * x))
+    samples[n - m + i] = (samples[n - m + i] * Math.cos(x) + samples[i] * Math.sin(x)) * norm
   }
+}
+
+/**
+ * Correlação normalizada entre as últimas `m` amostras e as `m` primeiras, limitada a 0–1. Silêncio
+ * num dos trechos (0/0) ou amostra inválida dá 0, nunca NaN: a conta não estraga a emenda inteira.
+ */
+function loopSeamCorrelation(samples: Float32Array, m: number): number {
+  const start = samples.length - m
+  let cross = 0
+  let endPower = 0
+  let beginPower = 0
+  for (let i = 0; i < m; i++) {
+    const end = samples[start + i]
+    const begin = samples[i]
+    cross += end * begin
+    endPower += end * end
+    beginPower += begin * begin
+  }
+  const rho = cross / Math.sqrt(endPower * beginPower)
+  return rho > 0 ? Math.min(1, rho) : 0
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   type FileSound,
   type LibrarySound,
 } from '../src/library/catalog'
+import { MAX_LIBRARY_FILE_BYTES } from '../src/library/libraryAudio'
 import { isSynthId } from '../src/library/synths'
 
 // node:fs sem os tipos do Node no projeto (tsconfig.app.json só tem os do navegador): só o que o teste usa.
@@ -55,6 +56,18 @@ function oggDuration(bytes: Uint8Array): number | null {
 /** MP3: começa com etiqueta ID3 ou com a sincronia de quadro (11 bits em 1). */
 const looksLikeMp3 = (bytes: Uint8Array): boolean => ascii(bytes, 0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)
 
+/**
+ * O texto cita o arquivo pelo nome inteiro: `sino.ogg` não vale por `grande-sino.ogg`, `meu_sino.ogg`
+ * nem `sino.ogg.bak`. Um ponto de fim de frase logo depois do nome vale.
+ */
+function mentionsFile(text: string, file: string): boolean {
+  const name = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}._-])${name}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'u').test(text)
+}
+
+/** O limite da leitura dos sons de arquivo, em MB (para a frase). */
+const MAX_MB = MAX_LIBRARY_FILE_BYTES / (1024 * 1024)
+
 interface Folder {
   files: readonly string[]
   read(name: string): Uint8Array
@@ -63,8 +76,9 @@ interface Folder {
 
 /**
  * Problemas dos sons de arquivo: arquivo listado que falta, fora do padrão `<id>.<ogg|opus|mp3>`,
- * vazio, ilegível ou com duração diferente da do catálogo; arquivo da pasta fora do catálogo (iria
- * para o pré-carregamento do app sem uso); licença e crédito; aviso de terceiros.
+ * vazio, maior que o que o GoStage lê da biblioteca (MAX_LIBRARY_FILE_BYTES), ilegível ou com duração
+ * diferente da do catálogo; arquivo da pasta fora do catálogo (iria para o pré-carregamento do app sem
+ * uso); licença e crédito; aviso de terceiros (pelo nome inteiro do arquivo).
  */
 function fileProblems(sounds: readonly LibrarySound[], folder: Folder): string[] {
   const problems: string[] = []
@@ -76,12 +90,17 @@ function fileProblems(sounds: readonly LibrarySound[], folder: Folder): string[]
     }
     if (sound.origin === 'gravacao' && sound.license !== RECORDING_LICENSE) problems.push(`${sound.id}: gravação sem CC0`)
     if (!sound.license.trim() || !sound.credit.trim()) problems.push(`${sound.id}: sem licença ou crédito`)
-    if (!folder.notices.includes(sound.file)) problems.push(`${sound.id}: ${sound.file} não está nos avisos de terceiros`)
+    if (!mentionsFile(folder.notices, sound.file)) problems.push(`${sound.id}: ${sound.file} não está nos avisos de terceiros`)
     if (!folder.files.includes(sound.file)) {
       problems.push(`${sound.id}: ${sound.file} não existe em public/biblioteca`)
       continue
     }
     const bytes = folder.read(sound.file)
+    if (bytes.length > MAX_LIBRARY_FILE_BYTES) {
+      // O GoStage recusa o arquivo ao ler: o resto da conferência não importa.
+      problems.push(`${sound.id}: ${sound.file} passa de ${MAX_MB} MB, o maior arquivo que o GoStage lê da biblioteca`)
+      continue
+    }
     if (bytes.length === 0) problems.push(`${sound.id}: arquivo vazio`)
     else if (extension === '.mp3' ? !looksLikeMp3(bytes) : oggDuration(bytes) === null) problems.push(`${sound.id}: arquivo ilegível`)
     const seconds = extension === '.mp3' ? null : oggDuration(bytes)
@@ -90,7 +109,11 @@ function fileProblems(sounds: readonly LibrarySound[], folder: Folder): string[]
     }
   }
   for (const file of folder.files) {
-    if (!listed.some((sound) => sound.file === file)) problems.push(`${file}: está em public/biblioteca mas não no catálogo`)
+    if (listed.some((sound) => sound.file === file)) continue
+    problems.push(`${file}: está em public/biblioteca mas não no catálogo`)
+    if (folder.read(file).length > MAX_LIBRARY_FILE_BYTES) {
+      problems.push(`${file}: passa de ${MAX_MB} MB, o maior arquivo que o GoStage lê da biblioteca`)
+    }
   }
   return problems
 }
@@ -178,7 +201,31 @@ describe('catálogo da biblioteca', () => {
 })
 
 describe('sons de arquivo (public/biblioteca)', () => {
-  it('todo arquivo listado existe no build, no padrão, legível e com a duração do catálogo; nada sobra na pasta', () => {
+  /** Ogg de mentira: uma página com o cabeçalho OpusHead (pre-skip 312) e a última com o grânulo final. */
+  const ogg = (granule: number): Uint8Array => {
+    const bytes = new Uint8Array(200)
+    bytes.set([...'OggS'].map((c) => c.charCodeAt(0)), 0)
+    bytes[26] = 1
+    bytes[27] = 19
+    bytes.set([...'OpusHead'].map((c) => c.charCodeAt(0)), 28)
+    new DataView(bytes.buffer).setUint16(38, 312, true)
+    bytes.set([...'OggS'].map((c) => c.charCodeAt(0)), 100)
+    new DataView(bytes.buffer).setUint32(106, granule, true)
+    return bytes
+  }
+  const sound = (id: string, extra: Partial<FileSound> = {}): FileSound => ({
+    id,
+    name: id,
+    category: 'publico',
+    origin: 'gravacao',
+    file: `${id}.ogg`,
+    duration: 2,
+    license: RECORDING_LICENSE,
+    credit: 'Fulano',
+    ...extra,
+  })
+
+  it('todo arquivo listado existe no build, no padrão, legível, dentro do limite de leitura e com a duração do catálogo; nada sobra na pasta', () => {
     expect(fileProblems(LIBRARY_SOUNDS, realFolder)).toEqual([])
   })
 
@@ -187,30 +234,31 @@ describe('sons de arquivo (public/biblioteca)', () => {
     expect(realFolder.notices.includes('Os sons sintetizados da biblioteca'), 'linha dos sintetizados').toBe(true)
   })
 
-  it('a conferência acusa arquivo faltando, sobrando, fora do padrão, sem CC0, ilegível ou fora dos avisos', () => {
-    const ogg = (granule: number): Uint8Array => {
-      // Uma página com o cabeçalho OpusHead (pre-skip 312) e a última com o grânulo final.
-      const bytes = new Uint8Array(200)
-      bytes.set([...'OggS'].map((c) => c.charCodeAt(0)), 0)
-      bytes[26] = 1
-      bytes[27] = 19
-      bytes.set([...'OpusHead'].map((c) => c.charCodeAt(0)), 28)
-      new DataView(bytes.buffer).setUint16(38, 312, true)
-      bytes.set([...'OggS'].map((c) => c.charCodeAt(0)), 100)
-      new DataView(bytes.buffer).setUint32(106, granule, true)
-      return bytes
+  it('o aviso de terceiros vale pelo nome inteiro do arquivo: sino.ogg não passa por grande-sino.ogg', () => {
+    const withNotices = (notices: string): Folder => ({ files: ['sino.ogg'], read: () => ogg(312 + 96_000), notices })
+    for (const notices of ['grande-sino.ogg', 'meu_sino.ogg e sino.ogg.bak', 'sino.oggx']) {
+      expect(fileProblems([sound('sino')], withNotices(notices)), notices).toEqual(['sino: sino.ogg não está nos avisos de terceiros'])
     }
-    const sound = (id: string, extra: Partial<FileSound> = {}): FileSound => ({
-      id,
-      name: id,
-      category: 'publico',
-      origin: 'gravacao',
-      file: `${id}.ogg`,
-      duration: 2,
-      license: RECORDING_LICENSE,
-      credit: 'Fulano',
-      ...extra,
-    })
+    for (const notices of ['  sino.ogg\n    Gravação de Fulano', 'ovacao.ogg, sino.ogg e brilho.ogg', 'Pasta web\\biblioteca\\sino.ogg.']) {
+      expect(fileProblems([sound('sino')], withNotices(notices)), notices).toEqual([])
+    }
+  })
+
+  it(`arquivo da pasta com mais de ${MAX_MB} MB (o GoStage recusa ao ler) é acusado, listado ou não`, () => {
+    const big = new Uint8Array(MAX_LIBRARY_FILE_BYTES + 1)
+    const folder: Folder = {
+      files: ['certo.ogg', 'enorme.ogg', 'perdido.ogg'],
+      read: (name) => (name === 'certo.ogg' ? ogg(312 + 96_000) : big),
+      notices: 'certo.ogg enorme.ogg',
+    }
+    expect(fileProblems([sound('certo'), sound('enorme')], folder)).toEqual([
+      `enorme: enorme.ogg passa de ${MAX_MB} MB, o maior arquivo que o GoStage lê da biblioteca`,
+      'perdido.ogg: está em public/biblioteca mas não no catálogo',
+      `perdido.ogg: passa de ${MAX_MB} MB, o maior arquivo que o GoStage lê da biblioteca`,
+    ])
+  })
+
+  it('a conferência acusa arquivo faltando, sobrando, fora do padrão, sem CC0, ilegível ou fora dos avisos', () => {
     const folder: Folder = {
       files: ['certo.ogg', 'longo.ogg', 'ruim.ogg', 'sobra.ogg', 'Errado.ogg'],
       read: (name) => (name === 'ruim.ogg' ? new Uint8Array([1, 2, 3]) : ogg(name === 'longo.ogg' ? 312 + 48_000 * 5 : 312 + 96_000)),

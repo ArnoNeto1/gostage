@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MICRO_FADE } from '../src/audio/constants'
 import { PadPlayer } from '../src/audio/PadPlayer'
-import { createPad } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createPad } from '../src/domain/defaults'
 import type { Pad } from '../src/domain/types'
+import { ALIGNMENT_DBFS, SYNTHS, type SynthId } from '../src/library/synths'
 
 // Web Audio de mentira (os testes rodam no Node): só registra o que o PadPlayer agenda.
 
@@ -181,7 +182,8 @@ describe('PadPlayer: emenda cruzada ao repetir', () => {
     const samples = copy.getChannelData(0)
     expect(samples[0]).toBe(100) // o trecho começa na amostra 100 do arquivo
     expect(samples[299]).toBe(399) // antes da emenda, intacto
-    expect(Math.abs(samples[300] - 400)).toBeLessThan(2) // a emenda começa quase só com o fim…
+    // A emenda começa quase só com o fim (400): o começo (100) pesa menos de 2%…
+    expect(Math.abs(samples[300] - 400)).toBeLessThan(0.02 * (400 - 100))
     expect(samples[399]).toBeCloseTo(199, 6) // …e termina só com o começo: a volta (→ amostra 100 = 200) é contínua
     expect(samples[100]).toBe(200)
   })
@@ -209,5 +211,52 @@ describe('PadPlayer: emenda cruzada ao repetir', () => {
     expect(player.progress('efeito')).toBeCloseTo(0.5)
     ctx.currentTime = 14.5 // 4,5 s: a segunda volta começa em 1 s → 1,5 s de 4 s
     expect(player.progress('efeito')).toBeCloseTo(0.375)
+  })
+
+  /** A cópia que a voz repete de um som da biblioteca (estéreo, 48 kHz), com a emenda padrão dos ajustes. */
+  function libraryLoop(id: SynthId): { take: FakeAudioBuffer; seam: number } {
+    const audio = SYNTHS[id]()
+    const decodedSound = new FakeAudioBuffer({ length: audio.channels[0].length, numberOfChannels: 2, sampleRate: audio.rate })
+    audio.channels.forEach((samples, channel) => decodedSound.getChannelData(channel).set(samples))
+    const { source } = triggerWithFade(DEFAULT_SETTINGS.loopCrossfade, {}, decodedSound as unknown as AudioBuffer)
+    const take = source.buffer as FakeAudioBuffer
+    return { take, seam: Math.round(source.loopStart * take.sampleRate) }
+  }
+
+  const db = (value: number): number => 20 * Math.log10(value)
+
+  it('tom de 1 kHz repetindo com a emenda padrão: o pico fica em −18 dBFS (±0,1) em todo o trecho emendado', () => {
+    const { take, seam } = libraryLoop('tom-1khz')
+    expect(seam).toBe(48_000) // 1 s
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = take.getChannelData(channel)
+      // Ciclo a ciclo (48 amostras = 1 ms), da entrada da emenda até a volta.
+      let lowest = Number.POSITIVE_INFINITY
+      let highest = Number.NEGATIVE_INFINITY
+      for (let start = take.length - seam; start < take.length; start += 48) {
+        let peak = 0
+        for (let i = start; i < start + 48; i++) peak = Math.max(peak, Math.abs(samples[i]))
+        lowest = Math.min(lowest, db(peak))
+        highest = Math.max(highest, db(peak))
+      }
+      expect(lowest).toBeGreaterThan(ALIGNMENT_DBFS - 0.1)
+      expect(highest).toBeLessThan(ALIGNMENT_DBFS + 0.1)
+    }
+  })
+
+  it('ruído rosa repetindo com a emenda padrão: o RMS da emenda fica a ±0,5 dB do resto da volta', () => {
+    const { take, seam } = libraryLoop('ruido-rosa')
+    const rms = (samples: Float32Array, from: number, to: number): number => {
+      let sum = 0
+      for (let i = from; i < to; i++) sum += samples[i] * samples[i]
+      return Math.sqrt(sum / (to - from))
+    }
+    for (let channel = 0; channel < 2; channel++) {
+      const samples = take.getChannelData(channel)
+      // Cada volta toca da amostra `seam` até o fim: o resto e, no final, a emenda.
+      const rest = rms(samples, seam, take.length - seam)
+      const splice = rms(samples, take.length - seam, take.length)
+      expect(Math.abs(db(splice / rest))).toBeLessThan(0.5)
+    }
   })
 })
