@@ -26,7 +26,7 @@ export function ActivationOverlay() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-base/90 p-6 backdrop-blur-sm">
+    <div data-top-layer className="fixed inset-0 z-50 flex items-center justify-center bg-base/90 p-6 backdrop-blur-sm">
       <div className="flex w-full max-w-md flex-col items-center text-center">
         <h2 className="font-display text-4xl font-semibold">{suspended ? 'O áudio foi pausado pelo sistema' : 'Pronto para o evento?'}</h2>
         <p className="mt-3 text-lg text-dim">

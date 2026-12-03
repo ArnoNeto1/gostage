@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installHotkeys, padSlotOf, resolveKeyAction, type HotkeyContext, type KeyEventLike } from '../src/app/hotkeys'
+import {
+  hotkeyContext,
+  installHotkeys,
+  padSlotOf,
+  resolveKeyAction,
+  type HotkeyContext,
+  type HotkeyScreen,
+  type KeyEventLike,
+} from '../src/app/hotkeys'
 
 const press = (code: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => ({
   type: 'keydown',
@@ -266,6 +274,60 @@ describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador li
     const both = context({ presenterRemote: true, live: true })
     expect(resolveKeyAction(press('Escape'), both)).toBeNull()
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), both)).toBe('panic')
+  })
+})
+
+describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
+  const screen = (extra: Partial<HotkeyScreen> = {}): HotkeyScreen => ({
+    mode: 'edit',
+    editingCueId: null,
+    editingPadId: null,
+    dialog: null,
+    library: null,
+    presenterRemote: false,
+    ...extra,
+  })
+
+  /** O que GO, a tecla 1 (efeito), Ctrl+Z, Ctrl+Y e Shift+Esc fazem nesta tela, com o foco num botão. */
+  const keysOn = (state: HotkeyScreen) => {
+    const ctx: HotkeyContext = { ...hotkeyContext(state, 'toggle'), focus: 'other' }
+    return {
+      go: resolveKeyAction(press('Space'), ctx),
+      pad: resolveKeyAction(press('Digit1'), ctx),
+      undo: resolveKeyAction(press('KeyZ', { ctrlKey: true }), ctx),
+      redo: resolveKeyAction(press('KeyY', { ctrlKey: true }), ctx),
+      panic: resolveKeyAction(press('Escape', { shiftKey: true }), ctx),
+    }
+  }
+
+  const LOCKED = { go: null, pad: null, undo: null, redo: null, panic: 'panic' }
+
+  it('sem janela: GO, efeitos e Desfazer/Refazer agem', () => {
+    expect(keysOn(screen())).toEqual({ go: 'go', pad: 'pad:0', undo: 'undo', redo: 'redo', panic: 'panic' })
+  })
+
+  it('biblioteca de efeitos aberta: GO, efeitos e Ctrl+Z/Y não agem; Shift+Esc (PANIC) age', () => {
+    expect(keysOn(screen({ library: { kind: 'cue' } }))).toEqual(LOCKED)
+    expect(keysOn(screen({ library: { kind: 'pad', bank: 'B', slot: 4 } }))).toEqual(LOCKED)
+  })
+
+  it('biblioteca aberta sobre o editor do efeito: o editor deixaria Ctrl+Z/Y valer, a biblioteca não', () => {
+    expect(keysOn(screen({ editingPadId: 'pad-1' }))).toEqual({ go: null, pad: null, undo: 'undo', redo: 'redo', panic: 'panic' })
+    expect(keysOn(screen({ editingPadId: 'pad-1', library: { kind: 'pad', bank: 'A', slot: 0 } }))).toEqual(LOCKED)
+  })
+
+  it('as outras janelas também travam tudo menos o PANIC', () => {
+    expect(keysOn(screen({ dialog: 'events' }))).toEqual(LOCKED)
+  })
+
+  it('repassa o modo ao vivo, o passador e o modo do abaixar', () => {
+    expect(hotkeyContext(screen({ mode: 'live', presenterRemote: true }), 'push')).toEqual({
+      modalOpen: false,
+      editorOpen: false,
+      live: true,
+      duckMode: 'push',
+      presenterRemote: true,
+    })
   })
 })
 

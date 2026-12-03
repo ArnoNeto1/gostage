@@ -137,13 +137,6 @@ async function audioOfVideo(video: File, options: ImportOptions): Promise<Extrac
   }
 }
 
-/** Importa e já decodifica para pad (pads tocam de AudioBuffer). */
-export async function importPadAudio(file: File): Promise<AssetMeta> {
-  const meta = await importAudioFile(file, { asPad: true })
-  AudioEngine.get().preparePads([meta.id])
-  return meta
-}
-
 /**
  * Registra um áudio gerado pelo próprio app (sons de teste, demo, biblioteca de efeitos). Com
  * `asPad`, vale o limite dos efeitos; com `duration`, a duração conhecida dispensa ler o metadata.

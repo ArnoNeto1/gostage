@@ -19,6 +19,12 @@ export interface LibraryCategory {
   label: string
   /** Como nasce um efeito novo com um som desta categoria (a cor; na passagem de som, liga-desliga repetindo). */
   pad: { color: PadColor; mode?: PadMode; loop?: boolean }
+  /**
+   * Só na mesa de efeitos: a biblioteca aberta pelo roteiro não mostra. A passagem de som alinha a mesa
+   * a −18 dBFS, e as faixas do roteiro passam pelo "Nivelar o volume das músicas" (alvo −16 LUFS), que
+   * mudaria esse nível (e muda de novo depois da medição).
+   */
+  padOnly?: boolean
 }
 
 /** As categorias, na ordem da janela. Categoria sem som não aparece. */
@@ -27,7 +33,7 @@ export const LIBRARY_CATEGORIES: readonly LibraryCategory[] = [
   { id: 'tensao', label: 'Tensão e impacto', pad: { color: 'red' } },
   { id: 'celebracao', label: 'Celebração', pad: { color: 'violet' } },
   { id: 'sinais', label: 'Sinais', pad: { color: 'cyan' } },
-  { id: 'passagem', label: 'Passagem de som', pad: { color: 'slate', mode: 'toggle', loop: true } },
+  { id: 'passagem', label: 'Passagem de som', pad: { color: 'slate', mode: 'toggle', loop: true }, padOnly: true },
 ]
 
 interface SoundBase {
@@ -234,6 +240,14 @@ export function libraryGroups(sounds: readonly LibrarySound[] = LIBRARY_SOUNDS):
   return LIBRARY_CATEGORIES.map((category) => ({ category, sounds: sounds.filter((s) => s.category === category.id) })).filter(
     (group) => group.sounds.length > 0,
   )
+}
+
+/** O som pode virar faixa do roteiro? Os das categorias só da mesa (`padOnly`), não. */
+export const fitsCueList = (sound: LibrarySound): boolean => libraryCategory(sound.category).padOnly !== true
+
+/** O que a janela mostra para o destino: aberta pelo roteiro, sem as categorias só da mesa. */
+export function libraryGroupsFor(kind: 'pad' | 'cue'): ReturnType<typeof libraryGroups> {
+  return libraryGroups(kind === 'pad' ? LIBRARY_SOUNDS : LIBRARY_SOUNDS.filter(fitsCueList))
 }
 
 /** Endereço do arquivo de um som, relativo à página (funciona no navegador, no app instalado e no de Windows). */

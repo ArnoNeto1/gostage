@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import type { PadBank } from '../domain/types'
-import { importAudioFile, importPadAudio } from '../services/assetService'
+import { importAudioFile } from '../services/assetService'
+import { padRef } from '../store/editLabels'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 
@@ -39,10 +40,24 @@ export async function addCuesFromFiles(files: readonly File[], onProgress?: (tex
   return added
 }
 
-/** Coloca um arquivo num slot de pad (cria o pad ou troca o áudio dele). */
+/**
+ * Coloca um arquivo num slot de pad (cria o pad ou troca o áudio dele). Se o áudio do slot mudou
+ * durante a importação (um som da biblioteca, outro arquivo, o efeito esvaziado), o arquivo não entra:
+ * trocar só o áudio deixaria o efeito com o nome de um som e o áudio de outro. Um vídeo leva segundos.
+ */
 export async function assignPadFromFile(bank: PadBank, slot: number, file: File): Promise<boolean> {
+  /** Áudio do slot: `undefined` = slot vazio; `null` = efeito sem áudio. */
+  const audioOfSlot = (): string | null | undefined =>
+    useProjectStore.getState().project?.pads.find((p) => p.bank === bank && p.slot === slot)?.assetId
+  const before = audioOfSlot()
   try {
-    const meta = await importPadAudio(file)
+    const meta = await importAudioFile(file, { asPad: true })
+    if (audioOfSlot() !== before) {
+      useUiStore.getState().pushToast('warning', `"${file.name}" não entrou: o efeito ${padRef({ bank, slot })} mudou durante a importação`)
+      return false
+    }
+    // Efeito toca de AudioBuffer: já decodifica (ou na ativação do áudio).
+    AudioEngine.get().preparePads([meta.id])
     const store = useProjectStore.getState()
     const existing = store.project?.pads.find((p) => p.bank === bank && p.slot === slot)
     store.setPad(bank, slot, existing ? { assetId: meta.id } : { assetId: meta.id, name: stripExtension(file.name).slice(0, 40) })

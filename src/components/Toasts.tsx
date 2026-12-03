@@ -8,7 +8,7 @@ const AUTO_DISMISS_MS = 6000
 export function Toasts() {
   const toasts = useUiStore((s) => s.toasts)
   return (
-    <div aria-live="polite" className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[400px] max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div aria-live="polite" data-top-layer className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[400px] max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} />
       ))}

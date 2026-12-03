@@ -1,4 +1,5 @@
 import type { DuckMode } from '../domain/types'
+import type { DialogId, LibraryTarget, OperationMode } from '../store/uiStore'
 
 /** Pad do banco ativo pelo slot (0–11). */
 export type PadKeyAction = `pad:${number}`
@@ -76,6 +77,33 @@ export interface HotkeyContext {
   duckMode: DuckMode
   /** Passador de slides ligado nesta máquina: PageDown = TOCAR, PageUp = faixa anterior. */
   presenterRemote: boolean
+}
+
+/** O que os atalhos olham na tela (o estado da interface, em `useUiStore`). */
+export interface HotkeyScreen {
+  mode: OperationMode
+  editingCueId: string | null
+  editingPadId: string | null
+  dialog: DialogId | null
+  library: LibraryTarget | null
+  presenterRemote: boolean
+}
+
+/**
+ * Contexto dos atalhos a partir da tela (menos o foco, que vem da tecla). A biblioteca de efeitos é
+ * uma janela: com ela aberta (até sobre o editor do efeito), as teclas dos efeitos não disparam nada
+ * e Desfazer/Refazer esperam.
+ */
+export function hotkeyContext(screen: HotkeyScreen, duckMode: DuckMode): Omit<HotkeyContext, 'focus'> {
+  const editing = screen.editingCueId !== null || screen.editingPadId !== null
+  const other = screen.dialog !== null || screen.library !== null
+  return {
+    modalOpen: editing || other,
+    editorOpen: editing && !other,
+    live: screen.mode === 'live',
+    duckMode,
+    presenterRemote: screen.presenterRemote,
+  }
 }
 
 /**

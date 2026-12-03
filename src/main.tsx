@@ -5,7 +5,7 @@ import App from './App.tsx'
 import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
 import { installDropGuard } from './app/dropGuard'
-import { installHotkeys } from './app/hotkeys'
+import { hotkeyContext, installHotkeys } from './app/hotkeys'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
 import { startAutosave } from './persistence/autosave'
@@ -30,20 +30,9 @@ startAutoBackup()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()
-installHotkeys(controller.dispatchKeyAction, () => {
-  const ui = useUiStore.getState()
-  const editing = ui.editingCueId !== null || ui.editingPadId !== null
-  // A biblioteca de efeitos é uma janela: com ela aberta (até sobre o editor do efeito), as teclas
-  // dos efeitos não disparam nada e Desfazer/Refazer esperam.
-  const other = ui.dialog !== null || ui.library !== null
-  return {
-    modalOpen: editing || other,
-    editorOpen: editing && !other,
-    live: ui.mode === 'live',
-    duckMode: useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
-    presenterRemote: ui.presenterRemote,
-  }
-})
+installHotkeys(controller.dispatchKeyAction, () =>
+  hotkeyContext(useUiStore.getState(), useProjectStore.getState().project?.settings.duckMode ?? 'toggle'),
+)
 loadMachinePreferences().catch(() => undefined)
 restoreLastSession().catch((err: unknown) => {
   const reason = err instanceof Error ? err.message : String(err)

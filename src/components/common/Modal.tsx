@@ -20,14 +20,30 @@ const openModals: object[] = []
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * Tab no último elemento volta ao primeiro, Shift+Tab no primeiro vai ao último: o foco não sai da
- * janela de cima para o que está atrás dela. Foco fora da janela (um aviso por cima) fica onde está.
+ * Camadas que ficam por cima das janelas, marcadas com `data-top-layer`: os avisos, o "Retomar o
+ * áudio" e o painel da separação. Vêm depois das janelas na página.
+ */
+const TOP_LAYER = '[data-top-layer]'
+
+/**
+ * O Tab anda pela janela de cima e pelas camadas por cima dela: no último elemento volta ao primeiro,
+ * Shift+Tab no primeiro vai ao último. Foco perdido (o elemento focado sumiu ou ficou desabilitado e
+ * o foco caiu no body) ou atrás do véu conta como dentro: vai para o primeiro elemento da janela (o
+ * último, com Shift), e nunca para os efeitos atrás dela, que tocariam com Enter.
  */
 function keepFocusInside(panel: HTMLElement, event: KeyboardEvent): void {
   const active = document.activeElement
-  if (!(active instanceof Node) || !panel.contains(active)) return
-  const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null || el === active)
-  if (items.length === 0) return
+  const reachable = (el: Element): boolean => panel.contains(el) || el.closest(TOP_LAYER) !== null
+  const items = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => reachable(el) && el.tabIndex >= 0 && (el.offsetParent !== null || el === active),
+  )
+  const own = items.filter((el) => panel.contains(el))
+  if (own.length === 0) return
+  if (!(active instanceof Element) || active === document.body || !reachable(active)) {
+    event.preventDefault()
+    ;(event.shiftKey ? own[own.length - 1] : own[0]).focus()
+    return
+  }
   const first = items[0]
   const last = items[items.length - 1]
   if (event.shiftKey && (active === first || active === panel)) {
@@ -40,8 +56,8 @@ function keepFocusInside(panel: HTMLElement, event: KeyboardEvent): void {
 }
 
 /**
- * Diálogo modal: Esc ou clique fora fecha; o foco entra ao abrir, fica dentro com Tab e volta ao
- * fechar. Com uma janela sobre a outra, Esc e Tab valem só para a de cima.
+ * Diálogo modal: Esc ou clique fora fecha; o foco entra ao abrir, fica nela (e nas camadas por cima)
+ * com Tab e volta ao fechar. Com uma janela sobre a outra, Esc e Tab valem só para a de cima.
  */
 export function Modal({ title, onClose, children, footer, size = 'lg', scrollBody = false }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null)

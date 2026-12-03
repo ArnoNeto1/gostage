@@ -116,7 +116,6 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
     >
       <button
         type="button"
-        data-pad={`${pad.bank}${pad.slot}`}
         disabled={!pad.assetId}
         aria-label={`${pad.name}, tecla ${hotkey}`}
         aria-pressed={pad.mode === 'toggle' ? voices > 0 : undefined}
@@ -125,7 +124,8 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
           if (event.button === 0) triggerPad(pad)
         }}
         onKeyDown={(event) => {
-          if (event.key === 'Enter') triggerPad(pad)
+          // Enter segurado não repete o disparo (nem o Enter que veio segurado de outro botão).
+          if (event.key === 'Enter' && !event.repeat) triggerPad(pad)
         }}
         className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border-2 p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@container(max-height:88px)]:py-1.5"
         style={{ borderColor: voices > 0 ? color : `${color}80`, backgroundColor: `${color}1f` }}
@@ -155,6 +155,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
       {!live && (
         <button
           type="button"
+          data-pad-edit={`${pad.bank}${pad.slot}`}
           aria-label={`Editar o efeito ${pad.name}`}
           title="Editar efeito"
           onClick={() => useUiStore.getState().openPadEditor(pad.id)}

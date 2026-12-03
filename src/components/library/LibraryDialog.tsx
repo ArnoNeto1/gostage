@@ -1,8 +1,8 @@
 import { Headphones, LoaderCircle, Square } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { assignLibrarySound, libraryPreviewId, previewLibrarySound, releaseLibrary, stopLibraryPreview } from '../../app/libraryActions'
 import { padHotkey } from '../../domain/defaults'
-import { libraryGroups, soundCredit, type LibrarySound } from '../../library/catalog'
+import { libraryGroupsFor, soundCredit, type LibrarySound } from '../../library/catalog'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore, type LibraryTarget } from '../../store/uiStore'
@@ -10,7 +10,8 @@ import { formatSeconds } from '../common/fields'
 import { Modal } from '../common/Modal'
 import { PreviewNote } from '../waveform/TrimSection'
 
-const GROUPS = libraryGroups()
+/** Os sons de cada destino: aberta pelo roteiro, a janela não mostra a passagem de som (fica na mesa). */
+const GROUPS = { pad: libraryGroupsFor('pad'), cue: libraryGroupsFor('cue') }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -23,18 +24,20 @@ const USE = `${rowButton} border-select/70 bg-select/20 text-ink hover:bg-select
 /** Biblioteca de efeitos (só no modo edição): sons prontos com prévia e "Usar". */
 export function LibraryDialog() {
   const target = useUiStore((s) => s.library)
-  return target ? <LibraryWindow target={target} /> : null
+  // Outro destino é outra janela: o "Usar" que a anterior ainda gravava fica abandonado.
+  return target ? <LibraryWindow key={target.kind === 'pad' ? `${target.bank}${target.slot}` : 'cue'} target={target} /> : null
 }
 
 const closeLibrary = (): void => useUiStore.getState().closeLibrary()
 
 /**
- * Depois de "Usar" num slot vazio da mesa, o foco vai para o efeito que nasceu ali (o botão que abriu
- * a janela sumiu). Aberta pelo editor do efeito, o foco volta para o editor, como em toda janela.
+ * Depois de "Usar" num slot vazio da mesa, o foco vai para o lápis do efeito que nasceu ali (o botão
+ * que abriu a janela sumiu); não para o próprio efeito, que tocaria com Enter. Aberta pelo editor do
+ * efeito, o foco volta para o editor, como em toda janela.
  */
-function focusPad(bank: string, slot: number): void {
+function focusPadEdit(bank: string, slot: number): void {
   if (useUiStore.getState().editingPadId !== null) return
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pad="${bank}${slot}"]`)?.focus())
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pad-edit="${bank}${slot}"]`)?.focus())
 }
 
 function LibraryWindow({ target }: { target: LibraryTarget }) {
@@ -43,10 +46,18 @@ function LibraryWindow({ target }: { target: LibraryTarget }) {
   const [preparing, setPreparing] = useState<string | null>(null)
   /** Som sendo gravado no evento ("Usar"): enquanto isso, nenhum outro "Usar". */
   const [using, setUsing] = useState<string | null>(null)
+  /** Cancela o "Usar" em andamento quando a janela fecha. */
+  const abortRef = useRef<AbortController | null>(null)
   const where = target.kind === 'pad' ? `no efeito ${target.bank}${padHotkey(target.slot)}` : 'no fim do roteiro'
 
   // Ao fechar (Usar, Fechar, Esc, modo ao vivo): para a prévia e solta a memória dos sons gerados.
   useEffect(() => releaseLibrary, [])
+  // Fechou (Esc, X, Fechar, ao vivo, outra janela) no meio de um "Usar": ele desiste sem pôr o som.
+  useEffect(() => {
+    const controller = new AbortController()
+    abortRef.current = controller
+    return () => controller.abort()
+  }, [])
   // Evento fechado com a janela aberta: não há onde pôr o som.
   useEffect(() => {
     if (!hasProject) closeLibrary()
@@ -60,14 +71,18 @@ function LibraryWindow({ target }: { target: LibraryTarget }) {
   }
 
   const use = async (sound: LibrarySound): Promise<void> => {
-    if (using !== null) return
+    const signal = abortRef.current?.signal
+    if (using !== null || !signal || signal.aborted) return
     setUsing(sound.id)
     try {
-      const result = await assignLibrarySound(sound, target)
+      const result = await assignLibrarySound(sound, target, signal)
+      // A janela já fechou: nada de fechar a que estiver aberta agora, mexer no foco ou avisar.
+      if (signal.aborted) return
       closeLibrary()
       if (result.kind === 'cue') useUiStore.getState().pushToast('info', `“${sound.name}” entrou no fim do roteiro.`)
-      else focusPad(result.pad.bank, result.pad.slot)
+      else focusPadEdit(result.pad.bank, result.pad.slot)
     } catch (err) {
+      if (signal.aborted) return
       useUiStore.getState().pushToast('error', errorText(err))
       setUsing(null)
     }
@@ -95,9 +110,10 @@ function LibraryWindow({ target }: { target: LibraryTarget }) {
       <p className="mb-3 text-sm text-dim">
         Sons prontos, que tocam sem internet. “Usar” grava o som no evento (ele vai junto nas cópias de segurança) e o põe{' '}
         {where}, com o nome dele. Dá para desfazer.
+        {target.kind === 'cue' && ' A passagem de som fica na mesa de efeitos.'}
       </p>
       <div className="flex flex-col gap-4">
-        {GROUPS.map(({ category, sounds }) => (
+        {GROUPS[target.kind].map(({ category, sounds }) => (
           <section key={category.id} aria-labelledby={`biblioteca-${category.id}`}>
             <h3 id={`biblioteca-${category.id}`} className="font-display text-lg font-semibold text-dim">
               {category.label}

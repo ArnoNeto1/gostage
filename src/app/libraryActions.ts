@@ -2,12 +2,12 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { PREVIEW_PREFIX } from '../audio/decisions'
 import { createCue } from '../domain/defaults'
 import type { AssetMeta, Cue, Pad } from '../domain/types'
-import { libraryAssetName, libraryCategory, type LibrarySound } from '../library/catalog'
+import { fitsCueList, libraryAssetName, libraryCategory, type LibrarySound } from '../library/catalog'
 import { forgetLibraryAudio, loadLibraryAudio } from '../library/libraryAudio'
 import { AssetImportError, importGeneratedAudio } from '../services/assetService'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
-import type { LibraryTarget } from '../store/uiStore'
+import { useUiStore, type LibraryTarget } from '../store/uiStore'
 
 // Ações da biblioteca de efeitos: a prévia (pela PreviewOutput, que respeita o fone da prévia) e o
 // "Usar", que grava o som no evento como qualquer áudio importado (vai nas cópias de segurança) e
@@ -81,15 +81,35 @@ export function releaseLibrary(): void {
 export type LibraryUse = { asset: AssetMeta } & ({ kind: 'pad'; pad: Pad } | { kind: 'cue'; cue: Cue })
 
 /**
+ * O "Usar" ainda vale? A janela não fechou (`signal`), o modo continua o de edição e o evento é o do
+ * começo. Conferido depois de cada espera e antes de pôr o som; se não vale, desiste sem pôr nada.
+ */
+function ensureStillWanted(sound: LibrarySound, projectId: string, signal: AbortSignal | undefined): void {
+  const refuse = (reason: string): never => {
+    throw new AssetImportError(`“${sound.name}” não entrou: ${reason}`)
+  }
+  if (signal?.aborted) refuse('a biblioteca foi fechada')
+  if (useUiStore.getState().mode !== 'edit') refuse('o modo ao vivo entrou')
+  if (useProjectStore.getState().project?.id !== projectId) refuse('o evento foi trocado')
+}
+
+/**
  * "Usar": grava o som no evento aberto (importGeneratedAudio: IndexedDB, cópias de segurança, medição)
  * e o põe no destino com o nome dele, num passo só de Desfazer. No efeito existente troca o áudio e o
  * nome (o resto fica); no slot vazio cria o efeito com a cor da categoria; no roteiro, uma faixa no fim.
+ * `signal`: a janela que pediu fechou. Fechou, entrou no ao vivo ou trocou de evento no meio: recusa.
  */
-export async function assignLibrarySound(sound: LibrarySound, target: LibraryTarget): Promise<LibraryUse> {
-  if (!useProjectStore.getState().project) throw new AssetImportError('Nenhum evento aberto')
+export async function assignLibrarySound(sound: LibrarySound, target: LibraryTarget, signal?: AbortSignal): Promise<LibraryUse> {
+  const projectId = useProjectStore.getState().project?.id
+  if (!projectId) throw new AssetImportError('Nenhum evento aberto')
+  // A passagem de som não vai para o roteiro (a janela aberta por ele nem mostra): ver `padOnly`.
+  if (target.kind === 'cue' && !fitsCueList(sound)) throw new AssetImportError(`“${sound.name}” fica só na mesa de efeitos`)
+  ensureStillWanted(sound, projectId, signal)
   const audio = await loadLibraryAudio(sound)
+  ensureStillWanted(sound, projectId, signal)
   const asPad = target.kind === 'pad'
   const asset = await importGeneratedAudio(audio.blob, libraryAssetName(sound), { asPad, duration: audio.duration })
+  ensureStillWanted(sound, projectId, signal)
   const store = useProjectStore.getState()
   if (target.kind === 'cue') {
     const cue = store.addCue({ assetId: asset.id, name: sound.name })
@@ -99,8 +119,10 @@ export async function assignLibrarySound(sound: LibrarySound, target: LibraryTar
   // Efeito toca de AudioBuffer: já decodifica (ou na ativação do áudio).
   AudioEngine.get().preparePads([asset.id])
   const existing = store.project?.pads.some((p) => p.bank === target.bank && p.slot === target.slot)
+  // No efeito existente o corte volta ao arquivo inteiro, até no efeito sem áudio (que guarda o corte
+  // para o mesmo arquivo escolhido de novo): um som da biblioteca nunca é o arquivo de antes.
   const patch: Partial<Pad> = existing
-    ? { assetId: asset.id, name: sound.name }
+    ? { assetId: asset.id, name: sound.name, trimIn: 0, trimOut: null }
     : { ...libraryCategory(sound.category).pad, assetId: asset.id, name: sound.name }
   const pad = store.setPad(target.bank, target.slot, patch)
   if (!pad) throw new AssetImportError('Este lugar da mesa de efeitos não existe')

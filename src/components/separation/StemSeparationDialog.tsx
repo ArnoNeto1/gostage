@@ -125,6 +125,7 @@ function ProgressPanel({ state }: { state: SeparationState }) {
   return (
     <section
       aria-label="Separação de voz em andamento"
+      data-top-layer
       className="fixed bottom-4 left-4 z-40 flex w-[420px] max-w-[calc(100vw-2rem)] flex-col gap-2.5 rounded-xl border border-line-strong bg-panel p-4 shadow-2xl shadow-black/50"
     >
       <h2 className="flex items-center gap-2 font-display text-xl font-semibold">

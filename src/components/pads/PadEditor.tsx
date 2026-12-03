@@ -134,7 +134,8 @@ export function PadEditor() {
           assetId={pad.assetId}
           warnLong
           onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)}
-          extra={<LibraryButton target={{ kind: 'pad', bank: pad.bank, slot: pad.slot }} />}
+          // Importando (um vídeo leva segundos): um som da biblioteca agora seria trocado pelo arquivo.
+          extra={(importing) => <LibraryButton target={{ kind: 'pad', bank: pad.bank, slot: pad.slot }} disabled={importing} />}
         />
 
         <PadTrim pad={pad} update={update} />

@@ -128,7 +128,8 @@ export function ChoiceCards<T extends string>({
 
 /**
  * Arquivo de áudio atual + botão para escolher outro. `warnLong` avisa sobre áudio longo (pads ficam
- * na RAM); `extra` vem ao lado do botão (a biblioteca de efeitos, no editor do efeito).
+ * na RAM); `extra` vem ao lado do botão (a biblioteca de efeitos, no editor do efeito) e sabe se um
+ * arquivo está sendo importado, para esperar junto com o botão.
  */
 export function AudioFileField({
   assetId,
@@ -139,7 +140,7 @@ export function AudioFileField({
   assetId: string | null
   onFile: (file: File) => Promise<unknown>
   warnLong?: boolean
-  extra?: ReactNode
+  extra?: (importing: boolean) => ReactNode
 }) {
   const asset = useProjectStore((s) => (assetId ? s.assets[assetId] : undefined))
   const inputRef = useRef<HTMLInputElement>(null)
@@ -175,7 +176,7 @@ export function AudioFileField({
         <TextButton onClick={() => inputRef.current?.click()} disabled={busy !== null} icon={<Upload size={15} aria-hidden />}>
           {busy ?? (asset ? 'Trocar' : 'Escolher')}
         </TextButton>
-        {extra}
+        {extra?.(busy !== null)}
         <input
           ref={inputRef}
           type="file"
