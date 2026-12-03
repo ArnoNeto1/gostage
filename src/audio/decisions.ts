@@ -292,8 +292,8 @@ export function previewSharesEventOutput(
   return resolveOutputId(previewDeviceId, devices) === resolveOutputId(eventDeviceId, devices)
 }
 
-/** Ids de saída do navegador têm dezenas de caracteres; muito além disso é dado estranho. */
-const MAX_DEVICE_ID_LENGTH = 256
+/** Ids e nomes de aparelho do navegador têm dezenas de caracteres; muito além disso é dado estranho. */
+export const MAX_DEVICE_ID_LENGTH = 256
 
 /** Fone da prévia lido do banco: id de saída, ou '' (mesmas caixas) para dado antigo ou estranho. */
 export function sanitizePreviewDevice(value: unknown): string {

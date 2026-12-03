@@ -1,4 +1,5 @@
 import { INPUT_MAX_CHANNELS, INPUT_NAME_MAX, INPUT_VOLUME_MAX } from './constants'
+import { MAX_DEVICE_ID_LENGTH } from './decisions'
 import type { InputChannelConfig, InputDevice } from './types'
 
 /** Entrada crua: sem eco, ruído e ganho automáticos (mexem na voz e no instrumento) e o aparelho exato. */
@@ -67,6 +68,9 @@ export function diffInputDevices(
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** Id ou nome de aparelho guardado: texto de até 256 letras (como o fone da prévia); fora disso, ''. */
+const storedText = (v: unknown): string => (typeof v === 'string' && v.length <= MAX_DEVICE_ID_LENGTH ? v : '')
+
 /** Lê os canais guardados com tolerância: descarta lixo, limita valores e garante ids únicos. */
 export function sanitizeInputChannels(raw: unknown): InputChannelConfig[] {
   if (!Array.isArray(raw)) return []
@@ -74,15 +78,17 @@ export function sanitizeInputChannels(raw: unknown): InputChannelConfig[] {
   const ids = new Set<string>()
   for (const item of raw) {
     if (out.length >= INPUT_MAX_CHANNELS) break
-    if (!isRecord(item) || typeof item.id !== 'string' || item.id === '' || ids.has(item.id)) continue
-    ids.add(item.id)
+    if (!isRecord(item)) continue
+    const id = storedText(item.id)
+    if (id === '' || ids.has(id)) continue
+    ids.add(id)
     const volume = typeof item.volume === 'number' && Number.isFinite(item.volume) ? item.volume : 1
     const name = typeof item.name === 'string' ? item.name.trim().slice(0, INPUT_NAME_MAX).trim() : ''
     out.push({
-      id: item.id,
-      deviceId: typeof item.deviceId === 'string' ? item.deviceId : '',
-      groupId: typeof item.groupId === 'string' ? item.groupId : '',
-      deviceLabel: typeof item.deviceLabel === 'string' ? item.deviceLabel : '',
+      id,
+      deviceId: storedText(item.deviceId),
+      groupId: storedText(item.groupId),
+      deviceLabel: storedText(item.deviceLabel),
       channel: item.channel === 1 ? 1 : 0,
       name: name || `Entrada ${out.length + 1}`,
       volume: Math.min(INPUT_VOLUME_MAX, Math.max(0, volume)),

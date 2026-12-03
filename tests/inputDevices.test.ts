@@ -91,6 +91,19 @@ describe('sanitizeInputChannels', () => {
     expect(new Set(r.map((c) => c.id)).size).toBe(r.length)
     expect(r.every((c) => c.channel === 0 || c.channel === 1)).toBe(true)
   })
+  it('id, deviceId, groupId e deviceLabel com mais de 256 letras são dado estranho (o limite do fone da prévia)', () => {
+    const longo = 'x'.repeat(257)
+    const limite = 'y'.repeat(256)
+    const r = sanitizeInputChannels([
+      { id: longo, name: 'Sem id válido' },
+      { id: 'a', deviceId: longo, groupId: longo, deviceLabel: longo, name: 'A' },
+      { id: limite, deviceId: limite, groupId: limite, deviceLabel: limite, name: 'z'.repeat(60) },
+    ])
+    expect(r.map((c) => c.id)).toEqual(['a', limite])
+    expect(r[0]).toMatchObject({ deviceId: '', groupId: '', deviceLabel: '' })
+    expect(r[1]).toMatchObject({ deviceId: limite, groupId: limite, deviceLabel: limite })
+    expect(r[1].name).toBe('z'.repeat(40)) // o nome segue no limite de 40
+  })
 })
 
 describe('describeInputError', () => {
