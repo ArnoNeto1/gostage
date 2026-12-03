@@ -28,6 +28,8 @@ interface UiState {
   padBank: PadBank
   storage: StorageStatus | null
   toasts: Toast[]
+  /** Passador de slides (preferência desta máquina): PageDown = TOCAR, PageUp = faixa anterior. */
+  presenterRemote: boolean
 
   setMode(mode: OperationMode): void
   /** A gestão de eventos só abre no modo edição. */
@@ -40,6 +42,7 @@ interface UiState {
   closePadEditor(): void
   setPadBank(bank: PadBank): void
   setStorage(status: StorageStatus): void
+  setPresenterRemote(on: boolean): void
   pushToast(level: ToastLevel, message: string): void
   dismissToast(id: number): void
 }
@@ -53,6 +56,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   padBank: 'A',
   storage: null,
   toasts: [],
+  presenterRemote: false,
 
   // Entrar no ao vivo fecha os editores e a gestão de eventos: nada de edição com o evento rolando.
   setMode: (mode) =>
@@ -79,6 +83,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   closePadEditor: () => set({ editingPadId: null }),
   setPadBank: (padBank) => set({ padBank }),
   setStorage: (storage) => set({ storage }),
+  setPresenterRemote: (presenterRemote) => set({ presenterRemote }),
   pushToast: (level, message) =>
     set((s) => {
       // O mesmo aviso repetido não empilha.

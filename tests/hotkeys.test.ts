@@ -17,6 +17,7 @@ const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
   focus: 'other',
   modalOpen: false,
   duckMode: 'toggle',
+  presenterRemote: false,
   ...extra,
 })
 
@@ -102,5 +103,41 @@ describe('atalhos de teclado', () => {
   it('setas com foco num slider continuam mexendo no slider', () => {
     expect(resolveKeyAction(press('ArrowUp'), context({ focus: 'range' }))).toBeNull()
     expect(resolveKeyAction(press('Space'), context({ focus: 'range' }))).toBe('go')
+  })
+})
+
+describe('passador de slides (PageDown/PageUp)', () => {
+  const remote = (extra: Partial<HotkeyContext> = {}): HotkeyContext => context({ presenterRemote: true, ...extra })
+  const pageDown = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('PageDown', { key: 'PageDown', ...extra })
+  const pageUp = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('PageUp', { key: 'PageUp', ...extra })
+
+  it('ligado: PageDown = TOCAR, PageUp = seleciona a faixa anterior', () => {
+    expect(resolveKeyAction(pageDown(), remote())).toBe('go')
+    expect(resolveKeyAction(pageUp(), remote())).toBe('selectPrev')
+  })
+
+  it('desligado (padrão): as duas teclas ficam com o navegador', () => {
+    expect(resolveKeyAction(pageDown(), context())).toBeNull()
+    expect(resolveKeyAction(pageUp(), context())).toBeNull()
+  })
+
+  it('ligado, segue as mesmas travas: campo de texto, janela aberta, repetição e Ctrl/Alt/Cmd', () => {
+    for (const key of [pageDown, pageUp]) {
+      expect(resolveKeyAction(key(), remote({ focus: 'text' }))).toBeNull()
+      expect(resolveKeyAction(key(), remote({ modalOpen: true }))).toBeNull()
+      expect(resolveKeyAction(key({ repeat: true }), remote())).toBeNull()
+      expect(resolveKeyAction(key({ ctrlKey: true }), remote())).toBeNull()
+      expect(resolveKeyAction(key({ altKey: true }), remote())).toBeNull()
+      expect(resolveKeyAction(key({ metaKey: true }), remote())).toBeNull()
+    }
+  })
+
+  it('ligado, age até com foco num slider (o clique do passador não mexe no volume)', () => {
+    expect(resolveKeyAction(pageDown(), remote({ focus: 'range' }))).toBe('go')
+    expect(resolveKeyAction(pageUp(), remote({ focus: 'range' }))).toBe('selectPrev')
+  })
+
+  it('com o passador ligado, Shift+Esc continua parando tudo', () => {
+    expect(resolveKeyAction(press('Escape', { shiftKey: true }), remote({ focus: 'text' }))).toBe('panic')
   })
 })

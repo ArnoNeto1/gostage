@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FADER_RAMP, MICRO_FADE } from '../src/audio/constants'
-import { primeParam, rampEqualPower, rampTo, type RampableParam } from '../src/audio/ramp'
+import { primeParam, rampEqualPower, rampTo, scheduleEndRamp, type RampableParam } from '../src/audio/ramp'
 
 type Call = { op: 'cancel' | 'set' | 'ramp'; value?: number; time: number }
 
@@ -99,6 +99,34 @@ describe('rampEqualPower (transição cruzada sem queda de volume)', () => {
       { op: 'set', value: 0.4, time: 3 },
     ])
     expect(end).toBeCloseTo(3 + MICRO_FADE)
+  })
+})
+
+describe('scheduleEndRamp (fim agendado de um efeito que acaba sozinho)', () => {
+  it('depois do ataque, desce de 1 a 0 nos últimos 20 ms, terminando no fim do trecho', () => {
+    const param = new FakeParam(0)
+    const attackEnd = rampTo(param, 1, 0.5, 10)
+    scheduleEndRamp(param, 10, attackEnd, 12)
+    const [set, ramp] = param.calls.slice(-2)
+    expect(set).toMatchObject({ op: 'set', value: 1 })
+    expect(set.time).toBeCloseTo(12 - MICRO_FADE)
+    expect(ramp).toEqual({ op: 'ramp', value: 0, time: 12 })
+  })
+
+  it('trecho mais curto que o ataque: o ataque para no nível em que estiver e desce dali', () => {
+    const param = new FakeParam(0)
+    const attackEnd = rampTo(param, 1, 2, 10) // entrada gradual de 2 s num trecho de 1,02 s
+    scheduleEndRamp(param, 10, attackEnd, 11.02)
+    const calls = param.calls.slice(3)
+    expect(calls.slice(0, 2)).toEqual([
+      { op: 'cancel', time: 10 },
+      { op: 'set', value: 0, time: 10 },
+    ])
+    expect(calls[2]).toMatchObject({ op: 'ramp' })
+    expect(calls[2].value).toBeCloseTo(0.5)
+    expect(calls[2].time).toBeCloseTo(11)
+    expect(calls[3]).toEqual({ op: 'ramp', value: 0, time: 11.02 })
+    expect(calls).toHaveLength(4)
   })
 })
 

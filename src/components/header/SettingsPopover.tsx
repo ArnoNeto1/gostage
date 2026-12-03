@@ -3,11 +3,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import type { DuckMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
-import { selectOutput } from '../../services/session'
+import { selectOutput, setPresenterRemote } from '../../services/session'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
+import { SwitchField } from '../common/fields'
 
-/** Ajustes de operação: saída de áudio (desta máquina) e comportamento do ducking e dos fades (do evento). */
+/**
+ * Ajustes de operação: saída de áudio e passador de slides (desta máquina) e comportamento do
+ * ducking e dos fades (do evento).
+ */
 export function SettingsPopover() {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -91,6 +96,7 @@ function SettingsPanel() {
   const settings = useProjectStore((s) => s.project?.settings)
   const update = useProjectStore((s) => s.updateSettings)
   const output = usePlaybackStore((s) => s.engine.output)
+  const presenterRemote = useUiStore((s) => s.presenterRemote)
   if (!settings) return null
 
   const duckModes: Array<[DuckMode, string]> = [
@@ -138,6 +144,15 @@ function SettingsPanel() {
           <p className="text-sm text-warn">Este navegador não deixa escolher a saída. Use o Chrome ou o Edge.</p>
         )}
       </Section>
+
+      <div className="border-t border-line pt-3">
+        <SwitchField
+          label="Passador de slides"
+          description="PageDown toca a próxima faixa; PageUp volta a seleção."
+          checked={presenterRemote}
+          onChange={(on) => void setPresenterRemote(on)}
+        />
+      </div>
 
       <Section title="Microfone (abaixar trilhas)">
         <div

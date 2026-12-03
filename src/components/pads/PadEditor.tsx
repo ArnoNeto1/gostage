@@ -1,10 +1,12 @@
 import { Layers, Power, RotateCcw, Trash } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
+import { playRegion } from '../../audio/decisions'
 import { assignPadFromFile, clearPad } from '../../app/importActions'
 import { PAD_COLORS, PAD_COLOR_IDS, padHotkey } from '../../domain/defaults'
 import type { Pad, PadColor, PadMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
+import { formatDuration } from '../../lib/time'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
@@ -19,6 +21,9 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { TimeInput } from '../common/TimeInput'
+
+type Update = (patch: Partial<Pad>) => void
 
 const COLOR_LABEL: Record<PadColor, string> = {
   slate: 'Grafite',
@@ -65,7 +70,7 @@ export function PadEditor() {
 
   if (!pad) return null
 
-  const update = (patch: Partial<Pad>): void => {
+  const update: Update = (patch) => {
     useProjectStore.getState().updatePad(pad.id, patch)
     // Volume vale já para o que está tocando.
     if (patch.volume !== undefined) AudioEngine.get().setPadVolume(pad.id, patch.volume)
@@ -123,6 +128,8 @@ export function PadEditor() {
 
         <AudioFileField assetId={pad.assetId} warnLong onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)} />
 
+        <TrimSection pad={pad} update={update} />
+
         <ChoiceCards legend="Ao tocar no efeito" value={pad.mode} options={MODES} onChange={(mode) => update({ mode })} />
 
         <SwitchField
@@ -163,5 +170,34 @@ export function PadEditor() {
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** Tempo curto com décimos (efeitos duram poucos segundos); desconhecido = `--:--`. */
+const shortTime = (seconds: number): string =>
+  Number.isFinite(seconds) && seconds > 0 ? formatDuration(seconds, { tenths: true }) : '--:--'
+
+/** Começo e Fim do trecho do arquivo que o efeito toca (repetindo, repete só o trecho). */
+function TrimSection({ pad, update }: { pad: Pad; update: Update }) {
+  const duration = useProjectStore((s) => (pad.assetId ? (s.assets[pad.assetId]?.duration ?? 0) : 0))
+  const region = playRegion(duration, pad.trimIn, pad.trimOut)
+
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
+      <legend className="px-1 text-sm font-semibold text-dim">Trecho que toca</legend>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <span className="flex items-center gap-2">
+          <span className="text-sm text-dim">Começo</span>
+          <TimeInput ariaLabel="Começo do trecho" value={pad.trimIn} onCommit={(v) => update({ trimIn: v ?? 0 })} />
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="text-sm text-dim">Fim</span>
+          <TimeInput ariaLabel="Fim do trecho" value={pad.trimOut} placeholder="até o fim" onCommit={(v) => update({ trimOut: v })} />
+        </span>
+      </div>
+      <p className="text-xs text-faint">
+        Toca {shortTime(region.length)} de {shortTime(duration)}. Digite em minutos e segundos, como 0:02,5.
+      </p>
+    </fieldset>
   )
 }

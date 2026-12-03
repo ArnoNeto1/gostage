@@ -63,6 +63,25 @@ export function rampWith(curve: RampCurve, param: RampableParam, target: number,
   return curve === 'equalPower' ? rampEqualPower(param, target, duration, now) : rampTo(param, target, duration, now)
 }
 
+/**
+ * Fim de uma voz que acaba sozinha em `end` (relógio do AudioContext): rampa de 20 ms até 0
+ * terminando nele, agendada logo depois do ataque (de 0 a 1, de `start` a `attackEnd`). Assim um
+ * corte que não cai num silêncio não estala. Se o trecho acaba antes do ataque terminar, o ataque
+ * para no nível em que estiver e desce dali: a voz nunca é cortada no alto.
+ * SOMENTE para nós que ainda não estão soando (antes do start).
+ */
+export function scheduleEndRamp(param: RampableParam, start: number, attackEnd: number, end: number): void {
+  const rampStart = Math.max(start, end - MICRO_FADE)
+  if (rampStart >= attackEnd) {
+    param.setValueAtTime(1, rampStart)
+  } else {
+    const level = (rampStart - start) / (attackEnd - start)
+    primeParam(param, 0, start)
+    param.linearRampToValueAtTime(level, rampStart)
+  }
+  param.linearRampToValueAtTime(0, Math.max(end, rampStart))
+}
+
 /** Define um valor na hora. SOMENTE para nós que ainda não estão soando (antes do play/start). */
 export function primeParam(param: RampableParam, value: number, now: number): void {
   param.cancelScheduledValues(now)

@@ -51,9 +51,14 @@ export interface Pad {
   color: PadColor
   volume: number
   mode: PadMode
+  /** Repetir: com corte, repete só o trecho entre o Começo e o Fim. */
   loop: boolean
   fadeIn: number
   fadeOut: number
+  /** Começo do trecho que toca (s). */
+  trimIn: number
+  /** Fim do trecho que toca (s); `null` = até o fim do arquivo. */
+  trimOut: number | null
 }
 
 export interface ProjectSettings {

@@ -1,12 +1,13 @@
 import type { Pad } from '../domain/types'
 import { FADER_RAMP, MAX_PAD_VOICES, MAX_VOICES_PER_PAD, MICRO_FADE, PAD_MIN_ATTACK } from './constants'
-import { padTriggerAction, type PadAction } from './decisions'
-import { rampTo } from './ramp'
+import { padTriggerAction, playRegion, regionProgress, type PadAction } from './decisions'
+import { rampTo, scheduleEndRamp } from './ramp'
 
 interface PadVoice {
   readonly source: AudioBufferSourceNode
   readonly env: GainNode
   readonly startTime: number
+  /** Duração do trecho que a voz toca (uma volta, se repete). */
   readonly duration: number
   readonly loop: boolean
   stopping: boolean
@@ -114,14 +115,12 @@ export class PadPlayer {
     return n
   }
 
-  /** Progresso 0–1 da voz mais recente do pad; −1 se o pad está parado. */
+  /** Progresso 0–1 da voz mais recente do pad, dentro do trecho (Começo/Fim); −1 se o pad está parado. */
   progress(padId: string): number {
     const strip = this.strips.get(padId)
     const voice = strip?.voices[strip.voices.length - 1]
     if (!voice) return -1
-    if (voice.duration <= 0) return 0
-    const elapsed = Math.max(0, this.ctx.currentTime - voice.startTime)
-    return voice.loop ? (elapsed % voice.duration) / voice.duration : Math.min(1, elapsed / voice.duration)
+    return regionProgress(this.ctx.currentTime - voice.startTime, voice.duration, voice.loop)
   }
 
   dispose(): void {
@@ -157,24 +156,28 @@ export class PadPlayer {
 
   private startVoice(pad: Pad, strip: PadStrip, buffer: AudioBuffer): void {
     const now = this.ctx.currentTime
-    const source = new AudioBufferSourceNode(this.ctx, { buffer, loop: pad.loop })
+    // Só o trecho (Começo/Fim): a voz começa no Começo e, repetindo, a volta é só o trecho.
+    const region = playRegion(buffer.duration, pad.trimIn, pad.trimOut)
+    const source = new AudioBufferSourceNode(this.ctx, {
+      buffer,
+      loop: pad.loop,
+      loopStart: region.start,
+      loopEnd: region.end,
+    })
     const env = new GainNode(this.ctx, { gain: 0 })
     source.connect(env)
     env.connect(strip.volume)
     // Ataque mínimo de 2 ms: sem click, sem amolecer o transiente.
     const attackEnd = rampTo(env.gain, 1, pad.fadeIn, now, PAD_MIN_ATTACK)
-    // Sem loop: rampa final de 20 ms já agendada — arquivo que termina "cortado" não estala.
-    // Um fade/stop antes disso cancela este agendamento (rampTo usa cancelScheduledValues).
-    const end = now + buffer.duration
-    if (!pad.loop && end - MICRO_FADE > attackEnd + MICRO_FADE) {
-      env.gain.setValueAtTime(1, end - MICRO_FADE)
-      env.gain.linearRampToValueAtTime(0, end)
-    }
+    // Sem repetir: rampa final de 20 ms já agendada, terminando no Fim do trecho (ou no fim do
+    // arquivo) — corte que não cai num silêncio não estala. Um fade/stop antes disso cancela
+    // este agendamento (rampTo usa cancelScheduledValues).
+    if (!pad.loop) scheduleEndRamp(env.gain, now, attackEnd, now + region.length)
     const voice: PadVoice = {
       source,
       env,
       startTime: now,
-      duration: buffer.duration,
+      duration: region.length,
       loop: pad.loop,
       stopping: false,
       stopAt: Number.POSITIVE_INFINITY,
@@ -182,7 +185,9 @@ export class PadPlayer {
     }
     source.onended = () => this.cleanupVoice(strip, voice)
     strip.voices.push(voice)
-    source.start(now)
+    // Repetindo, toca até desligar; sem repetir, a voz para sozinha no Fim do trecho.
+    if (pad.loop) source.start(now, region.start)
+    else source.start(now, region.start, region.length)
   }
 
   /** Tetos de polifonia (contra tecla presa): as vozes mais antigas saem com micro-fade. */

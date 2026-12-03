@@ -65,6 +65,8 @@ export interface HotkeyContext {
   /** Um modal (ex.: editor de cue) está aberto. */
   modalOpen: boolean
   duckMode: DuckMode
+  /** Passador de slides ligado nesta máquina: PageDown = TOCAR, PageUp = faixa anterior. */
+  presenterRemote: boolean
 }
 
 /**
@@ -73,6 +75,7 @@ export interface HotkeyContext {
  * - Foco em campo de texto ou modal aberto: nenhum outro atalho age.
  * - Repetição automática da tecla é ignorada (segurar Espaço não dispara várias cues).
  * - Teclas com Ctrl/Alt/Cmd ficam com o navegador (Ctrl+F, Ctrl+D...).
+ * - PageDown/PageUp (passador de slides) só agem com a opção ligada; desligada, ficam com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
   const isEscape = e.key === 'Escape' || e.code === 'Escape'
@@ -96,6 +99,12 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
       return ctx.focus === 'range' ? null : 'selectNext'
     case 'ArrowUp':
       return ctx.focus === 'range' ? null : 'selectPrev'
+    // Passador de slides: como o Espaço, age até com foco num slider (o clique do passador nunca
+    // mexe num volume por engano).
+    case 'PageDown':
+      return ctx.presenterRemote ? 'go' : null
+    case 'PageUp':
+      return ctx.presenterRemote ? 'selectPrev' : null
     default: {
       const slot = PAD_KEY_SLOTS[e.code]
       return slot === undefined ? null : `pad:${slot}`

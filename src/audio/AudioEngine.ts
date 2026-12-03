@@ -312,7 +312,7 @@ export class AudioEngine {
     this.registry.dropDecoded(assetId)
   }
 
-  /** Progresso 0–1 do pad (voz mais recente); −1 se parado. */
+  /** Progresso 0–1 do pad dentro do trecho (voz mais recente); −1 se parado. */
   readPadProgress(padId: string): number {
     return this.pads?.progress(padId) ?? -1
   }

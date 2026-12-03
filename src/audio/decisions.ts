@@ -65,6 +65,16 @@ export function playRegion(duration: number, trimIn: number, trimOut: number | n
   return { start, end, length: end - start }
 }
 
+/**
+ * Progresso 0–1 dentro do trecho, `elapsed` segundos depois de a voz começar (no Começo).
+ * Repetindo, volta a 0 a cada volta do trecho; sem repetir, para em 1. Trecho inválido = 0.
+ */
+export function regionProgress(elapsed: number, length: number, loop: boolean): number {
+  if (!(length > 0) || !Number.isFinite(length)) return 0
+  const t = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0
+  return loop ? (t % length) / length : Math.min(1, t / length)
+}
+
 /** Crossfade do loop: o valor pedido, limitado a 1/4 da região. */
 export function loopCrossfadeFor(regionLength: number, requested: number): number {
   if (!Number.isFinite(regionLength) || regionLength <= 0) return 0

@@ -51,7 +51,8 @@ export async function closeDb(): Promise<void> {
   }
 }
 
-export type KvKey = 'lastProjectId' | 'outputDeviceId'
+/** `presenterRemote`: passador de slides ligado nesta máquina (boolean; ausente = desligado). */
+export type KvKey = 'lastProjectId' | 'outputDeviceId' | 'presenterRemote'
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()

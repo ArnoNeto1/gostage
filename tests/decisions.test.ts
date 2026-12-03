@@ -9,6 +9,7 @@ import {
   padTriggerAction,
   planTransition,
   playRegion,
+  regionProgress,
 } from '../src/audio/decisions'
 import { createCue } from '../src/domain/defaults'
 
@@ -116,6 +117,25 @@ describe('playRegion', () => {
   it('duração desconhecida: fim = Trim Out ou infinito', () => {
     expect(playRegion(0, 5, 30)).toEqual({ start: 5, end: 30, length: 25 })
     expect(playRegion(Number.NaN, 5, null).end).toBe(Number.POSITIVE_INFINITY)
+  })
+})
+
+describe('regionProgress (progresso do efeito dentro do trecho)', () => {
+  it('relativo ao trecho: metade do trecho = 0,5; sem repetir, para em 1', () => {
+    expect(regionProgress(1.25, 2.5, false)).toBe(0.5)
+    expect(regionProgress(9, 2.5, false)).toBe(1)
+    expect(regionProgress(-0.01, 2.5, false)).toBe(0)
+  })
+
+  it('repetindo, volta a 0 a cada volta do trecho', () => {
+    expect(regionProgress(3, 2, true)).toBe(0.5)
+    expect(regionProgress(4, 2, true)).toBe(0)
+  })
+
+  it('trecho inválido = 0', () => {
+    expect(regionProgress(1, 0, false)).toBe(0)
+    expect(regionProgress(1, Number.POSITIVE_INFINITY, true)).toBe(0)
+    expect(regionProgress(Number.NaN, 2, false)).toBe(0)
   })
 })
 

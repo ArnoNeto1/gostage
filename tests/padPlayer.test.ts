@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MICRO_FADE } from '../src/audio/constants'
+import { PadPlayer } from '../src/audio/PadPlayer'
+import { createPad } from '../src/domain/defaults'
+import type { Pad } from '../src/domain/types'
+
+// Web Audio de mentira (os testes rodam no Node): só registra o que o PadPlayer agenda.
+
+type ParamCall = { op: 'cancel' | 'set' | 'ramp'; value?: number; time: number }
+
+class FakeParam {
+  value: number
+  readonly calls: ParamCall[] = []
+  constructor(value: number) {
+    this.value = value
+  }
+  cancelScheduledValues(time: number): void {
+    this.calls.push({ op: 'cancel', time })
+  }
+  setValueAtTime(value: number, time: number): void {
+    this.calls.push({ op: 'set', value, time })
+  }
+  linearRampToValueAtTime(value: number, time: number): void {
+    this.calls.push({ op: 'ramp', value, time })
+  }
+}
+
+class FakeNode {
+  connect(): void {}
+  disconnect(): void {}
+}
+
+const gains: FakeGain[] = []
+const sources: FakeSource[] = []
+
+class FakeGain extends FakeNode {
+  readonly gain: FakeParam
+  constructor(_ctx: unknown, options: { gain?: number } = {}) {
+    super()
+    this.gain = new FakeParam(options.gain ?? 1)
+    gains.push(this)
+  }
+}
+
+class FakeSource extends FakeNode {
+  readonly loop: boolean
+  readonly loopStart: number
+  readonly loopEnd: number
+  started: number[] | null = null
+  onended: (() => void) | null = null
+  constructor(_ctx: unknown, options: { loop?: boolean; loopStart?: number; loopEnd?: number }) {
+    super()
+    this.loop = options.loop ?? false
+    this.loopStart = options.loopStart ?? 0
+    this.loopEnd = options.loopEnd ?? 0
+    sources.push(this)
+  }
+  start(...args: number[]): void {
+    this.started = args
+  }
+  stop(): void {}
+}
+
+const ctx = { currentTime: 10 }
+const buffer = { duration: 8 } as AudioBuffer
+
+/** Dispara um efeito de 8 s no instante 10 s e devolve a voz criada (fonte + envelope). */
+function trigger(patch: Partial<Pad>) {
+  const player = new PadPlayer(ctx as unknown as AudioContext, new FakeNode() as unknown as AudioNode, () => undefined)
+  const pad = createPad('A', 0, { id: 'efeito', assetId: 'a1', ...patch })
+  player.trigger(pad, buffer)
+  return { player, source: sources[sources.length - 1], env: gains[gains.length - 1] }
+}
+
+beforeEach(() => {
+  ctx.currentTime = 10
+  gains.length = 0
+  sources.length = 0
+  vi.stubGlobal('GainNode', FakeGain)
+  vi.stubGlobal('AudioBufferSourceNode', FakeSource)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('PadPlayer: trecho do efeito (Começo/Fim)', () => {
+  it('sem corte: toca o arquivo inteiro, do começo ao fim', () => {
+    const { source, env } = trigger({})
+    expect(source.started).toEqual([10, 0, 8])
+    expect(env.gain.calls.at(-1)).toEqual({ op: 'ramp', value: 0, time: 18 })
+  })
+
+  it('com corte: começa no Começo e para sozinho no Fim, com a rampa de 20 ms terminando nele', () => {
+    const { source, env } = trigger({ trimIn: 1.5, trimOut: 4 })
+    expect(source.started).toEqual([10, 1.5, 2.5])
+    const [set, ramp] = env.gain.calls.slice(-2)
+    expect(set).toMatchObject({ op: 'set', value: 1 })
+    expect(set.time).toBeCloseTo(12.5 - MICRO_FADE)
+    expect(ramp).toEqual({ op: 'ramp', value: 0, time: 12.5 })
+  })
+
+  it('repetindo: repete só o trecho (loopStart/loopEnd) e não tem hora para parar', () => {
+    const { source, env } = trigger({ trimIn: 1.5, trimOut: 4, loop: true, mode: 'toggle' })
+    expect(source).toMatchObject({ loop: true, loopStart: 1.5, loopEnd: 4 })
+    expect(source.started).toEqual([10, 1.5])
+    expect(env.gain.calls.some((c) => c.op === 'ramp' && c.value === 0)).toBe(false)
+  })
+
+  it('Fim além do arquivo para no fim do arquivo; sem Fim, repete do Começo até o fim do arquivo', () => {
+    expect(trigger({ trimIn: 2, trimOut: 30 }).source.started).toEqual([10, 2, 6])
+    expect(trigger({ trimIn: 2, loop: true, mode: 'toggle' }).source).toMatchObject({ loopStart: 2, loopEnd: 8 })
+  })
+
+  it('o progresso é relativo ao trecho (e recomeça a cada volta, repetindo)', () => {
+    const { player } = trigger({ trimIn: 1.5, trimOut: 4 })
+    ctx.currentTime = 11.25
+    expect(player.progress('efeito')).toBeCloseTo(0.5)
+    ctx.currentTime = 30
+    expect(player.progress('efeito')).toBe(1)
+
+    ctx.currentTime = 10
+    const looping = trigger({ trimIn: 1, trimOut: 3, loop: true, mode: 'toggle' }).player
+    ctx.currentTime = 13
+    expect(looping.progress('efeito')).toBeCloseTo(0.5)
+  })
+})

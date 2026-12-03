@@ -85,17 +85,20 @@ export function clamp(value: number, min: number, max: number): number {
 
 const clampTo = (value: number, [min, max]: Range): number => clamp(value, min, max)
 
+/** Corte (faixas e efeitos): Começo ≥ 0; Fim inválido (antes de Começo + trecho mínimo) vira `null` (até o fim). */
+function normalizeTrim(trimIn: number, trimOut: number | null): { trimIn: number; trimOut: number | null } {
+  const start = Math.max(0, Number.isFinite(trimIn) ? trimIn : 0)
+  const end = trimOut !== null && Number.isFinite(trimOut) && trimOut >= start + MIN_REGION ? trimOut : null
+  return { trimIn: start, trimOut: end }
+}
+
 export function normalizeCue(cue: Cue): Cue {
-  const trimIn = Math.max(0, Number.isFinite(cue.trimIn) ? cue.trimIn : 0)
-  let trimOut = cue.trimOut
-  if (trimOut !== null && (!Number.isFinite(trimOut) || trimOut < trimIn + MIN_REGION)) trimOut = null
   return {
     ...cue,
     name: cue.name.slice(0, 200),
     note: cue.note.slice(0, 2000),
     volume: clampTo(cue.volume, LIMITS.cueVolume),
-    trimIn,
-    trimOut,
+    ...normalizeTrim(cue.trimIn, cue.trimOut),
     fadeIn: clampTo(cue.fadeIn, LIMITS.fadeIn),
     fadeOut: clampTo(cue.fadeOut, LIMITS.fadeOut),
     crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
@@ -112,6 +115,7 @@ export function normalizePad(pad: Pad): Pad {
     volume: clampTo(pad.volume, LIMITS.padVolume),
     fadeIn: clampTo(pad.fadeIn, LIMITS.padFade),
     fadeOut: clampTo(pad.fadeOut, LIMITS.padFade),
+    ...normalizeTrim(pad.trimIn, pad.trimOut),
   }
 }
 
@@ -146,6 +150,12 @@ function readNum(o: Obj, key: string, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback
 }
 
+/** Número finito, ou `null` (ex.: Fim do trecho "até o fim"). */
+function readNumOrNull(o: Obj, key: string): number | null {
+  const v = o[key]
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
 function readBool(o: Obj, key: string, fallback: boolean): boolean {
   const v = o[key]
   return typeof v === 'boolean' ? v : fallback
@@ -159,7 +169,6 @@ function readOneOf<T extends string>(o: Obj, key: string, allowed: readonly T[],
 export function sanitizeCue(raw: unknown): Cue | null {
   if (!isObj(raw)) return null
   const base = createCue()
-  const trimOut = raw.trimOut
   return normalizeCue({
     id: readStr(raw, 'id', '', 100) || base.id,
     assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
@@ -168,7 +177,7 @@ export function sanitizeCue(raw: unknown): Cue | null {
     tag: readOneOf(raw, 'tag', TAG_IDS, 'outro'),
     volume: readNum(raw, 'volume', base.volume),
     trimIn: readNum(raw, 'trimIn', 0),
-    trimOut: typeof trimOut === 'number' && Number.isFinite(trimOut) ? trimOut : null,
+    trimOut: readNumOrNull(raw, 'trimOut'),
     fadeIn: readNum(raw, 'fadeIn', base.fadeIn),
     fadeOut: readNum(raw, 'fadeOut', base.fadeOut),
     loop: readBool(raw, 'loop', false),
@@ -196,6 +205,9 @@ export function sanitizePad(raw: unknown): Pad | null {
     loop: readBool(raw, 'loop', false),
     fadeIn: readNum(raw, 'fadeIn', base.fadeIn),
     fadeOut: readNum(raw, 'fadeOut', base.fadeOut),
+    // Evento antigo (sem os campos) = efeito sem corte.
+    trimIn: readNum(raw, 'trimIn', 0),
+    trimOut: readNumOrNull(raw, 'trimOut'),
   })
 }
 

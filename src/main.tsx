@@ -29,6 +29,7 @@ installHotkeys(controller.dispatchKeyAction, () => {
   return {
     modalOpen: ui.editingCueId !== null || ui.editingPadId !== null || ui.dialog !== null,
     duckMode: useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
+    presenterRemote: ui.presenterRemote,
   }
 })
 loadMachinePreferences().catch(() => undefined)

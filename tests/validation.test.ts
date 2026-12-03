@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createCue, createProject } from '../src/domain/defaults'
+import { createCue, createPad, createProject } from '../src/domain/defaults'
 import {
   clamp,
   guessAudioMime,
   isAcceptedAudioFile,
   normalizeCue,
+  normalizePad,
   normalizeSettings,
+  sanitizePad,
   sanitizeProject,
 } from '../src/domain/validation'
 
@@ -52,6 +54,16 @@ describe('normalização', () => {
     expect(antigo?.cues[0]).toMatchObject({ autoFollow: false, autoFollowSeconds: 6 })
   })
 
+  it('efeito: corte como nas faixas — Fim inválido (≤ Começo) vira "até o fim"; Começo negativo vira 0', () => {
+    expect(createPad('A', 0)).toMatchObject({ trimIn: 0, trimOut: null })
+    expect(normalizePad(createPad('A', 0, { trimIn: 3, trimOut: 2 })).trimOut).toBeNull()
+    expect(normalizePad(createPad('A', 0, { trimIn: 3, trimOut: 3.05 })).trimOut).toBeNull()
+    expect(normalizePad(createPad('A', 0, { trimOut: Number.NaN })).trimOut).toBeNull()
+    expect(normalizePad(createPad('A', 0, { trimIn: -1 })).trimIn).toBe(0)
+    expect(normalizePad(createPad('A', 0, { trimIn: Number.POSITIVE_INFINITY })).trimIn).toBe(0)
+    expect(normalizePad(createPad('A', 0, { trimIn: 0.5, trimOut: 2.5 }))).toMatchObject({ trimIn: 0.5, trimOut: 2.5 })
+  })
+
   it('settings: ducking entre 0 e 100%', () => {
     const settings = normalizeSettings({ ...createProject('x').settings, duckLevel: 5, masterVolume: -1 })
     expect(settings.duckLevel).toBe(1)
@@ -70,7 +82,20 @@ describe('sanitizeProject (dados vindos do banco ou de um backup)', () => {
   it('projeto válido passa intacto', () => {
     const project = createProject('Formatura 9º Ano')
     project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', trimIn: 4, trimOut: 90, loop: true }))
+    project.pads.push(createPad('B', 2, { name: 'Sino', assetId: 'a2', trimIn: 0.5, trimOut: 2, loop: true, mode: 'toggle' }))
     expect(sanitizeProject(structuredClone(project))).toEqual(project)
+  })
+
+  it('efeito de evento antigo (sem os campos de corte) abre sem corte', () => {
+    const antigo = sanitizeProject({ id: 'p1', name: 'Formatura', pads: [{ id: 'd1', bank: 'A', slot: 0, name: 'Sino' }] })
+    expect(antigo?.pads[0]).toMatchObject({ id: 'd1', name: 'Sino', trimIn: 0, trimOut: null })
+  })
+
+  it('efeito: corte inválido vindo de fora recebe padrão', () => {
+    expect(sanitizePad({ id: 'd1', bank: 'A', slot: 1, trimIn: 'meio', trimOut: 'fim' })).toMatchObject({ trimIn: 0, trimOut: null })
+    expect(sanitizePad({ id: 'd2', bank: 'A', slot: 2, trimIn: -3, trimOut: null })).toMatchObject({ trimIn: 0, trimOut: null })
+    expect(sanitizePad({ id: 'd3', bank: 'A', slot: 3, trimIn: 1.2, trimOut: 0.4 })).toMatchObject({ trimIn: 1.2, trimOut: null })
+    expect(sanitizePad({ id: 'd4', bank: 'A', slot: 4, trimIn: 0.5, trimOut: 2 })).toMatchObject({ trimIn: 0.5, trimOut: 2 })
   })
 
   it('campos inválidos recebem padrões; duplicados e pads fora do banco somem', () => {

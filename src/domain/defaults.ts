@@ -80,6 +80,8 @@ export function createPad(bank: PadBank, slot: number, partial: Partial<Pad> = {
     loop: false,
     fadeIn: 0,
     fadeOut: 0.5,
+    trimIn: 0,
+    trimOut: null,
     ...partial,
   }
 }

@@ -11,6 +11,7 @@ export function ShortcutsDialog() {
   const open = useUiStore((s) => s.dialog === 'shortcuts')
   const close = useUiStore((s) => s.closeDialog)
   const settings = useProjectStore((s) => s.project?.settings) ?? DEFAULT_SETTINGS
+  const presenterRemote = useUiStore((s) => s.presenterRemote)
   if (!open) return null
   const doubleTap = (CUE_DEBOUNCE_MS / 1000).toLocaleString('pt-BR')
 
@@ -20,6 +21,12 @@ export function ShortcutsDialog() {
         <Group title="Roteiro e emergência">
           <Row keys={['Espaço']}>Tocar: toca a faixa selecionada e já seleciona a próxima</Row>
           <Row keys={['↑', '↓']}>Escolhe a próxima faixa, sem tocar</Row>
+          {presenterRemote && (
+            <>
+              <Row keys={['PageDown']}>Passador de slides: toca a próxima faixa, como o Espaço</Row>
+              <Row keys={['PageUp']}>Passador de slides: volta a seleção para a faixa anterior, sem tocar</Row>
+            </>
+          )}
           <Row keys={['F']}>Abaixar tudo: tudo some em {formatSeconds(settings.fadeAllDuration)}</Row>
           <Row keys={['D']}>
             {settings.duckMode === 'push'
