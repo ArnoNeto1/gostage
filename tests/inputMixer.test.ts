@@ -77,6 +77,26 @@ describe('InputMixer: abertura', () => {
     expect(hooks.notice).toHaveBeenCalledWith('error', '"a": a permissão de microfone foi negada')
   })
 
+  it('falha ao criar os nós do aparelho: as trilhas param antes do canal ir para erro', async () => {
+    const { mixer, hooks, streams, attach } = setup()
+    vi.stubGlobal(
+      'MediaStreamAudioSourceNode',
+      class {
+        constructor() {
+          throw new Error('sem nó')
+        }
+      },
+    )
+    const stoppedWhenErro: boolean[] = []
+    hooks.notice.mockImplementation(() => stoppedWhenErro.push(streams.get('mic')![0].tracks[0].stopped))
+    mixer.load([cfg('a', 'mic')])
+    await expect(attach()).resolves.toBeUndefined()
+    expect(mixer.snapshot.channels[0]).toMatchObject({ connection: 'erro', error: 'não deu para abrir o aparelho' })
+    expect(streams.get('mic')![0].tracks[0].stopped).toBe(true) // o indicador de microfone não fica aceso
+    expect(stoppedWhenErro).toEqual([true])
+    expect((mixer as unknown as { taps: Map<string, unknown> }).taps.size).toBe(0)
+  })
+
   it('canal novo nasce com volume 1 e cortado; o 9º canal devolve null', () => {
     const { mixer } = setup()
     for (let i = 0; i < INPUT_MAX_CHANNELS; i++) expect(mixer.addChannel({ deviceId: 'mic', channel: 0, name: `C${i}` })).not.toBeNull()

@@ -26,13 +26,21 @@ export function openDefaultStream(deviceId: string): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({ audio: inputConstraints(deviceId) })
 }
 
-/** Liga o stream a um splitter de 2 saídas (esquerdo e direito do aparelho). */
+/**
+ * Liga o stream a um splitter de 2 saídas (esquerdo e direito do aparelho). Se criar os nós falhar,
+ * para as trilhas antes de lançar: o aparelho não fica aberto (com o indicador de microfone aceso).
+ */
 export function makeTap(ctx: AudioContext, stream: MediaStream): DeviceTap {
-  const source = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream })
-  const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 })
-  source.connect(splitter)
-  const count = stream.getTracks()[0]?.getSettings?.().channelCount
-  return { stream, source, splitter, channels: typeof count === 'number' ? count : null }
+  try {
+    const source = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream })
+    const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 })
+    source.connect(splitter)
+    const count = stream.getTracks()[0]?.getSettings?.().channelCount
+    return { stream, source, splitter, channels: typeof count === 'number' ? count : null }
+  } catch (err) {
+    for (const t of stream.getTracks()) t.stop()
+    throw err
+  }
 }
 
 /** Nós do canal. O Cortar nasce sempre em 0; aberto, sobe por rampa (nunca por salto). */
