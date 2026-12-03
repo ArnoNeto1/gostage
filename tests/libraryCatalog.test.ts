@@ -146,7 +146,7 @@ describe('catálogo da biblioteca', () => {
     }
   })
 
-  it('todo som sintetizado tem receita; hoje o catálogo lista os oito', () => {
+  it('todo som sintetizado tem receita; hoje o catálogo lista os seis', () => {
     const synthesized = LIBRARY_SOUNDS.filter((sound) => sound.origin === 'sintetizado')
     for (const sound of synthesized) expect(isSynthId(sound.id), sound.id).toBe(true)
     expect(synthesized.map((sound) => sound.id).sort()).toEqual(
