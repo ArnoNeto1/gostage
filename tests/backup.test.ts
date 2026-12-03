@@ -188,6 +188,27 @@ describe('exportar e importar .stagecue.zip', () => {
     expect(imported?.settings.levelMusic).toBe(false)
   })
 
+  it('a forma de onda não vai no backup (o manifesto copia campo a campo) e é recalculada depois de importar', async () => {
+    const waveform = { duration: 3, peak: new Uint8Array(400).fill(200), rms: new Uint8Array(400).fill(150) }
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }))
+    await saveProject(project)
+    await putAsset({ ...record('a1', project.id, [1, 2]), loudness: { status: 'measured', lufs: -14, peak: -1 }, waveform })
+
+    const blob = await exportProjectZip(project.id)
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+    const text = (await zip.file(MANIFEST_PATH)?.async('string')) ?? ''
+    expect(text).not.toMatch(/waveform|"peak":\s*\{|"rms"/)
+    expect(Object.keys(JSON.parse(text).assets[0]).sort()).toEqual(['duration', 'id', 'loudness', 'mimeType', 'name', 'path', 'size'])
+    expect(Object.keys(buildManifest(project, [toAssetMeta({ ...record('a1', project.id, [1]), waveform })]).assets[0])).not.toContain(
+      'waveform',
+    )
+
+    const result = await importProjectZip(blob)
+    const [imported] = await getProjectAssets(result.project.id)
+    expect(toAssetMeta(imported)).toMatchObject({ loudness: { status: 'measured', lufs: -14, peak: -1 }, waveform: null })
+  })
+
   it('áudio ausente no zip: a cue fica sem áudio e o resto do evento entra', async () => {
     const project = createProject('Ensaio')
     project.cues.push(createCue({ name: 'A', assetId: 'a1' }), createCue({ name: 'B', assetId: 'a2' }))

@@ -1,6 +1,6 @@
-import type { AssetLoudness, Cue, PadMode, TransitionMode } from '../domain/types'
+import type { AssetLoudness, Cue, Pad, PadMode, TransitionMode } from '../domain/types'
 import { LEVELING } from './constants'
-import type { PreviewRoute } from './types'
+import type { PreviewPart, PreviewRoute } from './types'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
 
@@ -99,15 +99,28 @@ export const PREVIEW_PREFIX = 'preview:'
 
 export const isPreviewId = (cueId: string): boolean => cueId.startsWith(PREVIEW_PREFIX)
 
+/** A prévia de um ponto do arquivo começa, no máximo, isto antes do fim (s): o trecho nunca fica vazio. */
+const PREVIEW_FROM_MIN = 0.1
+
 /**
- * Cue temporária para a prévia do editor: `seconds` a partir do Trim In ('start')
- * ou o trecho final até o Trim Out ('end'). Sem loop e sem transição.
+ * Cue temporária para a prévia do editor: `seconds` a partir do Trim In ('start'), o trecho final
+ * até o Trim Out ('end') ou `seconds` a partir de um ponto do arquivo (número, em s), ignorando o
+ * trecho — o clique na forma de onda. Sem loop e sem transição.
  */
-export function buildPreviewCue(cue: Cue, part: 'start' | 'end', seconds: number, duration: number): Cue {
-  const region = playRegion(duration, cue.trimIn, cue.trimOut)
-  const end = Number.isFinite(region.end) ? region.end : region.start + seconds
-  const start = part === 'start' ? region.start : Math.max(region.start, end - seconds)
-  const stop = part === 'start' ? Math.min(end, start + seconds) : end
+export function buildPreviewCue(cue: Cue, part: PreviewPart, seconds: number, duration: number): Cue {
+  let start: number
+  let stop: number
+  if (typeof part === 'number') {
+    const known = Number.isFinite(duration) && duration > 0
+    const from = Number.isFinite(part) && part > 0 ? part : 0
+    start = known ? Math.min(from, Math.max(0, duration - PREVIEW_FROM_MIN)) : from
+    stop = known ? Math.min(duration, start + seconds) : start + seconds
+  } else {
+    const region = playRegion(duration, cue.trimIn, cue.trimOut)
+    const end = Number.isFinite(region.end) ? region.end : region.start + seconds
+    start = part === 'start' ? region.start : Math.max(region.start, end - seconds)
+    stop = part === 'start' ? Math.min(end, start + seconds) : end
+  }
   return {
     ...cue,
     id: `${PREVIEW_PREFIX}${cue.id}`,
@@ -119,6 +132,30 @@ export function buildPreviewCue(cue: Cue, part: 'start' | 'end', seconds: number
     fadeIn: 0,
     fadeOut: 0.5,
     autoFollow: false,
+  }
+}
+
+/**
+ * Cue temporária montada de um efeito, para a prévia do editor de efeito (que toca na PreviewOutput,
+ * como a das faixas): mesmo id (a prévia vira `preview:<id do efeito>`), áudio, corte e volume.
+ */
+export function padPreviewCue(pad: Pad): Cue {
+  return {
+    id: pad.id,
+    assetId: pad.assetId,
+    name: pad.name,
+    note: '',
+    tag: 'outro',
+    volume: pad.volume,
+    trimIn: pad.trimIn,
+    trimOut: pad.trimOut,
+    fadeIn: 0,
+    fadeOut: 0.5,
+    loop: false,
+    transition: 'overlap',
+    crossfadeDuration: 0.5,
+    autoFollow: false,
+    autoFollowSeconds: 1,
   }
 }
 

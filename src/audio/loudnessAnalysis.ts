@@ -1,8 +1,9 @@
-import type { AssetLoudness } from '../domain/types'
+import type { AssetAnalysis, AssetLoudness, AssetWaveform } from '../domain/types'
 import { sanitizeLoudness } from '../domain/validation'
 import { MEASURE_MAX_BYTES, MEASURE_MAX_SECONDS } from './constants'
 import { LoudnessMeter, type LoudnessReply, type LoudnessRequest, type LoudnessResult } from './loudness'
 import LoudnessWorker from './loudness.worker?worker&inline'
+import { WaveformBuilder } from './waveformBuilder'
 
 /** Taxa da decodificação para medir: a da maioria das músicas (44,1 kHz), sem reamostrar. */
 const DECODE_SAMPLE_RATE = 44100
@@ -13,32 +14,40 @@ const WORKER_TIMEOUT_MS = 20_000
 
 type Channels = Float32Array<ArrayBuffer>[]
 
+/** O que sai da passada pelo áudio: a medição de volume e a forma de onda. */
+interface Measured {
+  loudness: LoudnessResult
+  waveform: AssetWaveform | null
+}
+
 /** Para onde vão os trechos: o Web Worker ou, sem ele, a própria thread principal (cedendo a vez). */
 interface ChunkSink {
   /** Mede um trecho e devolve os arrays para reuso. */
   push(channels: Channels): Promise<Channels>
-  finish(): Promise<LoudnessResult>
+  finish(): Promise<Measured>
   dispose(): void
 }
 
-type SinkFactory = (sampleRate: number, channelCount: number) => ChunkSink
+type SinkFactory = (sampleRate: number, channelCount: number, frames: number) => ChunkSink
 
 const yieldToUi = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
-const inlineSink: SinkFactory = (sampleRate, channelCount) => {
+const inlineSink: SinkFactory = (sampleRate, channelCount, frames) => {
   const meter = new LoudnessMeter(sampleRate, channelCount)
+  const shape = new WaveformBuilder(sampleRate, channelCount, frames)
   return {
     async push(channels) {
       meter.push(channels)
+      shape.push(channels)
       await yieldToUi() // um trecho por vez: a interface segue respondendo entre eles
       return channels
     },
-    finish: () => Promise.resolve(meter.result()),
+    finish: () => Promise.resolve({ loudness: meter.result(), waveform: shape.result() }),
     dispose: () => undefined,
   }
 }
 
-const workerSink: SinkFactory = (sampleRate, channelCount) => {
+const workerSink: SinkFactory = (sampleRate, channelCount, frames) => {
   const worker = new LoudnessWorker()
   let broken: Error | null = null
   let pending: { resolve(reply: LoudnessReply): void; reject(err: Error): void; timer: ReturnType<typeof setTimeout> } | null = null
@@ -66,7 +75,7 @@ const workerSink: SinkFactory = (sampleRate, channelCount) => {
       worker.postMessage(message, transfer)
     })
   }
-  worker.postMessage({ type: 'start', sampleRate, channelCount } satisfies LoudnessRequest)
+  worker.postMessage({ type: 'start', sampleRate, channelCount, frames } satisfies LoudnessRequest)
   return {
     async push(channels) {
       const reply = await request({ type: 'chunk', channels }, channels.map((channel) => channel.buffer))
@@ -76,7 +85,7 @@ const workerSink: SinkFactory = (sampleRate, channelCount) => {
     async finish() {
       const reply = await request({ type: 'finish' })
       if (reply.type !== 'result') throw new Error('resposta inesperada do worker da medição')
-      return reply.result
+      return { loudness: reply.result, waveform: reply.waveform }
     },
     dispose() {
       fail(new Error('medição encerrada'))
@@ -86,9 +95,9 @@ const workerSink: SinkFactory = (sampleRate, channelCount) => {
 }
 
 /** Manda o áudio decodificado, trecho a trecho, para a medição. Desiste no próximo trecho se `signal` abortar. */
-async function measureBuffer(buffer: AudioBuffer, signal: AbortSignal, createSink: SinkFactory): Promise<LoudnessResult> {
+async function measureBuffer(buffer: AudioBuffer, signal: AbortSignal, createSink: SinkFactory): Promise<Measured> {
   const chunk = Math.max(1, Math.round(buffer.sampleRate * CHUNK_SECONDS))
-  const sink = createSink(buffer.sampleRate, buffer.numberOfChannels)
+  const sink = createSink(buffer.sampleRate, buffer.numberOfChannels, buffer.length)
   try {
     let arrays: Channels = Array.from({ length: buffer.numberOfChannels }, () => new Float32Array(chunk))
     for (let start = 0; start < buffer.length; start += chunk) {
@@ -113,26 +122,29 @@ function toAssetLoudness({ lufs, peakDb }: LoudnessResult): AssetLoudness {
   return value
 }
 
+const TOO_LONG: AssetAnalysis = { loudness: { status: 'tooLong' }, waveform: null }
+
 let workerUsable = typeof Worker === 'function'
 /** Contexto só para decodificar (nunca renderiza nem abre a placa de som): um para a sessão toda. */
 let decoder: OfflineAudioContext | null = null
 
 /**
- * Mede o volume de um áudio (ITU-R BS.1770-4): decodifica num OfflineAudioContext próprio (nunca o
- * do evento, e sem abrir a placa de som) e faz a conta num Web Worker — sem ele, na thread
- * principal, em partes. Áudio longo demais nem é decodificado. `signal` abandona a medição no
- * próximo trecho. O áudio decodificado só existe dentro desta função: sai da memória ao terminar.
+ * Analisa um áudio: mede o volume (ITU-R BS.1770-4) e calcula a forma de onda do editor na MESMA
+ * decodificação. Decodifica num OfflineAudioContext próprio (nunca o do evento, e sem abrir a placa
+ * de som) e faz as contas num Web Worker — sem ele, na thread principal, em partes. Áudio longo
+ * demais nem é decodificado (fica sem as duas). `signal` abandona a análise no próximo trecho. O
+ * áudio decodificado só existe dentro desta função: sai da memória ao terminar.
  */
-export async function analyzeLoudness(blob: Blob, duration: number, signal: AbortSignal): Promise<AssetLoudness> {
-  if (duration > MEASURE_MAX_SECONDS || blob.size > MEASURE_MAX_BYTES) return { status: 'tooLong' }
+export async function analyzeAudio(blob: Blob, duration: number, signal: AbortSignal): Promise<AssetAnalysis> {
+  if (duration > MEASURE_MAX_SECONDS || blob.size > MEASURE_MAX_BYTES) return TOO_LONG
   decoder ??= new OfflineAudioContext({ numberOfChannels: 1, length: 1, sampleRate: DECODE_SAMPLE_RATE })
   const decoded = await decoder.decodeAudioData(await blob.arrayBuffer())
   signal.throwIfAborted()
-  if (decoded.duration > MEASURE_MAX_SECONDS) return { status: 'tooLong' }
-  let result: LoudnessResult | null = null
+  if (decoded.duration > MEASURE_MAX_SECONDS) return TOO_LONG
+  let measured: Measured | null = null
   if (workerUsable) {
     try {
-      result = await measureBuffer(decoded, signal, workerSink)
+      measured = await measureBuffer(decoded, signal, workerSink)
     } catch (err) {
       if (signal.aborted) throw err
       // Worker bloqueado ou com falha: daqui em diante a conta é feita na thread principal.
@@ -140,5 +152,6 @@ export async function analyzeLoudness(blob: Blob, duration: number, signal: Abor
       workerUsable = false
     }
   }
-  return toAssetLoudness(result ?? (await measureBuffer(decoded, signal, inlineSink)))
+  const { loudness, waveform } = measured ?? (await measureBuffer(decoded, signal, inlineSink))
+  return { loudness: toAssetLoudness(loudness), waveform }
 }

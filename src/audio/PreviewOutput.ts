@@ -13,7 +13,7 @@ import {
 } from './decisions'
 import { applySinkId, supportsSinkSelection } from './outputDevices'
 import { rampTo } from './ramp'
-import type { ChannelInfo, ChannelTiming, EngineNotice, OutputState, PreviewState } from './types'
+import type { ChannelInfo, ChannelTiming, EngineNotice, OutputState, PreviewPart, PreviewState } from './types'
 
 /** Sem prévia tocando no fone por este tempo, o contexto dele é fechado (ms). */
 const IDLE_RELEASE_MS = 20_000
@@ -99,10 +99,11 @@ export class PreviewOutput {
   }
 
   /**
-   * Toca a prévia (substitui a anterior). No fone, só depois do setSinkId confirmado: se o fone
-   * não abre, a prévia não toca e o operador é avisado. Retorna o id do canal, ou `null`.
+   * Toca a prévia (substitui a anterior): o começo ou o final do trecho, ou a partir de um ponto do
+   * arquivo (`part` numérico, clique na forma de onda). No fone, só depois do setSinkId confirmado: se
+   * o fone não abre, a prévia não toca e o operador é avisado. Retorna o id do canal, ou `null`.
    */
-  async play(cue: Cue, part: 'start' | 'end', seconds: number): Promise<string | null> {
+  async play(cue: Cue, part: PreviewPart, seconds: number): Promise<string | null> {
     const main = this.hooks.main()
     if (!main) {
       this.hooks.notice('error', 'context', 'Ative o áudio antes de ouvir a prévia', cue.id)

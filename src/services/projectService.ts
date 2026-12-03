@@ -7,6 +7,7 @@ import { flushAutosave } from '../persistence/autosave'
 import { getKv, setKv } from '../persistence/db'
 import { deleteProject, getProject, listProjects, saveProject } from '../persistence/projectRepo'
 import { useProjectStore } from '../store/projectStore'
+import { clearBufferWaveforms } from './bufferWaveforms'
 
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
@@ -30,6 +31,7 @@ export async function openProject(id: string): Promise<boolean> {
     const loaded = records.filter((record) => used.has(record.id))
     const engine = AudioEngine.get()
     engine.resetForProject()
+    clearBufferWaveforms()
     const metas = loaded.map(toAssetMeta)
     for (const record of loaded) engine.registry.setBlob(record.id, record.blob, record.duration)
     for (const meta of metas) engine.registry.setLoudness(meta.id, meta.loudness)
@@ -76,6 +78,7 @@ export async function deleteProjectById(id: string): Promise<void> {
   const store = useProjectStore.getState()
   if (store.project?.id === id) {
     AudioEngine.get().resetForProject()
+    clearBufferWaveforms()
     store.closeProject()
   }
   await deleteProject(id)

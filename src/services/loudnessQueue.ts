@@ -1,9 +1,8 @@
 import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
-import { analyzeLoudness } from '../audio/loudnessAnalysis'
-import type { AssetLoudness, AssetMeta } from '../domain/types'
-import { sanitizeLoudness } from '../domain/validation'
-import { getAsset, saveAssetLoudness } from '../persistence/assetRepo'
+import { analyzeAudio } from '../audio/loudnessAnalysis'
+import type { AssetAnalysis, AssetMeta } from '../domain/types'
+import { getAsset, saveAssetAnalysis, toAssetMeta } from '../persistence/assetRepo'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
@@ -14,32 +13,54 @@ const QUIET_MS = 2000
 const GAP_MS = 300
 
 interface LoudnessQueueState {
-  /** Áudio sendo medido agora. */
+  /** Áudio sendo analisado agora. */
   current: string | null
   /** Áudios que não deu para ler nesta sessão: ficam fora da fila até o app abrir de novo. */
   failed: Record<string, true>
+  /** Áudio que o editor aberto está esperando: passa na frente da fila. */
+  priority: string | null
 }
 
-/** Situação da fila de medição, para a interface ("Medindo o volume…", "não foi possível ler"). */
-export const useLoudnessQueue = create<LoudnessQueueState>()(() => ({ current: null, failed: {} }))
+/** Situação da fila, para a interface ("Medindo o volume…", "Desenhando a forma de onda…", falha de leitura). */
+export const useLoudnessQueue = create<LoudnessQueueState>()(() => ({ current: null, failed: {}, priority: null }))
 
 export interface LoudnessQueueOptions {
-  analyze(blob: Blob, duration: number, signal: AbortSignal): Promise<AssetLoudness>
+  analyze(blob: Blob, duration: number, signal: AbortSignal): Promise<AssetAnalysis>
   quietMs: number
   gapMs: number
 }
 
+/** Falta medir o volume ou calcular a forma de onda (arquivo longo demais fica sem forma de onda). */
+export function needsAnalysis(meta: AssetMeta): boolean {
+  if (meta.loudness === null) return true
+  return !meta.waveform && meta.loudness.status !== 'tooLong'
+}
+
 /**
- * Fila de medição do volume ("Nivelar o volume das músicas"): mede, um áudio por vez e na ordem do
- * roteiro, as faixas ainda sem medição — as recém-importadas e, ao abrir um evento, as antigas.
- * Só roda no modo edição e com tudo em silêncio: se algo começa a tocar (faixa, efeito ou prévia)
- * ou o ao vivo entra, a medição em curso é largada (o áudio volta para a fila e a memória dele é
- * solta) e a fila espera o silêncio voltar. Nunca atrapalha o evento. Retorna a função que desliga.
+ * O editor de uma faixa abriu sem a forma de onda: o áudio dela vai para a frente da fila, no próximo
+ * passo (as regras continuam: só no modo edição, com tudo em silêncio e depois de 2 s de calma; se
+ * ele precisa de análise, a fila não está parada). Retorna a função que desfaz o pedido.
+ */
+export function prioritizeAnalysis(assetId: string): () => void {
+  useLoudnessQueue.setState({ priority: assetId })
+  return () => {
+    if (useLoudnessQueue.getState().priority === assetId) useLoudnessQueue.setState({ priority: null })
+  }
+}
+
+/**
+ * Fila de análise dos áudios do roteiro: numa decodificação só, mede o volume ("Nivelar o volume das
+ * músicas") e calcula a forma de onda do editor. Um áudio por vez, na ordem do roteiro (o do editor
+ * aberto passa na frente): os recém-importados e, ao abrir um evento, os antigos sem medição ou sem
+ * forma de onda. Só roda no modo edição e com tudo em silêncio: se algo começa a tocar (faixa,
+ * efeito ou prévia) ou o ao vivo entra, a análise em curso é largada (o áudio volta para a fila e a
+ * memória dele é solta) e a fila espera o silêncio voltar. Nunca atrapalha o evento. Retorna a
+ * função que desliga.
  */
 export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}): () => void {
-  const { analyze = analyzeLoudness, quietMs = QUIET_MS, gapMs = GAP_MS } = options
-  /** Medido, mas ainda não gravado no banco: a gravação também espera o silêncio. */
-  const unsaved = new Map<string, AssetLoudness>()
+  const { analyze = analyzeAudio, quietMs = QUIET_MS, gapMs = GAP_MS } = options
+  /** Analisado, mas ainda não gravado no banco: a gravação também espera o silêncio. */
+  const unsaved = new Map<string, AssetAnalysis>()
   let job: AbortController | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
@@ -61,38 +82,46 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
     }, delay)
   }
 
-  /** Algo começou a tocar, o ao vivo entrou ou o evento foi trocado: larga o que estiver medindo. */
+  /** Algo começou a tocar, o ao vivo entrou ou o evento foi trocado: larga o que estiver analisando. */
   const pause = (): void => {
     cancelTimer()
     job?.abort()
   }
 
-  /** Medição pronta vale na hora no evento aberto: tela e próximos disparos (o que já toca não muda). */
-  const apply = (id: string, loudness: AssetLoudness): void => {
+  /** Análise pronta vale na hora no evento aberto: tela, forma de onda e próximos disparos (o que já toca não muda). */
+  const apply = (id: string, analysis: AssetAnalysis): void => {
     const store = useProjectStore.getState()
     const meta = store.assets[id]
-    if (meta && meta.loudness === null) store.upsertAsset({ ...meta, loudness })
+    const loudness = meta?.loudness ?? analysis.loudness
+    if (meta && (meta.loudness === null || (!meta.waveform && analysis.waveform))) {
+      store.upsertAsset({ ...meta, loudness, waveform: meta.waveform ?? analysis.waveform })
+    }
     const registry = AudioEngine.get().registry
     if (registry.hasBlob(id)) registry.setLoudness(id, loudness)
   }
 
-  /** Próximo da fila: áudio de faixa do roteiro, na ordem, ainda sem medição. */
+  /** Próximo da fila: o áudio do editor aberto; depois, os das faixas do roteiro, na ordem. */
   const next = (): AssetMeta | null => {
     const { project, assets } = useProjectStore.getState()
-    const { failed } = useLoudnessQueue.getState()
-    for (const cue of project?.cues ?? []) {
+    const { failed, priority } = useLoudnessQueue.getState()
+    const cues = project?.cues ?? []
+    const waiting = (meta: AssetMeta | undefined): meta is AssetMeta =>
+      meta !== undefined && needsAnalysis(meta) && !failed[meta.id] && !unsaved.has(meta.id)
+    const first = priority ? assets[priority] : undefined
+    if (waiting(first) && cues.some((cue) => cue.assetId === first.id)) return first
+    for (const cue of cues) {
       const meta = cue.assetId ? assets[cue.assetId] : undefined
-      if (meta && meta.loudness === null && !failed[meta.id] && !unsaved.has(meta.id)) return meta
+      if (waiting(meta)) return meta
     }
     return null
   }
 
-  async function save(id: string, loudness: AssetLoudness): Promise<void> {
+  async function save(id: string, analysis: AssetAnalysis): Promise<void> {
     try {
-      await saveAssetLoudness(id, loudness)
+      await saveAssetAnalysis(id, analysis)
     } catch (err) {
-      // Fica só na memória desta sessão; na próxima, o áudio é medido de novo.
-      console.warn('[StageCue] não foi possível gravar o volume medido', err)
+      // Fica só na memória desta sessão; na próxima, o áudio é analisado de novo.
+      console.warn('[StageCue] não foi possível gravar o volume medido e a forma de onda', err)
     } finally {
       unsaved.delete(id)
     }
@@ -102,22 +131,22 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
     useLoudnessQueue.setState({ current: meta.id })
     const record = await getAsset(meta.id)
     if (!record) return // apagado no meio do caminho
-    const stored = sanitizeLoudness(record.loudness)
-    if (stored) {
-      apply(meta.id, stored) // já medido (em outra janela, por exemplo)
+    const stored = toAssetMeta(record)
+    if (stored.loudness !== null && !needsAnalysis(stored)) {
+      apply(meta.id, { loudness: stored.loudness, waveform: stored.waveform ?? null }) // já analisado (em outra janela, por exemplo)
       return
     }
-    let loudness: AssetLoudness
+    let analysis: AssetAnalysis
     try {
-      loudness = await analyze(record.blob, record.duration, signal)
+      analysis = await analyze(record.blob, record.duration, signal)
     } catch (err) {
       if (signal.aborted) return // pausa: volta para a fila
-      console.warn(`[StageCue] não foi possível medir o volume de "${meta.name}"`, err)
+      console.warn(`[StageCue] não foi possível analisar o áudio de "${meta.name}"`, err)
       useLoudnessQueue.setState((s) => ({ failed: { ...s.failed, [meta.id]: true } }))
       return
     }
-    apply(meta.id, loudness)
-    unsaved.set(meta.id, loudness)
+    apply(meta.id, analysis)
+    unsaved.set(meta.id, analysis)
   }
 
   async function step(): Promise<void> {

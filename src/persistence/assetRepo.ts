@@ -1,8 +1,12 @@
-import type { AssetLoudness, AssetMeta, AssetRecord } from '../domain/types'
+import type { AssetAnalysis, AssetMeta, AssetRecord } from '../domain/types'
 import { sanitizeLoudness } from '../domain/validation'
+import { sanitizeWaveform } from '../domain/waveform'
 import { getDb } from './db'
 
-/** Metadados de um registro do banco. A medição de volume é conferida (registro antigo não tem). */
+/**
+ * Metadados de um registro do banco. A medição de volume e a forma de onda são conferidas (registro
+ * antigo não tem; dado estranho vira "não medido"/"não calculada" e a fila analisa de novo).
+ */
 export function toAssetMeta(record: AssetRecord): AssetMeta {
   return {
     id: record.id,
@@ -13,6 +17,7 @@ export function toAssetMeta(record: AssetRecord): AssetMeta {
     duration: record.duration,
     createdAt: record.createdAt,
     loudness: sanitizeLoudness(record.loudness),
+    waveform: sanitizeWaveform(record.waveform),
   }
 }
 
@@ -27,14 +32,14 @@ export async function getAsset(id: string): Promise<AssetRecord | undefined> {
 }
 
 /**
- * Grava o volume medido junto com o áudio (o arquivo em si nunca muda). `false` se o áudio não
- * existe mais (apagado na limpeza, por exemplo).
+ * Grava a análise (volume medido e forma de onda) junto com o áudio; o arquivo em si nunca muda.
+ * `false` se o áudio não existe mais (apagado na limpeza, por exemplo).
  */
-export async function saveAssetLoudness(id: string, loudness: AssetLoudness): Promise<boolean> {
+export async function saveAssetAnalysis(id: string, analysis: AssetAnalysis): Promise<boolean> {
   const db = await getDb()
   const tx = db.transaction('assets', 'readwrite')
   const record = await tx.store.get(id)
-  if (record) await tx.store.put({ ...record, loudness })
+  if (record) await tx.store.put({ ...record, loudness: analysis.loudness, waveform: analysis.waveform })
   await tx.done
   return record !== undefined
 }

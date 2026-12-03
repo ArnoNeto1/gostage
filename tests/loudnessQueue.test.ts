@@ -2,10 +2,10 @@ import { deleteDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
-import type { AssetLoudness, AssetRecord } from '../src/domain/types'
+import type { AssetAnalysis, AssetLoudness, AssetRecord, AssetWaveform } from '../src/domain/types'
 import { getAsset, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb } from '../src/persistence/db'
-import { startLoudnessQueue, useLoudnessQueue, type LoudnessQueueOptions } from '../src/services/loudnessQueue'
+import { prioritizeAnalysis, startLoudnessQueue, useLoudnessQueue, type LoudnessQueueOptions } from '../src/services/loudnessQueue'
 import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
@@ -13,7 +13,7 @@ import { useUiStore } from '../src/store/uiStore'
 const engine = AudioEngine.get()
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Áudio cujo primeiro byte diz quem ele é (a medição de mentira lê o byte). */
+/** Áudio cujo primeiro byte diz quem ele é (a análise de mentira lê o byte). */
 function record(id: string, byte: number): AssetRecord {
   return {
     id,
@@ -30,17 +30,24 @@ function record(id: string, byte: number): AssetRecord {
 
 const RECORDS = [record('a1', 1), record('a2', 2), record('pad', 3)]
 const measured = (byte: number): AssetLoudness => ({ status: 'measured', lufs: -10 - byte, peak: -1 })
+/** Forma de onda de mentira: 1200 bins (60 s) com o byte do áudio. */
+const shapeOf = (byte: number): AssetWaveform => ({
+  duration: 60,
+  peak: new Uint8Array(1200).fill(byte),
+  rms: new Uint8Array(1200).fill(byte),
+})
 
-/** Quem a medição de mentira mediu, na ordem. */
+/** Quem a análise de mentira analisou, na ordem. */
 let order: string[] = []
 let active = 0
 let stop: () => void = () => undefined
 
 const idOf = async (blob: Blob): Promise<string> => `a${new Uint8Array(await blob.arrayBuffer())[0]}`
-const fakeAnalyze = async (blob: Blob): Promise<AssetLoudness> => {
+const fakeAnalyze = async (blob: Blob): Promise<AssetAnalysis> => {
   const id = await idOf(blob)
   order.push(id)
-  return measured(Number(id.slice(1)))
+  const byte = Number(id.slice(1))
+  return { loudness: measured(byte), waveform: shapeOf(byte) }
 }
 
 /** Som tocando (faixa, efeito ou prévia): o motor conta e o espelho dele avisa a interface. */
@@ -59,12 +66,23 @@ const storedLoudness = async (id: string): Promise<AssetLoudness | null> => {
   return stored ? toAssetMeta(stored).loudness : null
 }
 
+const storedWaveform = async (id: string): Promise<AssetWaveform | null> => {
+  const stored = await getAsset(id)
+  return stored ? (toAssetMeta(stored).waveform ?? null) : null
+}
+
+/** Troca os registros do banco e do evento aberto (para montar cenários). */
+async function useRecords(records: AssetRecord[]): Promise<void> {
+  for (const item of records) await putAsset(item)
+  useProjectStore.setState({ assets: Object.fromEntries(records.map((r) => [r.id, toAssetMeta(r)])) })
+}
+
 beforeEach(async () => {
   order = []
   setActive(0)
   vi.spyOn(engine, 'getActiveCount').mockImplementation(() => active)
   useUiStore.setState({ mode: 'edit' })
-  useLoudnessQueue.setState({ current: null, failed: {} })
+  useLoudnessQueue.setState({ current: null, failed: {}, priority: null })
   const project = createProject('Formatura')
   project.cues.push(createCue({ id: 'c1', name: 'Entrada', assetId: 'a1' }), createCue({ id: 'c2', name: 'Hino', assetId: 'a2' }))
   project.pads.push(createPad('A', 0, { name: 'Sino', assetId: 'pad' }))
@@ -152,5 +170,64 @@ describe('fila de medição do volume', () => {
     expect(order).toEqual(['a1'])
     setActive(0)
     await vi.waitFor(async () => expect(await storedLoudness('a1')).toEqual(measured(1)))
+  })
+})
+
+describe('fila: forma de onda das faixas', () => {
+  it('a forma de onda sai da mesma análise do volume: vale na hora no editor e fica gravada com o áudio', async () => {
+    start()
+    await vi.waitFor(async () => expect(await storedWaveform('a2')).toEqual(shapeOf(2)))
+    expect(order).toEqual(['a1', 'a2'])
+    expect(useProjectStore.getState().assets.a1.waveform).toEqual(shapeOf(1))
+    expect(await storedWaveform('a1')).toEqual(shapeOf(1))
+    expect(useProjectStore.getState().assets.pad.waveform).toBeNull() // efeito: forma de onda vem do AudioBuffer
+  })
+
+  it('áudio já medido mas sem forma de onda (evento antigo) entra na fila; longo demais não', async () => {
+    await useRecords([
+      { ...record('a1', 1), loudness: measured(1) },
+      { ...record('a2', 2), loudness: { status: 'tooLong' } },
+      record('pad', 3),
+    ])
+    start()
+    await vi.waitFor(async () => expect(await storedWaveform('a1')).toEqual(shapeOf(1)))
+    await sleep(40)
+    expect(order).toEqual(['a1'])
+    expect(useProjectStore.getState().assets.a1).toMatchObject({ loudness: measured(1), waveform: shapeOf(1) })
+    expect(useProjectStore.getState().assets.a2.waveform).toBeNull()
+  })
+
+  it('tudo analisado: a fila não decodifica nada de novo', async () => {
+    await useRecords([
+      { ...record('a1', 1), loudness: measured(1), waveform: shapeOf(1) },
+      { ...record('a2', 2), loudness: measured(2), waveform: shapeOf(2) },
+      record('pad', 3),
+    ])
+    start()
+    await sleep(40)
+    expect(order).toEqual([])
+  })
+
+  it('o editor aberto passa na frente da fila (e o pedido sai quando ele fecha)', async () => {
+    const release = prioritizeAnalysis('a2')
+    start()
+    await vi.waitFor(() => expect(order).toEqual(['a2', 'a1']))
+    release()
+    expect(useLoudnessQueue.getState().priority).toBeNull()
+  })
+
+  it('pedido de outro editor que já fechou não desfaz o pedido do editor aberto', () => {
+    const closeOld = prioritizeAnalysis('a1')
+    prioritizeAnalysis('a2')
+    closeOld()
+    expect(useLoudnessQueue.getState().priority).toBe('a2')
+  })
+
+  it('prioridade não mede o que não é faixa do roteiro (efeito)', async () => {
+    prioritizeAnalysis('pad')
+    start()
+    await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
+    await sleep(20)
+    expect(order).toEqual(['a1', 'a2'])
   })
 })

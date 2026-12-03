@@ -90,10 +90,14 @@ export function clamp(value: number, min: number, max: number): number {
 
 const clampTo = (value: number, [min, max]: Range): number => clamp(value, min, max)
 
+/** Folga na conta do trecho mínimo: décimos não são exatos em ponto flutuante (0,2 + 0,1 > 0,3). */
+const TRIM_EPSILON = 1e-6
+
 /** Corte (faixas e efeitos): Começo ≥ 0; Fim inválido (antes de Começo + trecho mínimo) vira `null` (até o fim). */
 function normalizeTrim(trimIn: number, trimOut: number | null): { trimIn: number; trimOut: number | null } {
   const start = Math.max(0, Number.isFinite(trimIn) ? trimIn : 0)
-  const end = trimOut !== null && Number.isFinite(trimOut) && trimOut >= start + MIN_REGION ? trimOut : null
+  const end =
+    trimOut !== null && Number.isFinite(trimOut) && trimOut >= start + MIN_REGION - TRIM_EPSILON ? trimOut : null
   return { trimIn: start, trimOut: end }
 }
 

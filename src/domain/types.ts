@@ -108,6 +108,27 @@ export type AssetLoudness =
   | { status: 'silent' }
   | { status: 'tooLong' }
 
+/**
+ * Forma de onda de um áudio, para o editor: o tempo dividido em "bins" iguais (≈ 50 ms, de 400 a
+ * 12 000 por áudio) e, em cada um, o pico e o RMS com os canais juntos, em dB quantizado num byte
+ * (0 = −60 dBFS ou menos, 255 = 0 dBFS).
+ */
+export interface AssetWaveform {
+  /** Duração analisada (s): o bin `i` cobre de `i` a `i + 1` vezes `duration / bins`. */
+  duration: number
+  /** Pico de cada bin: a maior |amostra| entre os canais. */
+  peak: Uint8Array
+  /** RMS de cada bin: a média dos quadrados das amostras de todos os canais. */
+  rms: Uint8Array
+}
+
+/** Análise de um áudio (uma decodificação só): o volume medido e a forma de onda. */
+export interface AssetAnalysis {
+  loudness: AssetLoudness
+  /** `null` = não calculada (arquivo longo demais). */
+  waveform: AssetWaveform | null
+}
+
 /** Metadados de um arquivo de áudio importado (sem o conteúdo). */
 export interface AssetMeta {
   id: string
@@ -120,6 +141,11 @@ export interface AssetMeta {
   createdAt: number
   /** Volume medido; `null` = ainda não medido (a fila de medição cuida dele). */
   loudness: AssetLoudness | null
+  /**
+   * Forma de onda do editor; `null` ou ausente = ainda não calculada (a fila de medição cuida dela).
+   * Fica só no banco deste computador: não vai na cópia de segurança (é recalculada ao importar).
+   */
+  waveform?: AssetWaveform | null
 }
 
 /** Registro completo no IndexedDB. Assets são imutáveis: arquivo novo = id novo. */

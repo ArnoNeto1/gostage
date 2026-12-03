@@ -8,11 +8,16 @@ import type { EditInfo } from './history'
 /** Tamanho máximo do nome dentro do rótulo. */
 const NAME_IN_LABEL = 40
 
-/** Campos editados aos poucos (slider ou digitação). Os demais são cliques: cada um é um passo. */
+/**
+ * Campos editados aos poucos (slider, digitação, setas nas alças da forma de onda). Os demais são
+ * cliques: cada um é um passo. Um arrasto de alça grava uma vez só, ao soltar.
+ */
 const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'name',
   'note',
   'volume',
+  'trimIn',
+  'trimOut',
   'fadeIn',
   'fadeOut',
   'crossfadeDuration',

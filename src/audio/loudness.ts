@@ -1,5 +1,6 @@
 // Medição de loudness ITU-R BS.1770-4 / EBU R128 (funções puras, sem Web Audio) — testada em
 // tests/loudness.test.ts com os sinais de referência da EBU (Tech 3341).
+import type { AssetWaveform } from '../domain/types'
 
 /** Coeficientes de um biquad com a0 = 1: y = b0·x + b1·x₋₁ + b2·x₋₂ − a1·y₋₁ − a2·y₋₂. */
 export interface Biquad {
@@ -193,12 +194,15 @@ export function measureLoudness(channels: readonly Float32Array[], sampleRate: n
   return meter.result()
 }
 
-/** Mensagens da medição no Web Worker (loudness.worker.ts). Os trechos vão e voltam (reuso). */
+/**
+ * Mensagens da medição no Web Worker (loudness.worker.ts): o volume e a forma de onda saem da mesma
+ * passada. Os trechos vão e voltam (reuso); `frames` (o total) define a resolução da forma de onda.
+ */
 export type LoudnessRequest =
-  | { type: 'start'; sampleRate: number; channelCount: number }
+  | { type: 'start'; sampleRate: number; channelCount: number; frames: number }
   | { type: 'chunk'; channels: Float32Array<ArrayBuffer>[] }
   | { type: 'finish' }
 
 export type LoudnessReply =
   | { type: 'chunk'; channels: Float32Array<ArrayBuffer>[] }
-  | { type: 'result'; result: LoudnessResult }
+  | { type: 'result'; result: LoudnessResult; waveform: AssetWaveform | null }

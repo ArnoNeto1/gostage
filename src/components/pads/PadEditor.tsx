@@ -1,12 +1,11 @@
 import { Layers, Power, RotateCcw, Trash } from 'lucide-react'
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
-import { playRegion } from '../../audio/decisions'
+import { padPreviewCue, playRegion } from '../../audio/decisions'
 import { assignPadFromFile, clearPad } from '../../app/importActions'
 import { PAD_COLORS, PAD_COLOR_IDS, padHotkey } from '../../domain/defaults'
 import type { Pad, PadColor, PadMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
-import { formatDuration } from '../../lib/time'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
@@ -21,7 +20,8 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
-import { TimeInput } from '../common/TimeInput'
+import { TrimSection } from '../waveform/TrimSection'
+import { usePadWaveform } from '../waveform/useWaveformStatus'
 
 type Update = (patch: Partial<Pad>) => void
 
@@ -61,7 +61,10 @@ const MODES: ReadonlyArray<ChoiceOption<PadMode>> = [
 export function PadEditor() {
   const editingId = useUiStore((s) => s.editingPadId)
   const pad = useProjectStore((s) => (editingId ? s.project?.pads.find((p) => p.id === editingId) : undefined))
-  const close = useCallback(() => useUiStore.getState().closePadEditor(), [])
+  const close = useCallback(() => {
+    AudioEngine.get().stopPreview()
+    useUiStore.getState().closePadEditor()
+  }, [])
 
   // Pad esvaziado ou evento trocado com o editor aberto: fecha.
   useEffect(() => {
@@ -128,7 +131,7 @@ export function PadEditor() {
 
         <AudioFileField assetId={pad.assetId} warnLong onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)} />
 
-        <TrimSection pad={pad} update={update} />
+        <PadTrim pad={pad} update={update} />
 
         <ChoiceCards legend="Ao tocar no efeito" value={pad.mode} options={MODES} onChange={(mode) => update({ mode })} />
 
@@ -173,31 +176,34 @@ export function PadEditor() {
   )
 }
 
-/** Tempo curto com décimos (efeitos duram poucos segundos); desconhecido = `--:--`. */
-const shortTime = (seconds: number): string =>
-  Number.isFinite(seconds) && seconds > 0 ? formatDuration(seconds, { tenths: true }) : '--:--'
-
-/** Começo e Fim do trecho do arquivo que o efeito toca (repetindo, repete só o trecho). */
-function TrimSection({ pad, update }: { pad: Pad; update: Update }) {
+/**
+ * Começo e Fim do trecho do arquivo que o efeito toca (repetindo, repete só o trecho), com a forma de
+ * onda do AudioBuffer do pad e a prévia (uma Cue montada do efeito, tocada como a das faixas). O
+ * cursor segue a prévia; sem ela, o próprio efeito, se estiver soando.
+ */
+function PadTrim({ pad, update }: { pad: Pad; update: Update }) {
   const duration = useProjectStore((s) => (pad.assetId ? (s.assets[pad.assetId]?.duration ?? 0) : 0))
-  const region = playRegion(duration, pad.trimIn, pad.trimOut)
+  const waveform = usePadWaveform(pad.assetId)
+  const previewSource = useMemo(() => padPreviewCue(pad), [pad])
+
+  const readPosition = (): number | null => {
+    const engine = AudioEngine.get()
+    const preview = engine.readCuePosition(pad.id)
+    if (preview !== null) return preview
+    const progress = engine.readPadProgress(pad.id)
+    const region = playRegion(duration, pad.trimIn, pad.trimOut)
+    return progress < 0 || !Number.isFinite(region.length) ? null : region.start + progress * region.length
+  }
 
   return (
-    <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
-      <legend className="px-1 text-sm font-semibold text-dim">Trecho que toca</legend>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className="flex items-center gap-2">
-          <span className="text-sm text-dim">Começo</span>
-          <TimeInput ariaLabel="Começo do trecho" value={pad.trimIn} onCommit={(v) => update({ trimIn: v ?? 0 })} />
-        </span>
-        <span className="flex items-center gap-2">
-          <span className="text-sm text-dim">Fim</span>
-          <TimeInput ariaLabel="Fim do trecho" value={pad.trimOut} placeholder="até o fim" onCommit={(v) => update({ trimOut: v })} />
-        </span>
-      </div>
-      <p className="text-xs text-faint">
-        Toca {shortTime(region.length)} de {shortTime(duration)}. Digite em minutos e segundos, como 0:02,5.
-      </p>
-    </fieldset>
+    <TrimSection
+      target={pad}
+      duration={duration}
+      waveform={waveform}
+      previewSource={previewSource}
+      readPosition={readPosition}
+      onChange={update}
+      short
+    />
   )
 }

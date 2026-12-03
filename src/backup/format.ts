@@ -58,6 +58,10 @@ export function assetPath(asset: { id: string; name: string }): string {
   return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
 }
 
+/**
+ * Manifesto do backup. Os campos de cada áudio são copiados um a um, de propósito: a forma de onda
+ * (até ~24 KB por áudio) fica de fora e é recalculada pela fila depois de importar.
+ */
 export function buildManifest(project: Project, assets: readonly AssetMeta[], now: Date = new Date()): BackupManifest {
   return {
     format: BACKUP_FORMAT,

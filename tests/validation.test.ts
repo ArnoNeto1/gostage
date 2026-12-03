@@ -49,6 +49,12 @@ describe('normalização', () => {
     expect(normalizeCue(createCue({ trimIn: 5, trimOut: 60 })).trimOut).toBe(60)
   })
 
+  it('trecho de exatamente 0,1 s vale, mesmo com décimos inexatos em ponto flutuante (0,2 + 0,1 > 0,3)', () => {
+    expect(normalizeCue(createCue({ trimIn: 0.2, trimOut: 0.3 })).trimOut).toBe(0.3)
+    expect(normalizePad(createPad('A', 0, { trimIn: 2.9, trimOut: 3 })).trimOut).toBe(3)
+    expect(normalizeCue(createCue({ trimIn: 0.2, trimOut: 0.29 })).trimOut).toBeNull()
+  })
+
   it('cue: emenda na próxima entre 1 e 12 s; evento antigo (sem o campo) não emenda', () => {
     expect(normalizeCue(createCue({ autoFollowSeconds: 30 })).autoFollowSeconds).toBe(12)
     expect(normalizeCue(createCue({ autoFollowSeconds: 0 })).autoFollowSeconds).toBe(1)

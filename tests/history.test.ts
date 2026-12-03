@@ -146,6 +146,36 @@ describe('agrupamento das edições seguidas', () => {
     expect(project().cues[0].volume).toBe(1)
   })
 
+  it('toques seguidos de seta numa alça (Começo ou Fim) viram um passo só; cada alça é um passo', () => {
+    const id = addCue('Entrada')
+    const pad = state().setPad('A', 0, { name: 'Sino', assetId: 'som-sino' })
+    later()
+    for (const trimIn of [0.1, 0.2, 0.3, 0.4]) {
+      state().updateCue(id, { trimIn })
+      vi.advanceTimersByTime(150)
+    }
+    state().updateCue(id, { trimOut: 90 })
+    vi.advanceTimersByTime(150)
+    state().updateCue(id, { trimOut: 89.9 })
+    later()
+    for (const trimOut of [2.5, 2.4]) {
+      state().updatePad(pad?.id ?? '', { trimOut })
+      vi.advanceTimersByTime(150)
+    }
+    expect(state().history.past.map((s) => s.label)).toEqual([
+      'Adicionar faixa “Entrada”',
+      'Criar efeito A1',
+      'Editar faixa “Entrada”',
+      'Editar faixa “Entrada”',
+      'Editar efeito A1',
+    ])
+    state().undo()
+    state().undo()
+    expect(project().cues[0]).toMatchObject({ trimIn: 0.4, trimOut: null })
+    state().undo()
+    expect(project().cues[0].trimIn).toBe(0)
+  })
+
   it('campos diferentes e cliques (etiqueta, Repetir...) não se juntam', () => {
     const id = addCue('Hino')
     later()

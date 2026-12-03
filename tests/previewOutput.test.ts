@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AssetRegistry } from '../src/audio/AssetRegistry'
 import { AudioEngine } from '../src/audio/AudioEngine'
-import type { CuePlayer } from '../src/audio/CuePlayer'
+import { CuePlayer } from '../src/audio/CuePlayer'
 import { PreviewOutput, type PreviewOutputHooks } from '../src/audio/PreviewOutput'
 import type { OutputState } from '../src/audio/types'
 import { createCue } from '../src/domain/defaults'
@@ -190,6 +190,61 @@ describe('PreviewOutput: rota da prévia', () => {
     await preview.play(cue, 'start', 6)
     expect(contexts).toHaveLength(1)
     expect(contexts[0].sinkId).toBe('')
+  })
+
+  it('clique na forma de onda: prévia a partir daquele ponto, ignorando o trecho, nas duas rotas', async () => {
+    const { preview, mainPlayer } = setup()
+    expect(await preview.play(cue, 72.5, 6)).toBe('ch-caixas')
+    expect(mainPlayer.play).toHaveBeenCalledWith(expect.objectContaining({ id: 'preview:c1', trimIn: 72.5, trimOut: 78.5 }))
+    preview.setDevice('fone-1')
+    await preview.play(cue, 4, 6)
+    await flush()
+    expect(preview.positionOf('c1')).toBe(4) // antes do Começo (10 s) da faixa
+  })
+})
+
+describe('prévias seguidas (anti-clique-duplo só nas faixas do roteiro)', () => {
+  /** Rota "mesmas caixas" com um CuePlayer de verdade (a proteção de 400 ms mora nele). */
+  function withRealPlayer() {
+    const registry = new AssetRegistry()
+    registry.setBlob('a1', new Blob([new Uint8Array([1, 2, 3])]), 100)
+    const ctx = new FakeContext()
+    const player = new CuePlayer({
+      ctx: ctx as unknown as AudioContext,
+      output: new FakeNode() as unknown as AudioNode,
+      registry,
+      loopCrossfade: () => 0,
+      onChange: () => undefined,
+      notice: () => undefined,
+      onFollowDue: () => undefined,
+    })
+    const hooks: PreviewOutputHooks = {
+      main: () => ({ ctx: ctx as unknown as AudioContext, player }),
+      resumeMain: () => undefined,
+      outputs: () => ({ supported: true, deviceId: '', devices: [], labelsAvailable: false, missing: false }),
+      onChange: () => undefined,
+      notice: () => undefined,
+    }
+    return { preview: new PreviewOutput(registry, hooks), player }
+  }
+
+  it('duas prévias em menos de 400 ms: a segunda toca e substitui a primeira', async () => {
+    const { preview, player } = withRealPlayer()
+    const first = await preview.play(cue, 'start', 6)
+    const second = await preview.play(cue, 40, 6)
+    expect(first).not.toBeNull()
+    expect(second).not.toBeNull()
+    expect(second).not.toBe(first)
+    await flush()
+    expect(player.activeCount()).toBe(1)
+    expect(player.infos().find((ch) => ch.id === second)).toMatchObject({ cueId: 'preview:c1' })
+    expect(player.positionOf('c1')).toBe(40)
+  })
+
+  it('a mesma faixa disparada duas vezes em menos de 400 ms continua protegida', () => {
+    const { player } = withRealPlayer()
+    expect(player.play(cue)).not.toBeNull()
+    expect(player.play(cue)).toBeNull()
   })
 })
 

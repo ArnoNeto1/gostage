@@ -10,7 +10,7 @@ import { decodePadAudio } from './padDecode'
 import { PadPlayer } from './PadPlayer'
 import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
-import type { ChannelTiming, EngineContextState, EngineNotice, EngineSnapshot, MeterReading } from './types'
+import type { ChannelTiming, EngineContextState, EngineNotice, EngineSnapshot, MeterReading, PreviewPart } from './types'
 
 type Listener = (snapshot: EngineSnapshot) => void
 
@@ -255,10 +255,10 @@ export class AudioEngine {
   }
 
   /**
-   * Prévia no editor: `seconds` a partir do Trim In ou o trecho final até o Trim Out. Não marca "já
-   * tocada", não aplica transição e substitui a anterior. Sai nas caixas do evento ou no fone (PreviewOutput).
+   * Prévia no editor: `seconds` a partir do Trim In, o final até o Trim Out ou de um ponto do arquivo. Não
+   * marca "já tocada", não aplica transição e substitui a anterior. Sai nas caixas do evento ou no fone (PreviewOutput).
    */
-  previewCue(cue: Cue, part: 'start' | 'end', seconds: number = PREVIEW_SECONDS): Promise<string | null> {
+  previewCue(cue: Cue, part: PreviewPart, seconds: number = PREVIEW_SECONDS): Promise<string | null> {
     return this.preview.play(cue, part, seconds)
   }
 

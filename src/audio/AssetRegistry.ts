@@ -21,6 +21,8 @@ export class AssetRegistry {
   private readonly urls = new Map<string, UrlEntry>()
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly decoding = new Map<string, Promise<AudioBuffer>>()
+  /** Áudios de efeito cuja última decodificação falhou (o editor mostra, em vez de "carregando"). */
+  private readonly decodeFailures = new Set<string>()
   private readonly padAssets = new Set<string>()
   /** "Nivelar o volume das músicas" (ajuste do evento aberto; ligado por padrão). */
   private leveling = true
@@ -101,6 +103,11 @@ export class AssetRegistry {
     return this.buffers.get(assetId)
   }
 
+  /** A última tentativa de decodificar este áudio de efeito falhou (arquivo ilegível)? */
+  hasDecodeFailed(assetId: string): boolean {
+    return this.decodeFailures.has(assetId)
+  }
+
   /** Decodifica (uma vez) para AudioBuffer. Chamadas simultâneas compartilham a mesma decodificação. */
   decode(ctx: BaseAudioContext, assetId: string): Promise<AudioBuffer> {
     const cached = this.buffers.get(assetId)
@@ -109,6 +116,7 @@ export class AssetRegistry {
     if (inflight) return inflight
     const blob = this.blobs.get(assetId)
     if (!blob) return Promise.reject(new Error('Áudio não está carregado'))
+    this.decodeFailures.delete(assetId)
     const task = blob
       .arrayBuffer()
       .then((data) => ctx.decodeAudioData(data))
@@ -117,6 +125,10 @@ export class AssetRegistry {
         // (o evento pode ter sido trocado, ou o pad trocado/esvaziado, no meio).
         if (this.blobs.get(assetId) === blob && this.padAssets.has(assetId)) this.buffers.set(assetId, buffer)
         return buffer
+      })
+      .catch((err: unknown) => {
+        if (this.blobs.get(assetId) === blob) this.decodeFailures.add(assetId)
+        throw err
       })
       .finally(() => {
         // Só remove a si mesma: após uma troca de evento, outra decodificação pode já estar no lugar.
@@ -154,6 +166,7 @@ export class AssetRegistry {
    */
   dropDecoded(assetId: string): void {
     this.buffers.delete(assetId)
+    this.decodeFailures.delete(assetId)
     this.padAssets.delete(assetId)
   }
 
@@ -162,6 +175,7 @@ export class AssetRegistry {
     this.durations.delete(assetId)
     this.loudness.delete(assetId)
     this.buffers.delete(assetId)
+    this.decodeFailures.delete(assetId)
     this.padAssets.delete(assetId)
     // Uma URL em uso continua válida até o último releaseUrl, que a revoga.
   }
@@ -173,6 +187,7 @@ export class AssetRegistry {
     this.loudness.clear()
     this.buffers.clear()
     this.decoding.clear()
+    this.decodeFailures.clear()
     this.padAssets.clear()
     for (const [id, entry] of this.urls) {
       if (entry.refs <= 0) {

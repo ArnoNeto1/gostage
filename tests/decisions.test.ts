@@ -6,6 +6,7 @@ import {
   followCrossfade,
   isPreviewId,
   loopCrossfadeFor,
+  padPreviewCue,
   padTriggerAction,
   planTransition,
   playRegion,
@@ -17,7 +18,7 @@ import {
   sanitizePreviewDevice,
   sanitizePreviewVolume,
 } from '../src/audio/decisions'
-import { createCue } from '../src/domain/defaults'
+import { createCue, createPad } from '../src/domain/defaults'
 
 describe('previewRoute (para onde vai a prévia do editor)', () => {
   it('sem fone escolhido: mesmas caixas do evento, como sempre', () => {
@@ -95,6 +96,48 @@ describe('buildPreviewCue (prévia do editor)', () => {
     const short = { ...cue, trimIn: 10, trimOut: 12 }
     expect(buildPreviewCue(short, 'start', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
     expect(buildPreviewCue(short, 'end', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
+  })
+})
+
+describe('buildPreviewCue a partir de um ponto (clique na forma de onda)', () => {
+  const cue = createCue({ id: 'c1', name: 'Hino', loop: true, transition: 'crossfade', trimIn: 10, trimOut: 60 })
+
+  it('N segundos a partir do ponto, ignorando o trecho (antes do Começo e depois do Fim também)', () => {
+    expect(buildPreviewCue(cue, 30, 6, 100)).toMatchObject({ id: 'preview:c1', trimIn: 30, trimOut: 36, loop: false, transition: 'overlap' })
+    expect(buildPreviewCue(cue, 5, 6, 100)).toMatchObject({ trimIn: 5, trimOut: 11 })
+    expect(buildPreviewCue(cue, 70, 6, 100)).toMatchObject({ trimIn: 70, trimOut: 76 })
+  })
+
+  it('perto do fim toca o que sobra; no fim, o último décimo (nunca volta ao começo do arquivo)', () => {
+    expect(buildPreviewCue(cue, 97, 6, 100)).toMatchObject({ trimIn: 97, trimOut: 100 })
+    const atEnd = buildPreviewCue(cue, 100, 6, 100)
+    expect(atEnd.trimIn).toBeCloseTo(99.9, 9)
+    expect(atEnd.trimOut).toBe(100)
+    expect(playRegion(100, atEnd.trimIn, atEnd.trimOut).start).toBeCloseTo(99.9, 9)
+  })
+
+  it('ponto inválido vira o começo do arquivo; duração desconhecida toca N segundos', () => {
+    expect(buildPreviewCue(cue, -3, 6, 100)).toMatchObject({ trimIn: 0, trimOut: 6 })
+    expect(buildPreviewCue(cue, Number.NaN, 6, 100)).toMatchObject({ trimIn: 0, trimOut: 6 })
+    expect(buildPreviewCue(cue, 30, 6, 0)).toMatchObject({ trimIn: 30, trimOut: 36 })
+  })
+})
+
+describe('padPreviewCue (prévia no editor de efeito)', () => {
+  it('cue temporária com o áudio, o corte e o volume do efeito; a prévia fica com o id preview:<efeito>', () => {
+    const pad = createPad('A', 2, { id: 'p1', name: 'Sino', assetId: 'som', trimIn: 0.5, trimOut: 2.5, volume: 0.8, loop: true, mode: 'toggle' })
+    expect(buildPreviewCue(padPreviewCue(pad), 'start', 6, 3)).toMatchObject({
+      id: 'preview:p1',
+      name: 'Prévia: Sino',
+      assetId: 'som',
+      trimIn: 0.5,
+      trimOut: 2.5,
+      volume: 0.8,
+      loop: false,
+      autoFollow: false,
+    })
+    expect(buildPreviewCue(padPreviewCue(pad), 'end', 1, 3)).toMatchObject({ trimIn: 1.5, trimOut: 2.5 })
+    expect(buildPreviewCue(padPreviewCue(pad), 0.2, 6, 3)).toMatchObject({ trimIn: 0.2, trimOut: 3 })
   })
 })
 

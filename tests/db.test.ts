@@ -2,7 +2,7 @@ import { deleteDB } from 'idb'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { AssetRecord } from '../src/domain/types'
-import { getAsset, getProjectAssets, putAsset, saveAssetLoudness, toAssetMeta } from '../src/persistence/assetRepo'
+import { getAsset, getProjectAssets, putAsset, saveAssetAnalysis, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb, getDb, getKv, setKv } from '../src/persistence/db'
 import { deleteProject, getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
 
@@ -68,11 +68,32 @@ describe('áudios (Blobs) no IndexedDB', () => {
     const stored = await getAsset('a1')
     expect(stored && toAssetMeta(stored).loudness).toBeNull()
 
-    expect(await saveAssetLoudness('a1', { status: 'measured', lufs: -12.5, peak: -0.4 })).toBe(true)
+    const loudness = { status: 'measured', lufs: -12.5, peak: -0.4 } as const
+    expect(await saveAssetAnalysis('a1', { loudness, waveform: null })).toBe(true)
     const updated = await getAsset('a1')
-    expect(updated && toAssetMeta(updated).loudness).toEqual({ status: 'measured', lufs: -12.5, peak: -0.4 })
+    expect(updated && toAssetMeta(updated).loudness).toEqual(loudness)
     expect([...new Uint8Array(await (updated as AssetRecord).blob.arrayBuffer())]).toEqual([4, 5, 6]) // o arquivo não muda
-    expect(await saveAssetLoudness('sumiu', { status: 'tooLong' })).toBe(false)
+    expect(await saveAssetAnalysis('sumiu', { loudness: { status: 'tooLong' }, waveform: null })).toBe(false)
+  })
+
+  it('forma de onda: ida e volta no banco (Uint8Array intacto); registro antigo abre sem ela', async () => {
+    const waveform = {
+      duration: 30,
+      peak: Uint8Array.from({ length: 600 }, (_, i) => i % 256),
+      rms: Uint8Array.from({ length: 600 }, (_, i) => (i * 7) % 256),
+    }
+    await putAsset(asset('antigo', 'p1'))
+    const antigo = await getAsset('antigo')
+    expect(antigo && toAssetMeta(antigo).waveform).toBeNull()
+
+    await putAsset(asset('a1', 'p1', [4, 5, 6]))
+    expect(await saveAssetAnalysis('a1', { loudness: { status: 'silent' }, waveform })).toBe(true)
+    const stored = await getAsset('a1')
+    const meta = stored && toAssetMeta(stored)
+    expect(meta?.waveform?.peak).toBeInstanceOf(Uint8Array)
+    expect(meta?.waveform).toEqual(waveform)
+    expect(meta?.loudness).toEqual({ status: 'silent' })
+    expect([...new Uint8Array(await (stored as AssetRecord).blob.arrayBuffer())]).toEqual([4, 5, 6])
   })
 
   it('apagar o projeto apaga os áudios dele (e só os dele)', async () => {

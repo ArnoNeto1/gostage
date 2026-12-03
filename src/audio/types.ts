@@ -51,6 +51,12 @@ export interface OutputState {
 /** Para onde vai a prévia do editor: caixas do evento, fone do operador ou lugar nenhum (fone ausente). */
 export type PreviewRoute = 'main' | 'phones' | 'unavailable'
 
+/**
+ * O que a prévia do editor toca: o começo do trecho ('start'), o final dele ('end') ou, com um
+ * número, a partir daquele ponto do arquivo (s), ignorando o trecho (clique na forma de onda).
+ */
+export type PreviewPart = 'start' | 'end' | number
+
 /** Prévia no fone: preferências desta máquina e estado do fone. */
 export interface PreviewState {
   /** Fone escolhido: '' = mesmas caixas do evento; 'default' = saída padrão do sistema. */

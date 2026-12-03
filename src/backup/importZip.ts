@@ -79,6 +79,8 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
       size: data.byteLength,
       duration: entry.duration,
       loudness: entry.loudness,
+      // A forma de onda não vem na cópia: a fila de medição calcula de novo.
+      waveform: null,
       createdAt: now,
       blob: new Blob([data], { type: entry.mimeType }),
     })

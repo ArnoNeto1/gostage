@@ -2,7 +2,7 @@ import type { Cue } from '../domain/types'
 import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
-import { PREVIEW_PREFIX, createTriggerGuard, planTransition } from './decisions'
+import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition } from './decisions'
 import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
 
 const standbyKey = (cue: Cue): string => `${cue.id}|${cue.assetId ?? ''}|${cue.trimIn}`
@@ -80,13 +80,15 @@ export class CuePlayer {
    * Dispara uma cue: aplica a transição configurada (só no roteiro, nunca nos pads) e a
    * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
    * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando.
+   * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
+   * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    */
   play(cue: Cue, follow?: FollowStart): string | null {
     if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
       this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
       return null
     }
-    if (!this.guard(cue.id)) return null
+    if (!isPreviewId(cue.id) && !this.guard(cue.id)) return null
 
     const plan = planTransition(cue)
     // Transição cruzada (opção da faixa ou emenda): curva de potência constante, sem queda de volume no meio.
