@@ -14,7 +14,7 @@ import { getProject, listProjects, saveProject } from '../src/persistence/projec
 // A v0.3.0 recusa cópia com versão maior que 2: com a 3, avisa "versão mais nova" em vez de importar
 // calada e perder o equalizador. A v0.2.0 (que lê só a 1) faz o mesmo com a 2 e a 3.
 
-const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do StageCue. Atualize o app para importá-la.'
+const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do GoStage. Atualize o app para importá-la.'
 const FLAT = { low: 0, mid: 0, high: 0 }
 
 afterEach(async () => {
@@ -141,7 +141,7 @@ describe('versão da cópia de segurança', () => {
     expect(await listProjects()).toEqual([])
   })
 
-  it('versão que nunca existiu (0, negativa, quebrada, texto) não é cópia do StageCue', () => {
+  it('versão que nunca existiu (0, negativa, quebrada, texto) não é cópia do app', () => {
     for (const version of [0, -1, 1.5, 2.5, '3', null, Number.NaN]) {
       expect(parseManifest(manifestJson(event(), version)), String(version)).toEqual({
         ok: false,

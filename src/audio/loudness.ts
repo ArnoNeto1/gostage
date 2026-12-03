@@ -38,7 +38,7 @@ export function kWeighting(sampleRate: number): readonly [shelf: Biquad, highPas
 
 /**
  * Peso de cada canal na soma (BS.1770-4): 1 nos da frente, 1,41 nos surrounds, LFE fora (5.1 na
- * ordem do Web Audio: L R C LFE SL SR). Mono conta como "dual mono" (peso 2): o StageCue toca mono
+ * ordem do Web Audio: L R C LFE SL SR). Mono conta como "dual mono" (peso 2): o GoStage toca mono
  * igual nas duas caixas, e é assim que ele soa — o mesmo que o "dualmono" do ffmpeg.
  */
 export function channelWeights(channelCount: number): Float64Array {

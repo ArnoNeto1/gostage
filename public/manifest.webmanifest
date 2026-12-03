@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "StageCue",
-  "short_name": "StageCue",
+  "name": "GoStage",
+  "short_name": "GoStage",
   "description": "Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares. Funciona sem internet.",
   "lang": "pt-BR",
   "start_url": "./",

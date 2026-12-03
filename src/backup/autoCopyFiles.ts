@@ -3,10 +3,12 @@ import { BACKUP_EXTENSION } from './format'
 // Arquivos da cópia automática (funções puras, testadas em tests/autoCopyFiles.test.ts).
 //
 // Uma cópia por evento por dia, sobrescrita ao longo do dia:
-//   "<nome do evento> (<id curto>) <AAAA-MM-DD>.stagecue.zip"
-//   ex.: "Formatura São José (3f9a1c2e) 2026-12-03.stagecue.zip"
+//   "<nome do evento> (<id curto>) <AAAA-MM-DD>.gostage.zip"
+//   ex.: "Formatura São José (3f9a1c2e) 2026-12-03.gostage.zip"
 // O id curto (8 caracteres, estável) separa eventos de mesmo nome e sobrevive a renomear o evento.
-// A retenção só apaga arquivos que casam EXATAMENTE com este padrão e têm o id do evento copiado.
+// Até a 0.4.0 (StageCue) o mesmo nome terminava em .stagecue.zip: a retenção reconhece os dois finais,
+// para a cópia antiga do evento sair no tempo dela. Só apaga arquivos que casam EXATAMENTE com um dos
+// dois padrões e têm o id do evento copiado.
 
 /** Dias com cópia guardados por evento (os mais recentes). */
 export const KEEP_DAYS = 3
@@ -58,7 +60,7 @@ export function isoDay(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
 }
 
-/** "Formatura São José (3f9a1c2e) 2026-12-03.stagecue.zip" */
+/** "Formatura São José (3f9a1c2e) 2026-12-03.gostage.zip" */
 export function autoCopyFileName(eventName: string, eventId: string, date: Date): string {
   return `${safeEventName(eventName)} (${shortEventId(eventId)}) ${isoDay(date)}${BACKUP_EXTENSION}`
 }
@@ -69,9 +71,13 @@ export interface AutoCopyName {
   day: string
 }
 
-const PATTERN = /^.+ \(([0-9a-z]{8})\) ((\d{4})-(\d{2})-(\d{2}))\.stagecue\.zip$/
+/** Termina em BACKUP_EXTENSION (.gostage.zip) ou no final de até a 0.4.0 (.stagecue.zip), sempre em minúsculas. */
+const PATTERN = /^.+ \(([0-9a-z]{8})\) ((\d{4})-(\d{2})-(\d{2}))\.(?:gostage|stagecue)\.zip$/
 
-/** Lê o nome de um arquivo da cópia automática. `null` se não casa EXATAMENTE com o padrão (ou a data não existe). */
+/**
+ * Lê o nome de um arquivo da cópia automática (o de agora ou o da 0.4.0). `null` se não casa EXATAMENTE
+ * com o padrão (ou a data não existe).
+ */
 export function parseAutoCopyName(fileName: string): AutoCopyName | null {
   const match = PATTERN.exec(fileName)
   if (!match) return null
@@ -86,9 +92,9 @@ export function parseAutoCopyName(fileName: string): AutoCopyName | null {
 
 /**
  * Cópias antigas a apagar depois de gravar `keptName`: só arquivos deste evento (mesmo id curto)
- * que casam com o padrão. Ficam os `keepDays` dias mais recentes (o de `keptName` sempre fica);
- * outra cópia do mesmo dia com outro nome (o evento foi renomeado) sai, porque a de agora a substitui.
- * Nada mais da pasta é tocado.
+ * que casam com o padrão (.gostage.zip ou .stagecue.zip). Ficam os `keepDays` dias mais recentes (o de
+ * `keptName` sempre fica); outra cópia do mesmo dia com outro nome (o evento foi renomeado, ou é a
+ * .stagecue.zip gravada pela 0.4.0) sai, porque a de agora a substitui. Nada mais da pasta é tocado.
  */
 export function copiesToRemove(
   fileNames: readonly string[],

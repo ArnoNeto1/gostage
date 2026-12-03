@@ -53,14 +53,14 @@ restoreLastSession().catch((err: unknown) => {
 if (import.meta.env.PROD && import.meta.env.MODE !== 'desktop' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err: unknown) => {
-      console.warn('[StageCue] o app não ficou disponível offline', err)
+      console.warn('[GoStage] o app não ficou disponível offline', err)
     })
   })
 }
 
 if (import.meta.env.DEV) {
   // Atalho de depuração no console do navegador (só em desenvolvimento).
-  ;(window as unknown as { __stagecue?: unknown }).__stagecue = {
+  ;(window as unknown as { __gostage?: unknown }).__gostage = {
     engine: AudioEngine.get(),
     project: useProjectStore,
     playback: usePlaybackStore,

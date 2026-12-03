@@ -19,9 +19,16 @@ export async function addCuesFromFiles(files: readonly File[], onProgress?: (tex
   for (const [i, file] of files.entries()) {
     // Outro evento foi aberto no meio da fila: o resto dos arquivos não entra nele.
     if (useProjectStore.getState().project?.id !== projectId) break
-    onProgress?.(files.length > 1 ? `Importando ${i + 1} de ${files.length}` : 'Importando')
+    // "Importando 2 de 3"; "Extraindo o áudio do vídeo 2 de 3…" (a contagem antes das reticências).
+    const counted = (text: string): string => {
+      if (files.length <= 1) return text
+      const base = text.endsWith('…') ? text.slice(0, -1) : text
+      return `${base} ${i + 1} de ${files.length}${base === text ? '' : '…'}`
+    }
+    onProgress?.(counted('Importando'))
     try {
-      const meta = await importAudioFile(file)
+      // Vídeo: a extração do som demora e aparece no lugar de "Importando".
+      const meta = await importAudioFile(file, { onProgress: (text) => onProgress?.(counted(text)) })
       useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name) })
       added++
     } catch (err) {

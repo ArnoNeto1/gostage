@@ -1,7 +1,7 @@
-﻿StageCue - avisos de terceiros
-==============================
+﻿GoStage - avisos de terceiros
+=============================
 
-O StageCue para Windows inclui os componentes de terceiros abaixo, cada um com a
+O GoStage para Windows inclui os componentes de terceiros abaixo, cada um com a
 licença dele. Os textos das licenças ficam em inglês, como os autores publicaram.
 
 
@@ -16,7 +16,7 @@ De onde vem a permissão para usar o modelo: do README do Ultimate Vocal Remover
 "License"). Lá, os autores dizem que o código do UVR tem a licença MIT e pedem
 aos desenvolvedores de outros programas que usam os modelos do UVR que honrem
 essa licença dando o crédito ao UVR e aos seus desenvolvedores ("please honor
-the MIT license by providing credit to UVR and its developers"). O StageCue dá
+the MIT license by providing credit to UVR and its developers"). O GoStage dá
 esse crédito junto do botão "Separar voz…" e na janela da separação, e reproduz
 abaixo a licença MIT do UVR.
 
@@ -123,10 +123,10 @@ SOFTWARE.
 Nota de redistribuição: estas DLLs fazem parte do Microsoft Visual C++
 Redistributable para Visual Studio 2015-2022 e são "Distributable Code" segundo os
 termos de licença do Microsoft Visual Studio. Vão sem modificação, na pasta do
-StageCue, junto do onnxruntime.dll que precisa delas, porque o StageCue instala só
+GoStage, junto do onnxruntime.dll que precisa delas, porque o GoStage instala só
 para o usuário atual, sem pedir administrador (o pacote vc_redist exigiria).
-Quem instala o StageCue aceita os termos de uso dele (TERMOS-DE-USO.txt, na pasta
-do StageCue), que também protegem a Microsoft, como esses termos pedem.
+Quem instala o GoStage aceita os termos de uso dele (TERMOS-DE-USO.txt, na pasta
+do GoStage), que também protegem a Microsoft, como esses termos pedem.
 Copyright (c) Microsoft Corporation. Todos os direitos reservados.
 
 
@@ -138,8 +138,8 @@ https://www.nuget.org/packages/Microsoft.Web.WebView2
 
 Abaixo, a licença que vem no pacote NuGet Microsoft.Web.WebView2 (LICENSE.txt). O
 NOTICE.txt do mesmo pacote trata de componentes de terceiros (ANTLR e
-StringTemplate) da ferramenta wv2winrt do SDK, que não vai no StageCue. O motor
-em si (Microsoft Edge WebView2 Runtime) não vem com o StageCue: é o que já está
+StringTemplate) da ferramenta wv2winrt do SDK, que não vai no GoStage. O motor
+em si (Microsoft Edge WebView2 Runtime) não vem com o GoStage: é o que já está
 instalado no Windows.
 
 Copyright (C) Microsoft Corporation. All rights reserved.

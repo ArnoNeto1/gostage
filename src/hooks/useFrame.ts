@@ -10,7 +10,7 @@ function loop(now: number): void {
     try {
       callback(now)
     } catch (err) {
-      console.error('[StageCue] frame', err)
+      console.error('[GoStage] frame', err)
     }
   }
   rafId = callbacks.size > 0 ? requestAnimationFrame(loop) : 0

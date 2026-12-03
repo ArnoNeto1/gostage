@@ -229,7 +229,7 @@ export function describeAutoCopy(input: AutoCopyViewInput): AutoCopyView {
       return {
         tone: 'off',
         label: 'Desligada',
-        text: 'Escolha uma pasta (outro disco, pendrive ou pasta da nuvem): o StageCue guarda ali uma cópia do evento uns 2 minutos depois de cada mudança.',
+        text: 'Escolha uma pasta (outro disco, pendrive ou pasta da nuvem): o GoStage guarda ali uma cópia do evento uns 2 minutos depois de cada mudança.',
       }
     case 'prompt':
       return { tone: 'warn', label: 'Precisa reautorizar', text: 'O navegador pede para autorizar a pasta de novo. Sem isso, nada é copiado.' }
@@ -240,7 +240,7 @@ export function describeAutoCopy(input: AutoCopyViewInput): AutoCopyView {
   }
   if (input.copying) return { tone: 'ok', label: 'Copiando…', text: `Copiando o evento… ${Math.floor(input.progress * 100)}%` }
   if (input.error) {
-    return { tone: 'bad', label: 'Falhou', text: `A última cópia falhou. ${input.error} O StageCue tenta de novo sozinho.` }
+    return { tone: 'bad', label: 'Falhou', text: `A última cópia falhou. ${input.error} O GoStage tenta de novo sozinho.` }
   }
   if (input.stale) {
     if (input.blocked === 'playing') return { tone: 'warn', label: 'Ativa', text: 'Há mudanças para copiar: esperando o silêncio.' }

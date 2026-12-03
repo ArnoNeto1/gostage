@@ -34,7 +34,7 @@ export function flushAutosave(): Promise<void> {
           if (pending === null && timer === null) useProjectStore.getState().setSaveStatus('saved')
         },
         (err: unknown) => {
-          console.error('[StageCue] falha ao salvar o evento', err)
+          console.error('[GoStage] falha ao salvar o evento', err)
           useProjectStore.getState().setSaveStatus('error')
         },
       )

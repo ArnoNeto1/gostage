@@ -1,8 +1,9 @@
 import { AudioLines, TriangleExclamationPoint, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { PAD_LONG_WARNING_SECONDS } from '../../audio/constants'
-import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
+import { AUDIO_ACCEPT_ATTR, isVideoFile } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
+import { VIDEO_PROGRESS } from '../../services/videoAudio'
 import { useProjectStore } from '../../store/projectStore'
 import { TextButton } from './buttons'
 
@@ -137,16 +138,18 @@ export function AudioFileField({
 }) {
   const asset = useProjectStore((s) => (assetId ? s.assets[assetId] : undefined))
   const inputRef = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false)
+  /** O que o botão diz enquanto importa; `null` = livre. */
+  const [busy, setBusy] = useState<string | null>(null)
   const long = warnLong && asset !== undefined && asset.duration > PAD_LONG_WARNING_SECONDS
   const megabytes = asset ? Math.round((asset.duration * 48000 * 2 * 4) / 1048576) : 0
 
   const choose = async (file: File): Promise<void> => {
-    setBusy(true)
+    // De um vídeo só o som entra, e extrair demora: o botão diz o que está acontecendo.
+    setBusy(isVideoFile(file) ? VIDEO_PROGRESS : 'Importando')
     try {
       await onFile(file)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -164,8 +167,8 @@ export function AudioFileField({
             </p>
           )}
         </div>
-        <TextButton onClick={() => inputRef.current?.click()} disabled={busy} icon={<Upload size={15} aria-hidden />}>
-          {busy ? 'Importando' : asset ? 'Trocar' : 'Escolher'}
+        <TextButton onClick={() => inputRef.current?.click()} disabled={busy !== null} icon={<Upload size={15} aria-hidden />}>
+          {busy ?? (asset ? 'Trocar' : 'Escolher')}
         </TextButton>
         <input
           ref={inputRef}

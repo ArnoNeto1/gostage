@@ -6,8 +6,9 @@ import { hasFiles } from '../../app/dropGuard'
 import { assignPadFromFile } from '../../app/importActions'
 import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, PAD_MODE_LABEL as MODE_LABEL, padHotkey } from '../../domain/defaults'
 import type { Pad, PadBank, PadMode } from '../../domain/types'
-import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
+import { AUDIO_ACCEPT_ATTR, isVideoFile } from '../../domain/validation'
 import { useFrame } from '../../hooks/useFrame'
+import { VIDEO_PROGRESS } from '../../services/videoAudio'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -168,7 +169,8 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
 /** Slot vazio. No modo edição: clique para escolher um áudio ou solte um arquivo do PC em cima. */
 function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boolean }) {
   const [over, setOver] = useState(false)
-  const [busy, setBusy] = useState(false)
+  /** O que o slot diz enquanto importa; `null` = livre. */
+  const [busy, setBusy] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const hotkey = padHotkey(slot)
 
@@ -181,16 +183,17 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
   }
 
   const assign = async (file: File): Promise<void> => {
-    setBusy(true)
+    // De um vídeo só o som entra, e extrair demora: o slot diz o que está acontecendo.
+    setBusy(isVideoFile(file) ? VIDEO_PROGRESS : 'Importando')
     await assignPadFromFile(bank, slot, file)
-    setBusy(false)
+    setBusy(null)
   }
 
   return (
     <>
       <button
         type="button"
-        disabled={busy}
+        disabled={busy !== null}
         onClick={() => inputRef.current?.click()}
         onDragOver={(event) => {
           if (!hasFiles(event)) return
@@ -213,7 +216,7 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
         <kbd className="font-mono text-sm font-bold text-faint">{hotkey}</kbd>
         <span className="flex items-center gap-1.5 text-sm text-dim">
           <Plus size={15} aria-hidden />
-          {busy ? 'Importando' : over ? 'Solte aqui' : 'Áudio'}
+          {busy ?? (over ? 'Solte aqui' : 'Áudio')}
         </span>
       </button>
       <input

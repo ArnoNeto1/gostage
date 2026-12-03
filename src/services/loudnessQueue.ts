@@ -100,7 +100,7 @@ async function clearPending(): Promise<void> {
   try {
     await deleteKv('analysisPending')
   } catch (err) {
-    console.warn('[StageCue] não foi possível limpar a trava da análise do volume', err)
+    console.warn('[GoStage] não foi possível limpar a trava da análise do volume', err)
   }
 }
 
@@ -192,7 +192,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
       await saveAssetAnalysis(id, analysis)
     } catch (err) {
       // Fica só na memória desta sessão; na próxima, o áudio é analisado de novo.
-      console.warn('[StageCue] não foi possível gravar o volume medido e a forma de onda', err)
+      console.warn('[GoStage] não foi possível gravar o volume medido e a forma de onda', err)
     } finally {
       unsaved.delete(id)
     }
@@ -209,12 +209,12 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
       if (!pending) return
       unfinished = pending
       if (pending.attempts < MAX_UNFINISHED) return
-      console.warn(`[StageCue] a análise de um áudio não terminou ${pending.attempts} vezes seguidas: ele fica sem medição`)
+      console.warn(`[GoStage] a análise de um áudio não terminou ${pending.attempts} vezes seguidas: ele fica sem medição`)
       if (await saveAssetAnalysis(pending.assetId, TOO_LONG)) apply(pending.assetId, TOO_LONG)
       await deleteKv('analysisPending')
     } catch (err) {
       // Se gravar falhou, `unfinished` segura o áudio: a fila também não o decodifica.
-      console.warn('[StageCue] trava da análise do volume', err)
+      console.warn('[GoStage] trava da análise do volume', err)
     }
   }
 
@@ -239,7 +239,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
       await setKv('analysisPending', { assetId: meta.id, attempts } satisfies PendingAnalysis)
     } catch (err) {
       // Sem a trava, não decodifica: um arquivo que derrubasse o app o derrubaria a cada abertura.
-      console.warn(`[StageCue] análise de "${meta.name}" adiada: não foi possível marcar a trava contra queda`, err)
+      console.warn(`[GoStage] análise de "${meta.name}" adiada: não foi possível marcar a trava contra queda`, err)
       markFailed(meta.id)
       return
     }
@@ -254,7 +254,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
     if ('error' in outcome && signal.aborted) return
     if (unfinished?.assetId === meta.id) unfinished = null // terminou: o app aguentou este arquivo
     if ('error' in outcome) {
-      console.warn(`[StageCue] não foi possível analisar o áudio de "${meta.name}"`, outcome.error)
+      console.warn(`[GoStage] não foi possível analisar o áudio de "${meta.name}"`, outcome.error)
       markFailed(meta.id)
       return
     }
@@ -275,7 +275,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
         await measure(meta, controller.signal)
       }
     } catch (err) {
-      console.warn('[StageCue] fila de medição do volume', err)
+      console.warn('[GoStage] fila de medição do volume', err)
     } finally {
       if (job === controller) job = null
       useLoudnessQueue.setState({ current: null })

@@ -139,12 +139,12 @@ export class PreviewOutput {
     try {
       this.hooks.main()?.player.stopMatching(isPreviewId)
     } catch (err) {
-      console.error('[StageCue] prévia: caixas do evento', err)
+      console.error('[GoStage] prévia: caixas do evento', err)
     }
     try {
       this.phones?.player.stopAll()
     } catch (err) {
-      console.error('[StageCue] prévia: fone', err)
+      console.error('[GoStage] prévia: fone', err)
     }
   }
 
@@ -236,7 +236,7 @@ export class PreviewOutput {
       // Criado ainda dentro do clique em "Ouvir" (gesto do usuário): já nasce rodando.
       ctx = new AudioContext({ latencyHint: 'interactive' })
     } catch (err) {
-      console.warn('[StageCue] prévia: contexto do fone', err)
+      console.warn('[GoStage] prévia: contexto do fone', err)
       this.hooks.notice('error', 'output', OPEN_FAILED)
       return null
     }
@@ -248,7 +248,7 @@ export class PreviewOutput {
       if (typeof actual === 'string' && actual !== sinkId) throw new Error(`o contexto ficou na saída "${actual}"`)
     } catch (err) {
       void ctx.close().catch(() => undefined)
-      console.warn('[StageCue] prévia: fone indisponível', err)
+      console.warn('[GoStage] prévia: fone indisponível', err)
       if (deviceId === this.state.deviceId && !this.disposed) this.markMissing(UNAVAILABLE)
       return null
     }

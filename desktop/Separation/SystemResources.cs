@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>
 /// O que a separação pergunta e muda no Windows: a memória física livre e a prioridade do processo.

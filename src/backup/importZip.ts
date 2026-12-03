@@ -32,6 +32,7 @@ async function openZip(file: Blob): Promise<JSZip> {
 function findManifest(zip: JSZip): { entry: JSZip.JSZipObject; prefix: string } | null {
   const direct = zip.file(MANIFEST_PATH)
   if (direct) return { entry: direct, prefix: '' }
+  // MANIFEST_PATH (stagecue.json, interno do formato) dentro de uma pasta.
   const nested = zip.file(/^[^/]+\/stagecue\.json$/)
   if (nested.length !== 1) return null
   return { entry: nested[0], prefix: nested[0].name.slice(0, -MANIFEST_PATH.length) }
@@ -49,12 +50,12 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
   onProgress?.('Abrindo a cópia…')
   const zip = await openZip(file)
   const found = findManifest(zip)
-  if (!found) throw new BackupError('Este arquivo não é uma cópia de segurança do StageCue.')
+  if (!found) throw new BackupError('Este arquivo não é uma cópia de segurança do GoStage.')
   let raw: unknown
   try {
     raw = JSON.parse(await found.entry.async('string'))
   } catch {
-    throw new BackupError('O índice da cópia (stagecue.json) está danificado.')
+    throw new BackupError('O índice da cópia de segurança está danificado.')
   }
   const parsed = parseManifest(raw)
   if (!parsed.ok) throw new BackupError(parsed.error)

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gera o instalador do StageCue para Windows (StageCueSetup.exe).
+  Gera o instalador do GoStage para Windows (GoStageSetup.exe).
 .DESCRIPTION
   1. Interface no modo desktop (npm run build:desktop -> dist-desktop).
   2. App de Windows (WebView2) publicado self-contained para win-x64: nenhum computador
@@ -24,7 +24,7 @@ $ProgressPreference = 'SilentlyContinue' # sem a barra de progresso, o download 
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 if (-not $version) { throw 'package.json sem "version".' }
-Write-Host "StageCue $version"
+Write-Host "GoStage $version"
 
 # Modelo da separação de voz: URL oficial do UVR e SHA-256 do arquivo conferido (59.074.342 bytes).
 $modelName = 'UVR-MDX-NET-Inst_HQ_4.onnx'
@@ -92,7 +92,7 @@ function Find-VcRuntime {
     $found = Get-FileVersion $path
     if ($found -lt $vcMinimum) {
       throw ("O $dll de $($newest.FullName) é da versão $found, mas o ONNX Runtime 1.32 precisa da $vcMinimum ou mais nova " +
-        "(com uma mais antiga, o StageCue cai ao separar a voz). Atualize o Visual Studio ou o Build Tools com C++ " +
+        "(com uma mais antiga, o GoStage cai ao separar a voz). Atualize o Visual Studio ou o Build Tools com C++ " +
         "para a versão 2022 17.10 ou mais nova e rode o script de novo.")
     }
   }
@@ -113,15 +113,19 @@ try {
 
 $app = Join-Path $Output 'app'
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
-& dotnet publish (Join-Path $PSScriptRoot 'StageCue.Desktop.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $app
+& dotnet publish (Join-Path $PSScriptRoot 'GoStage.Desktop.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $app
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou (código $LASTEXITCODE)." }
 if (-not (Test-Path (Join-Path $app 'web\index.html'))) { throw 'A interface (web\index.html) não entrou no app.' }
+if (-not (Test-Path (Join-Path $app 'GoStage.exe'))) { throw 'O GoStage.exe não saiu do dotnet publish.' }
+# Nada com o nome antigo (StageCue) pode ir no instalador: ele apaga esses arquivos ao atualizar.
+$antigos = @(Get-ChildItem $app -Filter 'StageCue*' -File)
+if ($antigos.Count -gt 0) { throw "Arquivos com o nome antigo no app: $($antigos.Name -join ', ')." }
 
 # Separação de voz: o modelo em ia\ e as DLLs do Visual C++ junto do onnxruntime.dll.
 if (-not (Test-Path (Join-Path $app 'onnxruntime.dll'))) { throw 'O onnxruntime.dll não entrou no app.' }
 if (-not (Test-Path (Join-Path $app 'AVISOS-DE-TERCEIROS.txt'))) { throw 'Os avisos de terceiros não entraram no app.' }
 if (-not (Test-Path (Join-Path $app 'TERMOS-DE-USO.txt'))) { throw 'Os termos de uso não entraram no app.' }
-# Os termos que o instalador mostra são a licença do StageCue: o mesmo texto do LICENSE da raiz.
+# Os termos que o instalador mostra são a licença do GoStage: o mesmo texto do LICENSE da raiz.
 $licenca = Get-Content (Join-Path $root 'LICENSE') -Raw -Encoding UTF8
 $termos = Get-Content (Join-Path $PSScriptRoot 'TERMOS-DE-USO.txt') -Raw -Encoding UTF8
 if ($licenca -ne $termos) { throw 'desktop\TERMOS-DE-USO.txt difere do LICENSE da raiz: copie o texto da licença para os termos (UTF-8 com BOM).' }
@@ -133,8 +137,8 @@ foreach ($dll in $vcRuntime) { Copy-Item (Join-Path $crt $dll) $app }
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path $iscc)) { throw "Inno Setup 6 não encontrado ($iscc)." }
-& $iscc /Q "/DAppVersion=$version" "/DAppDir=$app" "/O$Output" (Join-Path $PSScriptRoot 'installer\StageCue.iss')
+& $iscc /Q "/DAppVersion=$version" "/DAppDir=$app" "/O$Output" (Join-Path $PSScriptRoot 'installer\GoStage.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou (código $LASTEXITCODE)." }
 
-$setup = Join-Path $Output 'StageCueSetup.exe'
+$setup = Join-Path $Output 'GoStageSetup.exe'
 Write-Host ('Instalador: {0} ({1:N1} MB)' -f $setup, ((Get-Item $setup).Length / 1MB))

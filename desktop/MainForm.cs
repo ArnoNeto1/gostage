@@ -2,17 +2,20 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
-using StageCue.Desktop.Separation;
+using GoStage.Desktop.Separation;
 
-namespace StageCue.Desktop;
+namespace GoStage.Desktop;
 
 /// <summary>
-/// Janela do StageCue. A interface (pasta web\) roda no WebView2, servida como
+/// Janela do GoStage. A interface (pasta web\) roda no WebView2, servida como
 /// https://stagecue.example/: endereço fixo e seguro, com Web Audio, escolha de saída e IndexedDB.
 /// </summary>
 internal sealed class MainForm : Form
 {
-    /// <summary>Nunca mude: os eventos e áudios guardados (IndexedDB) ficam presos a este endereço.</summary>
+    /// <summary>
+    /// Nunca mude: os eventos e áudios guardados (IndexedDB) ficam presos a este endereço. É interno e
+    /// continua o mesmo de quando o app se chamava StageCue.
+    /// </summary>
     private const string Host = "stagecue.example";
     private const string Origin = "https://" + Host + "/";
 
@@ -37,7 +40,7 @@ internal sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "StageCue";
+        Text = "GoStage";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Background;
         MinimumSize = new Size(1024, 680);
@@ -53,7 +56,7 @@ internal sealed class MainForm : Form
 
     private static WebView2 CreateWebView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
 
-    /// <summary>Outra tentativa de abrir o StageCue: traz esta janela para a frente.</summary>
+    /// <summary>Outra tentativa de abrir o GoStage: traz esta janela para a frente.</summary>
     public void BringToFrontFromSecondLaunch()
     {
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
@@ -63,7 +66,7 @@ internal sealed class MainForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        // Tela e computador acordados enquanto o StageCue estiver aberto: nada de descanso de tela no meio do evento.
+        // Tela e computador acordados enquanto o GoStage estiver aberto: nada de descanso de tela no meio do evento.
         SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
         _ = StartAsync();
     }
@@ -88,13 +91,13 @@ internal sealed class MainForm : Form
         }
         catch (WebView2RuntimeNotFoundException)
         {
-            Fail("O StageCue precisa do Microsoft Edge WebView2, que vem com o Windows 10 e 11 atualizados.\n\n" +
-                 "Instale o \"WebView2 Runtime\" pelo site da Microsoft e abra o StageCue de novo.");
+            Fail("O GoStage precisa do Microsoft Edge WebView2, que vem com o Windows 10 e 11 atualizados.\n\n" +
+                 "Instale o \"WebView2 Runtime\" pelo site da Microsoft e abra o GoStage de novo.");
             return;
         }
         catch (Exception ex)
         {
-            Fail($"Não foi possível abrir a interface do StageCue.\n\n{ex.Message}");
+            Fail($"Não foi possível abrir a interface do GoStage.\n\n{ex.Message}");
             return;
         }
         Configure(_web.CoreWebView2);
@@ -113,11 +116,12 @@ internal sealed class MainForm : Form
         settings.IsGeneralAutofillEnabled = false;
         settings.IsPasswordAutosaveEnabled = false;
         settings.AreHostObjectsAllowed = false;
+        // Ferramentas do desenvolvedor só para quem desenvolve; o nome da variável é interno (o de sempre).
         settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("STAGECUE_DEVTOOLS") == "1";
 
         core.SetVirtualHostNameToFolderMapping(
             Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
-        // A janela só mostra o StageCue: link externo ou arquivo solto fora das áreas de soltar não navega.
+        // A janela só mostra o GoStage: link externo ou arquivo solto fora das áreas de soltar não navega.
         core.NavigationStarting += (_, e) =>
         {
             if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
@@ -168,6 +172,7 @@ internal sealed class MainForm : Form
                 if (sender is CoreWebView2 core) _separation.Handle(core, root, type);
                 return;
             }
+            // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
             if (type != "stagecue:close-state") return;
             _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live"), IsTrue(root, "separating")));
         }
@@ -229,7 +234,7 @@ internal sealed class MainForm : Form
 
         var answer = new TaskCompletionSource<CloseState>();
         _closeAnswer = answer;
-        core.PostWebMessageAsString("stagecue:closing");
+        core.PostWebMessageAsString("stagecue:closing"); // texto interno: a página espera exatamente este
         var finished = await Task.WhenAny(answer.Task, Task.Delay(3000));
         _closeAnswer = null;
         var state = finished == answer.Task ? await answer.Task : null;
@@ -238,11 +243,11 @@ internal sealed class MainForm : Form
         if ((state is not null && (state.Playing || state.Live)) || separating)
         {
             var text = state?.Playing == true
-                ? "Tem som tocando. Fechar o StageCue agora corta o som.\n\nFechar mesmo assim?"
+                ? "Tem som tocando. Fechar o GoStage agora corta o som.\n\nFechar mesmo assim?"
                 : state?.Live == true
-                    ? "O StageCue está no modo ao vivo.\n\nFechar mesmo assim?"
+                    ? "O GoStage está no modo ao vivo.\n\nFechar mesmo assim?"
                     : "A separação de voz está em andamento. Fechar agora cancela a separação.\n\nFechar mesmo assim?";
-            var choice = MessageBox.Show(this, text, "StageCue", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            var choice = MessageBox.Show(this, text, "GoStage", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
             if (choice != DialogResult.Yes) return;
         }
@@ -252,7 +257,7 @@ internal sealed class MainForm : Form
 
     private void Fail(string message)
     {
-        MessageBox.Show(this, message, "StageCue", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        MessageBox.Show(this, message, "GoStage", MessageBoxButtons.OK, MessageBoxIcon.Error);
         _closeAllowed = true;
         Close();
     }

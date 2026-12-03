@@ -3,10 +3,13 @@ import type { AssetLoudness, AssetMeta, Project } from '../domain/types'
 import { fileExtension, guessAudioMime, sanitizeLoudness, sanitizeProject } from '../domain/validation'
 import { newId } from '../lib/ids'
 
-// Formato do backup .stagecue.zip (funções puras, testadas em tests/backup.test.ts e tests/backupVersion.test.ts):
+// Formato do backup .gostage.zip (funções puras, testadas em tests/backup.test.ts e tests/backupVersion.test.ts):
 //   stagecue.json        manifesto: evento (roteiro, pads, ajustes) + lista de áudios (com o volume medido)
 //   audio/<id><ext>      cada arquivo de áudio, do jeito que foi importado
+// Até a 0.4.0 o app se chamava StageCue e o arquivo terminava em .stagecue.zip. O conteúdo é o mesmo:
+// a importação lê qualquer .zip pelo conteúdo e aceita as cópias antigas.
 
+/** Interno, não muda com o nome do app: identifica o formato (cópias antigas e novas, e a 0.4.0 lendo as novas). */
 export const BACKUP_FORMAT = 'stagecue-backup'
 /**
  * Versão do manifesto. 2 (v0.3.0): os efeitos ganharam corte (Começo/Fim). 3 (v0.4.0): equalizador
@@ -19,7 +22,9 @@ export const BACKUP_VERSION = 3
  * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
  */
 const OLDEST_BACKUP_VERSION = 1
-export const BACKUP_EXTENSION = '.stagecue.zip'
+/** Final do nome das cópias gravadas (exportação e cópia automática). Até a 0.4.0: '.stagecue.zip'. */
+export const BACKUP_EXTENSION = '.gostage.zip'
+/** Interno, não muda com o nome do app: o índice dentro do zip, nas cópias antigas e novas. */
 export const MANIFEST_PATH = 'stagecue.json'
 /** Teto do arquivo de backup: ao importar, o .zip é lido inteiro na memória (JSZip). Sem ZIP64. */
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024
@@ -48,6 +53,7 @@ export interface BackupAssetEntry {
 export interface BackupManifest {
   format: typeof BACKUP_FORMAT
   version: number
+  /** Interno, parte do formato (como `format`): continua 'StageCue' nas cópias do GoStage. */
   app: 'StageCue'
   exportedAt: string
   project: Project
@@ -120,8 +126,8 @@ function sanitizeEntry(raw: unknown): BackupAssetEntry | null {
   }
 }
 
-const NOT_A_BACKUP = 'Este arquivo não é uma cópia de segurança do StageCue.'
-const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do StageCue. Atualize o app para importá-la.'
+const NOT_A_BACKUP = 'Este arquivo não é uma cópia de segurança do GoStage.'
+const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do GoStage. Atualize o app para importá-la.'
 
 /** Valida o manifesto lido do zip. Mensagens de erro já prontas para o operador. */
 export function parseManifest(raw: unknown): ManifestResult {
@@ -129,7 +135,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   const version = raw.version
   if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
   if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
-  // Só as versões que existem (1 a 3): 0, negativa ou quebrada não é cópia do StageCue.
+  // Só as versões que existem (1 a 3): 0, negativa ou quebrada não é cópia do app.
   if (!Number.isInteger(version) || version < OLDEST_BACKUP_VERSION) return { ok: false, error: NOT_A_BACKUP }
 
   const rawProject = raw.project
@@ -200,7 +206,7 @@ export function remapForImport(
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
-/** "Formatura São José" → "formatura-sao-jose-2026-12-02.stagecue.zip" */
+/** "Formatura São José" → "formatura-sao-jose-2026-12-02.gostage.zip" */
 export function backupFileName(projectName: string, date: Date = new Date()): string {
   const slug =
     projectName

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>Quantas threads a separação usa: núcleos físicos menos um (no mínimo 1).</summary>
 internal static class CpuInfo

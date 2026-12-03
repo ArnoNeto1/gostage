@@ -17,7 +17,7 @@ type Listener = (snapshot: EngineSnapshot) => void
 const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /**
- * Motor de áudio do StageCue — singleton, totalmente fora do ciclo de render do React.
+ * Motor de áudio do GoStage — singleton, totalmente fora do ciclo de render do React.
  * - Bus A (roteiro, CuePlayer): <audio> + MediaElementSource por disparo (memória baixa, seek instantâneo).
  * - Bus B (pads, PadPlayer): AudioBuffers pré-decodificados (latência mínima, polifonia real).
  * - Master: ducking só no Bus A, limiter brickwall, medidores L/R.
@@ -385,12 +385,12 @@ export class AudioEngine {
     try {
       this.cues?.stopAll()
     } catch (err) {
-      console.error('[StageCue] panic: roteiro', err)
+      console.error('[GoStage] panic: roteiro', err)
     }
     try {
       this.pads?.stopAll()
     } catch (err) {
-      console.error('[StageCue] panic: pads', err)
+      console.error('[GoStage] panic: pads', err)
     }
     this.preview.stop() // prévia no fone também (nunca lança)
     this.queueNotify()
@@ -442,7 +442,7 @@ export class AudioEngine {
 
   notice(level: EngineNotice['level'], scope: EngineNotice['scope'], message: string, refId?: string): void {
     this.lastNotice = { id: ++this.noticeSeq, at: Date.now(), level, scope, message, refId }
-    console.warn(`[StageCue] ${level}: ${message}`)
+    console.warn(`[GoStage] ${level}: ${message}`)
     this.queueNotify()
   }
 
@@ -456,7 +456,7 @@ export class AudioEngine {
         try {
           listener(this.snapshot)
         } catch (err) {
-          console.error('[StageCue] listener', err)
+          console.error('[GoStage] listener', err)
         }
       }
     })

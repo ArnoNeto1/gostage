@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { AssetMeta, Cue } from '../src/domain/types'
+import { slicePacer } from '../src/lib/pacer'
 import { planeView } from '../src/services/separationProtocol'
 import type { StereoSource } from '../src/services/stemDecode'
 import {
@@ -11,7 +12,6 @@ import {
   isSeparating,
   measureStemPeak,
   openSeparation,
-  slicePacer,
   startSeparation,
   stemPeakGain,
   useStemSeparation,

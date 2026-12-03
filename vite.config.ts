@@ -6,8 +6,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 
-const VERSION_MARK = 'self.__STAGECUE_VERSION'
-const PRECACHE_MARK = 'self.__STAGECUE_PRECACHE'
+const VERSION_MARK = 'self.__GOSTAGE_VERSION'
+const PRECACHE_MARK = 'self.__GOSTAGE_PRECACHE'
 
 function listFiles(dir: string, base = dir): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -25,7 +25,7 @@ function serviceWorker(): Plugin {
   let root = process.cwd()
   let outDir = 'dist'
   return {
-    name: 'stagecue-service-worker',
+    name: 'gostage-service-worker',
     apply: 'build',
     configResolved(config) {
       root = config.root

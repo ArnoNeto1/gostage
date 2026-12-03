@@ -69,7 +69,10 @@ export interface AutoBackupOptions {
 
 type DirectoryPicker = (options: { id: string; mode: 'readwrite' }) => Promise<unknown>
 
-/** `showDirectoryPicker` (Chrome, Edge e o app de Windows). O navegador lembra a última pasta pelo `id`. */
+/**
+ * `showDirectoryPicker` (Chrome, Edge e o app de Windows). O navegador lembra a última pasta pelo `id`,
+ * que é interno e não muda com o nome do app (outro id esqueceria a pasta já usada).
+ */
 function browserPicker(): (() => Promise<unknown>) | null {
   if (typeof window === 'undefined') return null
   const picker = (window as unknown as { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker
@@ -99,7 +102,7 @@ export function recordBackup(projectId: string, record: BackupRecord): Promise<v
   runtime?.recorded()
   logWrites = logWrites
     .then(() => setKv('backupLog', useAutoBackup.getState().log))
-    .catch((err: unknown) => console.warn('[StageCue] não foi possível guardar o registro da cópia', err))
+    .catch((err: unknown) => console.warn('[GoStage] não foi possível guardar o registro da cópia', err))
   return logWrites
 }
 
@@ -345,7 +348,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       try {
         await options.saveFolder(picked)
       } catch (err) {
-        console.warn('[StageCue] não foi possível lembrar a pasta das cópias', err)
+        console.warn('[GoStage] não foi possível lembrar a pasta das cópias', err)
       }
       // Primeira cópia já: mostra na hora que a pasta funciona.
       requested = useProjectStore.getState().project?.id ?? null
@@ -360,7 +363,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       try {
         access = typeof target.requestPermission === 'function' ? await target.requestPermission({ mode: 'readwrite' }) : 'granted'
       } catch (err) {
-        console.warn('[StageCue] o navegador não reautorizou a pasta', err)
+        console.warn('[GoStage] o navegador não reautorizou a pasta', err)
       }
       if (folder !== target) return
       set({ access })
@@ -389,7 +392,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       try {
         await options.saveFolder(null)
       } catch (err) {
-        console.warn('[StageCue] não foi possível esquecer a pasta das cópias', err)
+        console.warn('[GoStage] não foi possível esquecer a pasta das cópias', err)
       }
     },
 
@@ -418,7 +421,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       // O que já foi registrado nesta sessão (mais novo) fica por cima do que veio do banco.
       set((s) => ({ log: sanitizeBackupLog({ ...stored, ...s.log }) }))
     } catch (err) {
-      console.warn('[StageCue] não foi possível ler o registro das cópias', err)
+      console.warn('[GoStage] não foi possível ler o registro das cópias', err)
     }
     if (stopped) return
     // A pasta guardada vale mesmo se o seletor sumir: para copiar, basta o handle e a permissão.
@@ -426,7 +429,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     try {
       stored = await options.loadFolder()
     } catch (err) {
-      console.warn('[StageCue] não foi possível ler a pasta das cópias', err)
+      console.warn('[GoStage] não foi possível ler a pasta das cópias', err)
     }
     // Valor estranho no banco (ou nenhum): cópia automática desligada.
     if (stopped || folder !== null || !isFolderHandle(stored)) return

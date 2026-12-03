@@ -20,7 +20,7 @@ import { BackupError } from '../src/backup/format'
 const MIN = 60_000
 const record = (patch: Partial<BackupRecord> = {}): BackupRecord => ({
   at: 1_000_000,
-  fileName: 'Formatura (3f9a1c2e) 2026-12-03.stagecue.zip',
+  fileName: 'Formatura (3f9a1c2e) 2026-12-03.gostage.zip',
   projectUpdatedAt: 500,
   kind: 'auto',
   ...patch,

@@ -245,7 +245,7 @@ function storageItem({ storage }: ChecklistInput): CheckItem {
       ...base,
       tone: 'warn',
       text: 'O navegador pode apagar os áudios do evento se o disco encher (armazenamento não garantido).',
-      detail: `${space ? `${space} ` : ''}Instalar o StageCue como app (ícone na barra de endereço) ajuda o navegador a guardar de vez.`,
+      detail: `${space ? `${space} ` : ''}Instalar o GoStage como app (ícone na barra de endereço) ajuda o navegador a guardar de vez.`,
       action: { label: 'Pedir de novo', run: { kind: 'requestStorage' } },
     }
   }

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
 import type { EqBands } from '../src/domain/types'
 import {
+  AUDIO_ACCEPT_ATTR,
   clamp,
   guessAudioMime,
   isAcceptedAudioFile,
   isFlatEq,
+  isVideoFile,
   normalizeCue,
   normalizeEq,
   normalizePad,
@@ -25,6 +27,39 @@ describe('arquivos de áudio', () => {
     expect(isAcceptedAudioFile({ name: 'entrada.m4a', type: '' })).toBe(true)
     expect(isAcceptedAudioFile({ name: 'sem-extensao', type: 'audio/x-custom' })).toBe(true)
     expect(isAcceptedAudioFile({ name: 'roteiro.pdf', type: 'application/pdf' })).toBe(false)
+  })
+
+  it('aceita vídeo MP4, M4V e MOV (só o som entra); outros vídeos e o resto, não', () => {
+    for (const name of ['Formatura.mp4', 'CLIPE.MP4', 'homenagem.m4v', 'iPhone.MOV', 'a.b.mov']) {
+      expect(isAcceptedAudioFile({ name, type: '' }), name).toBe(true)
+      expect(isVideoFile({ name, type: '' }), name).toBe(true)
+    }
+    // Sem extensão conhecida, vale o MIME do vídeo.
+    expect(isVideoFile({ name: 'video-sem-extensao', type: 'video/mp4' })).toBe(true)
+    expect(isVideoFile({ name: 'clipe', type: 'video/quicktime' })).toBe(true)
+    for (const [name, type] of [
+      ['filme.avi', 'video/x-msvideo'],
+      ['filme.mkv', 'video/x-matroska'],
+      ['filme.wmv', 'video/x-ms-wmv'],
+      ['sem-extensao', 'video/x-msvideo'],
+      ['foto.jpg', 'image/jpeg'],
+      ['mp4', ''],
+    ] as const) {
+      expect(isAcceptedAudioFile({ name, type }), name).toBe(false)
+      expect(isVideoFile({ name, type }), name).toBe(false)
+    }
+  })
+
+  it('áudio continua áudio (guardado como está), mesmo se o sistema disser que é vídeo', () => {
+    expect(isVideoFile({ name: 'entrada.m4a', type: 'video/mp4' })).toBe(false)
+    expect(isVideoFile({ name: 'gravacao.webm', type: 'video/webm' })).toBe(false)
+    expect(isAcceptedAudioFile({ name: 'entrada.m4a', type: 'video/mp4' })).toBe(true)
+  })
+
+  it('o seletor de arquivo mostra os áudios e os três vídeos, sem abrir para todo vídeo', () => {
+    const accept = AUDIO_ACCEPT_ATTR.split(',')
+    expect(accept).toEqual(expect.arrayContaining(['audio/*', '.mp3', '.wav', '.mp4', '.m4v', '.mov']))
+    expect(accept).not.toContain('video/*')
   })
 
   it('deduz o MIME pela extensão', () => {

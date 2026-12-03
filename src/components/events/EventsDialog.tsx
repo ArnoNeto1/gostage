@@ -31,7 +31,10 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 const formatEdited = (ms: number): string =>
   new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-/** Gestão de eventos: abrir, criar, apagar, exportar/importar .stagecue.zip e a demo. Só no modo edição. */
+/**
+ * Gestão de eventos: abrir, criar, apagar, exportar .gostage.zip, importar (também as .stagecue.zip de
+ * até a 0.4.0) e a demo. Só no modo edição.
+ */
 export function EventsDialog() {
   const open = useUiStore((s) => s.dialog === 'events')
   return open ? <EventsDialogBody /> : null
@@ -143,7 +146,7 @@ function EventsDialogBody() {
       onClose={close}
       footer={
         <p className="text-sm text-faint">
-          Exportar salva uma cópia de segurança (.stagecue.zip) com roteiro, efeitos, ajustes e os áudios usados.
+          Exportar salva uma cópia de segurança (.gostage.zip) com roteiro, efeitos, ajustes e os áudios usados.
           Importar sempre cria um evento novo, sem mexer nos que já existem.
         </p>
       }
@@ -237,7 +240,7 @@ function EventsDialogBody() {
                   <TextButton
                     icon={<Download size={16} aria-hidden />}
                     disabled={locked}
-                    title="Salvar uma cópia de segurança .stagecue.zip (pendrive, outro computador)"
+                    title="Salvar uma cópia de segurança .gostage.zip (pendrive, outro computador)"
                     onClick={() => void exportEvent(summary)}
                   >
                     Exportar

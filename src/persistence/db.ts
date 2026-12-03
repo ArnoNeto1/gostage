@@ -12,7 +12,7 @@ import { sanitizeWaveform } from '../domain/waveform'
  */
 export type StoredAsset = Omit<AssetRecord, 'loudness' | 'waveform'>
 
-export interface StageCueDB extends DBSchema {
+export interface GoStageDB extends DBSchema {
   projects: { key: string; value: Project }
   assets: { key: string; value: StoredAsset; indexes: { 'by-project': string } }
   /** Análise de cada áudio, pela id dele: a única fonte do volume medido e da forma de onda. */
@@ -21,16 +21,20 @@ export interface StageCueDB extends DBSchema {
   kv: { key: string; value: unknown }
 }
 
+/**
+ * Interno, não muda com o nome do app (GoStage, antes StageCue): os eventos e áudios guardados ficam
+ * neste banco. Outro nome abriria um banco vazio e os eventos de quem atualizou sumiriam.
+ */
 export const DB_NAME = 'stagecue'
 /** v1: 0.2.0 (projetos, áudios e preferências). v2: a análise dos áudios numa store própria. */
 export const DB_VERSION = 2
 
-let dbPromise: Promise<IDBPDatabase<StageCueDB>> | null = null
+let dbPromise: Promise<IDBPDatabase<GoStageDB>> | null = null
 
 /** Conexão única (memoizada) com o banco local. */
-export function getDb(): Promise<IDBPDatabase<StageCueDB>> {
+export function getDb(): Promise<IDBPDatabase<GoStageDB>> {
   if (dbPromise) return dbPromise
-  const opening = openDB<StageCueDB>(DB_NAME, DB_VERSION, {
+  const opening = openDB<GoStageDB>(DB_NAME, DB_VERSION, {
     upgrade(db, oldVersion, _newVersion, transaction) {
       if (oldVersion < 1) {
         db.createObjectStore('projects', { keyPath: 'id' })
@@ -88,7 +92,7 @@ function copyLegacyAnalysis(tx: IDBTransaction): void {
       const legacy = legacyAnalysis(cursor.value)
       if (legacy) analysis.put(legacy, cursor.primaryKey).onerror = ignore
     } catch (err) {
-      console.warn('[StageCue] análise antiga de um áudio não copiada (ele será analisado de novo)', err)
+      console.warn('[GoStage] análise antiga de um áudio não copiada (ele será analisado de novo)', err)
     }
     cursor.continue()
   }
@@ -113,6 +117,7 @@ export async function closeDb(): Promise<void> {
  * `backupLog`: última cópia de cada evento, por id (validada ao ler: backup/autoCopyRules.ts).
  * `analysisPending`: análise de um áudio que começou e não terminou, `{ assetId, attempts }` (trava
  * contra queda; validada ao ler: services/loudnessQueue.ts).
+ * As chaves são internas e não mudam com o nome do app: são as preferências já guardadas.
  */
 export type KvKey =
   | 'lastProjectId'

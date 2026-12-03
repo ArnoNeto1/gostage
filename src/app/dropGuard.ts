@@ -4,7 +4,7 @@ export function hasFiles(event: { dataTransfer: DataTransfer | null }): boolean 
 }
 
 /**
- * Arquivo solto fora das áreas de soltar faria o navegador abri-lo — saindo do StageCue
+ * Arquivo solto fora das áreas de soltar faria o navegador abri-lo — saindo do GoStage
  * no meio do evento. Esta guarda anula esse comportamento na janela inteira.
  */
 export function installDropGuard(): () => void {

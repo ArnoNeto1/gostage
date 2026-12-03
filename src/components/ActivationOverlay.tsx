@@ -33,7 +33,7 @@ export function ActivationOverlay() {
           {suspended
             ? 'Isso acontece ao trocar a saída de som ou quando o notebook economiza energia. Retome antes de tocar a próxima faixa.'
             : isDesktopApp()
-              ? 'O som só é liberado depois de um clique. Ative antes de o evento começar e deixe o StageCue aberto.'
+              ? 'O som só é liberado depois de um clique. Ative antes de o evento começar e deixe o GoStage aberto.'
               : 'O navegador só libera o som depois de um clique. Ative antes de o evento começar e deixe esta aba aberta.'}
         </p>
         <button

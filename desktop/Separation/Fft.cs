@@ -1,4 +1,4 @@
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>Rascunho de uma FFT (um por thread): nada é alocado durante as contas.</summary>
 internal sealed class FftWorkspace

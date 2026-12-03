@@ -1,76 +1,76 @@
-StageCue - Licença de uso
+GoStage - Licença de uso
 
 Copyright (c) 2026 ArnoNeto1. Todos os direitos reservados.
 
-O StageCue (código-fonte, app de Windows, versão para navegador, ícones, textos e
+O GoStage (código-fonte, app de Windows, versão para navegador, ícones, textos e
 demais materiais deste repositório) é protegido pela Lei nº 9.609/1998 (Lei do
 Software) e pela Lei nº 9.610/1998 (Lei de Direitos Autorais). Este é um software
 de código fechado: o fato de o código estar visível não dá permissão para usá-lo
 além do que está escrito aqui.
 
-Ao instalar ou usar o StageCue, você aceita estes termos.
+Ao instalar ou usar o GoStage, você aceita estes termos.
 
 1. O que você pode fazer
 
-   a) Usar gratuitamente as versões oficiais do StageCue: o instalador publicado
+   a) Usar gratuitamente as versões oficiais do GoStage: o instalador publicado
       nas Releases deste repositório e o site oficial
-      (https://arnoneto1.github.io/stagecue/).
-   b) Usar o StageCue em eventos pessoais ou profissionais, inclusive quando você
+      (https://arnoneto1.github.io/gostage/).
+   b) Usar o GoStage em eventos pessoais ou profissionais, inclusive quando você
       cobra pelo seu serviço de sonoplastia.
-   c) Instalar o StageCue em quantos computadores precisar.
+   c) Instalar o GoStage em quantos computadores precisar.
    d) Fazer cópias de segurança dos seus próprios eventos e áudios.
 
 2. O que você não pode fazer sem autorização por escrito do titular
 
    a) Copiar, modificar, adaptar, traduzir ou criar obras derivadas do código-fonte,
       no todo ou em parte.
-   b) Redistribuir, vender, alugar, sublicenciar ou publicar o StageCue ou o seu
+   b) Redistribuir, vender, alugar, sublicenciar ou publicar o GoStage ou o seu
       código, inclusive em versões modificadas ou com outro nome.
-   c) Fazer engenharia reversa, descompilar ou desmontar o StageCue, exceto onde a
+   c) Fazer engenharia reversa, descompilar ou desmontar o GoStage, exceto onde a
       lei aplicável permitir expressamente.
    d) Remover ou alterar os avisos de direitos autorais, desta licença ou dos
       componentes de terceiros.
 
    O repositório é público no GitHub. Os termos do GitHub permitem apenas ver o
    conteúdo e criar forks dentro do próprio GitHub; isso não concede nenhuma outra
-   permissão sobre o StageCue. Pedidos de autorização: abra uma issue neste
+   permissão sobre o GoStage. Pedidos de autorização: abra uma issue neste
    repositório.
 
 3. Componentes de terceiros
 
-   O StageCue inclui componentes de terceiros, cada um com a sua própria licença:
+   O GoStage inclui componentes de terceiros, cada um com a sua própria licença:
    o modelo de separação de voz do Ultimate Vocal Remover (UVR), o ONNX Runtime, o
    SDK do Microsoft Edge WebView2 e as bibliotecas do Microsoft Visual C++, entre
    outros. Eles estão listados, com as licenças, no arquivo AVISOS-DE-TERCEIROS.txt,
-   na pasta onde o StageCue for instalado. Esta licença não restringe os direitos
+   na pasta onde o GoStage for instalado. Esta licença não restringe os direitos
    que essas licenças dão sobre os respectivos componentes.
 
 4. Suas músicas e seus dados
 
    Os eventos e os áudios ficam no seu computador. Você é responsável por ter os
-   direitos de uso das músicas e dos áudios que tocar com o StageCue, inclusive a
+   direitos de uso das músicas e dos áudios que tocar com o GoStage, inclusive a
    licença de execução pública (ECAD) quando ela for exigida.
 
 5. Sem garantia
 
-   O StageCue, com os componentes de terceiros que vêm com ele, é fornecido "como
+   O GoStage, com os componentes de terceiros que vêm com ele, é fornecido "como
    está", sem garantia de nenhum tipo, expressa ou implícita, inclusive de
    funcionamento sem falhas, de adequação a um uso específico ou de não violação de
-   direitos de terceiros. Você usa o StageCue por sua conta e risco.
+   direitos de terceiros. Você usa o GoStage por sua conta e risco.
 
 6. Sem responsabilidade por danos
 
-   Nem o titular do StageCue, nem a Microsoft, nem os demais fornecedores dos
+   Nem o titular do GoStage, nem a Microsoft, nem os demais fornecedores dos
    componentes de terceiros respondem por danos de qualquer tipo (diretos,
    indiretos, especiais, incidentais ou consequentes, inclusive perda de dados, de
    receita ou de lucros, ou interrupção de evento) que decorram do uso ou da
-   impossibilidade de uso do StageCue, na maior extensão permitida pela lei
+   impossibilidade de uso do GoStage, na maior extensão permitida pela lei
    aplicável.
 
 7. Fim da permissão
 
    Se você descumprir esta licença, a permissão de uso termina automaticamente, e
-   você deve parar de usar e apagar as cópias do StageCue que tiver.
+   você deve parar de usar e apagar as cópias do GoStage que tiver.
 
 8. Lei aplicável
 

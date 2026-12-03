@@ -19,8 +19,11 @@ import type {
 export const ACCEPTED_EXTENSIONS: readonly string[] = [
   '.mp3', '.wav', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.opus', '.webm',
 ]
-/** Valor pronto para `<input type="file" accept>`. */
-export const AUDIO_ACCEPT_ATTR = ['audio/*', ...ACCEPTED_EXTENSIONS].join(',')
+/** Vídeos aceitos: só o som deles entra, extraído na importação (services/videoAudio.ts). O .mov é tentativa. */
+export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.m4v', '.mov']
+const VIDEO_MIME_TYPES: readonly string[] = ['video/mp4', 'video/x-m4v', 'video/quicktime']
+/** Valor pronto para `<input type="file" accept>` (áudios e os vídeos aceitos, sem abrir para todo vídeo). */
+export const AUDIO_ACCEPT_ATTR = ['audio/*', ...ACCEPTED_EXTENSIONS, ...VIDEO_EXTENSIONS].join(',')
 /** Limite de sanidade por arquivo (1 GB). */
 export const MAX_AUDIO_FILE_BYTES = 1024 * 1024 * 1024
 
@@ -41,9 +44,20 @@ export function fileExtension(name: string): string {
   return dot >= 0 ? name.slice(dot).toLowerCase() : ''
 }
 
+/**
+ * Vídeo do qual só o som entra (MP4, M4V, MOV), pela extensão ou, sem uma extensão conhecida, pelo
+ * MIME. Extensão de áudio (.m4a...) é áudio mesmo se o sistema disser "video/mp4".
+ */
+export function isVideoFile(file: { name: string; type: string }): boolean {
+  const extension = fileExtension(file.name)
+  if (VIDEO_EXTENSIONS.includes(extension)) return true
+  return !ACCEPTED_EXTENSIONS.includes(extension) && VIDEO_MIME_TYPES.includes(file.type)
+}
+
+/** Pode ser importado: áudio (pela extensão ou MIME audio/*) ou um dos vídeos aceitos. */
 export function isAcceptedAudioFile(file: { name: string; type: string }): boolean {
   if (ACCEPTED_EXTENSIONS.includes(fileExtension(file.name))) return true
-  return file.type.startsWith('audio/')
+  return isVideoFile(file) || file.type.startsWith('audio/')
 }
 
 export function guessAudioMime(name: string): string {
@@ -179,7 +193,7 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
 }
 
 // ---------------------------------------------------------------------------
-// Sanitização de dados externos (IndexedDB, arquivos .stagecue.zip)
+// Sanitização de dados externos (IndexedDB, cópias .gostage.zip e .stagecue.zip)
 // ---------------------------------------------------------------------------
 
 type Obj = Record<string, unknown>

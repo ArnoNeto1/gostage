@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.ML.OnnxRuntime;
 
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>Parâmetros de um modelo MDX-Net do UVR (model_data_new.json, indexado pelo hash do arquivo).</summary>
 internal sealed record SeparationModel(string FileName, long FileBytes, int NFft, int Hop, int DimF, int DimT, double Compensate)
@@ -55,7 +55,7 @@ internal sealed class StemSeparator : IDisposable
         _parallel = new ParallelOptions { MaxDegreeOfParallelism = Threads };
 
         // O ONNX Runtime oficial para Windows vem com a telemetria ligada (eventos do Windows): desligada
-        // antes de criar a sessão. O StageCue não coleta nem envia nada.
+        // antes de criar a sessão. O GoStage não coleta nem envia nada.
         OrtEnv.Instance().DisableTelemetryEvents();
 
         using (var options = new SessionOptions())

@@ -23,7 +23,7 @@ export function MasterHeader() {
           vez de sobrepor o medidor ao relógio. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2 xl:gap-x-4">
         <div className="flex min-w-0 shrink-0 items-center gap-3">
-          <span className="hidden font-display text-2xl font-bold tracking-tight min-[1366px]:inline">StageCue</span>
+          <span className="hidden font-display text-2xl font-bold tracking-tight min-[1366px]:inline">GoStage</span>
           <span aria-hidden className="hidden h-5 w-px bg-line-strong min-[1366px]:block" />
           <EventName />
           <EventsButton />

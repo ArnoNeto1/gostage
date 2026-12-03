@@ -6,7 +6,7 @@ import { createAndOpenProject } from '../services/projectService'
 import { useProjectStore } from '../store/projectStore'
 import { renderAplausos, renderEncerramento, renderEntrada, renderFanfarra, renderFundo, renderSino } from './synth'
 
-export const DEMO_NAME = 'Demonstração do StageCue'
+export const DEMO_NAME = 'Demonstração do GoStage'
 
 interface DemoSound {
   file: string

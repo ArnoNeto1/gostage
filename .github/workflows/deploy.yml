@@ -1,4 +1,4 @@
-# Publica o StageCue no GitHub Pages a cada envio para a main.
+# Publica o GoStage no GitHub Pages a cada envio para a main.
 # Testes e build rodam antes: se algo falhar, a versão publicada continua a anterior.
 name: Publicar no GitHub Pages
 

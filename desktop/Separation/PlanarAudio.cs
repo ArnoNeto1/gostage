@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>
 /// Áudio da separação em 4 planos de float32 (44,1 kHz), um depois do outro, cada um com

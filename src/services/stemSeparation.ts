@@ -3,6 +3,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { encodeWavInParts } from '../audio/wav'
 import type { AssetMeta, Cue } from '../domain/types'
 import { newId } from '../lib/ids'
+import { slicePacer } from '../lib/pacer'
 import { getAsset } from '../persistence/assetRepo'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -174,7 +175,7 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
     try {
       host.release(shared)
     } catch (err) {
-      console.warn('[StageCue] separação: não foi possível soltar o buffer', err)
+      console.warn('[GoStage] separação: não foi possível soltar o buffer', err)
     }
   }
   try {
@@ -242,7 +243,7 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
       if (canceled.reason) useUiStore.getState().pushToast('warning', `Separação cancelada: ${canceled.reason}.`)
       return
     }
-    console.warn('[StageCue] separação de voz', err)
+    console.warn('[GoStage] separação de voz', err)
     set({ phase: 'error', error: describe(err) })
   } finally {
     release()
@@ -317,42 +318,6 @@ export async function measureStemPeak(planes: readonly Float32Array[], pause: ()
  * fator, aplicado na conversão para 16 bits (1 = nada muda).
  */
 export const stemPeakGain = (peak: number, ceiling = STEM_PEAK_CEILING): number => (peak > ceiling ? ceiling / peak : 1)
-
-/** Trabalho seguido na thread da página antes de ceder a vez à interface (ms). */
-const SLICE_BUDGET_MS = 8
-
-/**
- * Cede a vez a tudo o que está na fila da página: cliques, desenho da tela e os relógios (o
- * setInterval que guia o motor de áudio inclusive). Uma mensagem de MessageChannel entra no fim da
- * fila, como os relógios — o scheduler.yield() passaria na frente deles — e não tem o atraso mínimo
- * de 4 ms do setTimeout repetido.
- */
-function yieldToUi(): Promise<void> {
-  if (typeof MessageChannel !== 'function') return new Promise((resolve) => setTimeout(resolve, 0))
-  return new Promise((resolve) => {
-    const channel = new MessageChannel()
-    channel.port1.onmessage = () => {
-      channel.port1.close()
-      resolve()
-    }
-    channel.port2.postMessage(null)
-  })
-}
-
-/**
- * Pausa entre as fatias de um trabalho longo na thread da página: confere o cancelamento toda vez e,
- * passados `budgetMs` desde a última, cede a vez à interface. Cancelado, rejeita com o motivo.
- */
-export function slicePacer(signal: AbortSignal, budgetMs = SLICE_BUDGET_MS): () => Promise<void> {
-  let since = performance.now()
-  return async () => {
-    signal.throwIfAborted()
-    if (performance.now() - since < budgetMs) return
-    await yieldToUi()
-    signal.throwIfAborted()
-    since = performance.now()
-  }
-}
 
 /** Nome dos arquivos novos: o do áudio original, sem a extensão. */
 function fileBase(source: Cue): string {

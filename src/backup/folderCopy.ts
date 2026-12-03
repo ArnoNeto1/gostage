@@ -110,7 +110,7 @@ async function pruneOldCopies(folder: FolderHandle, projectId: string, keptName:
   try {
     for await (const entry of folder.values()) if (entry.kind === 'file') names.push(entry.name)
   } catch (err) {
-    console.warn('[StageCue] não deu para listar a pasta das cópias', err)
+    console.warn('[GoStage] não deu para listar a pasta das cópias', err)
     return []
   }
   const removed: string[] = []
@@ -119,7 +119,7 @@ async function pruneOldCopies(folder: FolderHandle, projectId: string, keptName:
       await folder.removeEntry(name)
       removed.push(name)
     } catch (err) {
-      console.warn(`[StageCue] não deu para apagar a cópia antiga "${name}"`, err)
+      console.warn(`[GoStage] não deu para apagar a cópia antiga "${name}"`, err)
     }
   }
   return removed

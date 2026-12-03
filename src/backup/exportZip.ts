@@ -116,7 +116,7 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
     try {
       const handle = await picker.call(window, {
         suggestedName: fileName,
-        types: [{ description: 'Cópia de segurança do StageCue', accept: { 'application/zip': ['.zip'] } }],
+        types: [{ description: 'Cópia de segurança do GoStage', accept: { 'application/zip': ['.zip'] } }],
       })
       return {
         description: handle.name,

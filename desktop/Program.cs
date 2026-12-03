@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace StageCue.Desktop;
+namespace GoStage.Desktop;
 
 internal static class Program
 {
+    // Nomes internos da janela única: os mesmos de quando o app se chamava StageCue, para a 0.5.0 e uma
+    // versão anterior ainda aberta nunca rodarem juntas. Não mudam com o nome do app.
     private const string InstanceName = @"Local\StageCue.Desktop";
     private const string ActivateName = @"Local\StageCue.Desktop.Activate";
 
@@ -14,7 +16,7 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        // Uma janela só: dois StageCue abertos seriam dois motores de áudio no mesmo evento. Com outra
+        // Uma janela só: dois GoStage abertos seriam dois motores de áudio no mesmo evento. Com outra
         // pasta de dados (teste), a "janela única" é a daquela pasta.
         var suffix = TestDataFolder() is { } test ? "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(test.ToUpperInvariant())))[..16] : "";
         using var instance = new Mutex(initiallyOwned: true, InstanceName + suffix, out var first);
@@ -35,12 +37,15 @@ internal static class Program
         using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateName + suffix);
         ApplicationConfiguration.Initialize();
         var form = new MainForm();
-        var listener = new Thread(() => WaitForSecondLaunch(activate, form)) { IsBackground = true, Name = "StageCue: segunda abertura" };
+        var listener = new Thread(() => WaitForSecondLaunch(activate, form)) { IsBackground = true, Name = "GoStage: segunda abertura" };
         listener.Start();
         Application.Run(form);
     }
 
-    /// <summary>Pasta do WebView2 (eventos e áudios guardados): %LOCALAPPDATA%\StageCue\WebView2.</summary>
+    /// <summary>
+    /// Pasta do WebView2 (eventos e áudios guardados): %LOCALAPPDATA%\StageCue\WebView2. Interna: continua
+    /// com o nome de antes do GoStage, senão quem atualizasse abriria o app sem os eventos.
+    /// </summary>
     public static string DataFolder() =>
         TestDataFolder() ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
@@ -55,7 +60,7 @@ internal static class Program
         return string.IsNullOrWhiteSpace(value) ? null : Path.GetFullPath(value);
     }
 
-    /// <summary>Alguém abriu o StageCue de novo: traz a janela que já está aberta para a frente.</summary>
+    /// <summary>Alguém abriu o GoStage de novo: traz a janela que já está aberta para a frente.</summary>
     private static void WaitForSecondLaunch(EventWaitHandle activate, MainForm form)
     {
         try

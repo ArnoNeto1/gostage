@@ -9,6 +9,7 @@ import type { OperationMode } from '../store/uiStore'
 // O buffer tem 4 planos de float32 a 44,1 kHz, cada um com `frames` amostras: 0–1 = mistura
 // (esquerdo, direito) na ida e instrumental na volta; 2–3 = voz.
 
+/** Interno, não muda com o nome do app: o SeparationBridge.cs espera exatamente este prefixo. */
 export const SEPARATION_PREFIX = 'stagecue:separate:'
 export const SEPARATION_SAMPLE_RATE = 44100
 export const SEPARATION_PLANES = 4

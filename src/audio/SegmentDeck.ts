@@ -186,7 +186,7 @@ export class SegmentDeck {
       else this.next = segment
     } catch (err) {
       // Não fatal: sem segmento pronto, o loop gira por "seek".
-      if (!this.disposed) console.warn('[StageCue] loop: pré-carga falhou', err)
+      if (!this.disposed) console.warn('[GoStage] loop: pré-carga falhou', err)
     } finally {
       this.openingNext = false
     }

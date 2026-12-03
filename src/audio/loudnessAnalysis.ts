@@ -163,7 +163,7 @@ export async function analyzeAudio(blob: Blob, duration: number, signal: AbortSi
     } catch (err) {
       if (signal.aborted) throw err
       // Worker bloqueado ou com falha: daqui em diante a conta é feita na thread principal.
-      console.warn('[StageCue] medição de volume: sem worker, medindo na thread principal', err)
+      console.warn('[GoStage] medição de volume: sem worker, medindo na thread principal', err)
       workerUsable = false
     }
   }

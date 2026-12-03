@@ -7,6 +7,8 @@ import { useUiStore } from '../store/uiStore'
 // Ao fechar a janela, o app pergunta o estado: a página grava o que estiver pendente e responde
 // se há som tocando, modo ao vivo ou separação de voz em andamento (aí o Windows pede confirmação
 // antes de fechar). As mensagens da separação têm canal próprio (services/separationHost.ts).
+// O prefixo "stagecue:" das mensagens é interno e não muda com o nome do app: o MainForm.cs espera
+// exatamente estes textos.
 
 interface WebViewChannel {
   postMessage(message: unknown): void

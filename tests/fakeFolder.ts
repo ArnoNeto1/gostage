@@ -29,7 +29,7 @@ export class FakeFolder implements FolderHandle {
   closes = 0
   readonly name: string
 
-  constructor(name = 'Cópias do StageCue') {
+  constructor(name = 'Cópias do GoStage') {
     this.name = name
   }
 

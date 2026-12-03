@@ -10,8 +10,11 @@ export interface StereoSource {
 /** Contexto só para decodificar (nunca abre a placa de som): um para a sessão toda. */
 let decoder: OfflineAudioContext | null = null
 
-/** Mais de 2 canais (5.1…): mixagem para estéreo pelas regras do Web Audio ("speakers"). */
-async function downmix(buffer: AudioBuffer): Promise<AudioBuffer> {
+/**
+ * Mais de 2 canais (5.1…): mixagem para estéreo pelas regras do Web Audio ("speakers"), a 44,1 kHz.
+ * Também usada no áudio extraído dos vídeos (services/videoAudio.ts).
+ */
+export async function downmix(buffer: AudioBuffer): Promise<AudioBuffer> {
   const context = new OfflineAudioContext({ numberOfChannels: 2, length: buffer.length, sampleRate: SEPARATION_SAMPLE_RATE })
   const source = context.createBufferSource()
   source.buffer = buffer

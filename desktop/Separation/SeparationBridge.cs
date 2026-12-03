@@ -3,7 +3,7 @@ using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Web.WebView2.Core;
 
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>
 /// Separação de voz pedida pela página (mensagens "stagecue:separate:*"). O áudio vai e volta num
@@ -15,6 +15,7 @@ namespace StageCue.Desktop.Separation;
 /// </summary>
 internal sealed class SeparationBridge
 {
+    /// <summary>Interno, não muda com o nome do app: a página (separationProtocol.ts) usa exatamente este prefixo.</summary>
     public const string Prefix = "stagecue:separate:";
 
     /// <summary>Limite da página (15 min) com folga de 1 s para o arredondamento da decodificação.</summary>
@@ -125,7 +126,7 @@ internal sealed class SeparationBridge
     {
         if (!File.Exists(ModelPath))
         {
-            PostError(core, id, "O modelo da separação não está instalado (pasta ia do StageCue). Reinstale o StageCue.");
+            PostError(core, id, "O modelo da separação não está instalado (pasta ia do GoStage). Reinstale o GoStage.");
             return;
         }
         if (MemoryShortage(frames) is { } shortage)
@@ -207,7 +208,7 @@ internal sealed class SeparationBridge
         job.Worker = new Thread(() => Work(job, address, size))
         {
             IsBackground = true,
-            Name = "StageCue: separação de voz",
+            Name = "GoStage: separação de voz",
             Priority = ThreadPriority.BelowNormal,
         };
         job.Worker.Start();
@@ -312,10 +313,10 @@ internal sealed class SeparationBridge
 
     private static string Describe(Exception ex) => ex switch
     {
-        FileNotFoundException => "O modelo da separação não foi encontrado. Reinstale o StageCue.",
-        InvalidDataException => "O modelo da separação está danificado. Reinstale o StageCue.",
+        FileNotFoundException => "O modelo da separação não foi encontrado. Reinstale o GoStage.",
+        InvalidDataException => "O modelo da separação está danificado. Reinstale o GoStage.",
         DllNotFoundException or TypeInitializationException or BadImageFormatException =>
-            "Não foi possível carregar o motor de IA (ONNX Runtime). Reinstale o StageCue.",
+            "Não foi possível carregar o motor de IA (ONNX Runtime). Reinstale o GoStage.",
         OutOfMemoryException => "Memória insuficiente para separar esta faixa. Feche outros programas e tente de novo.",
         OnnxRuntimeException => $"O motor de IA falhou: {Shorten(ex.Message)}",
         _ => $"A separação falhou: {Shorten(ex.Message)}",

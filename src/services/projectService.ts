@@ -60,7 +60,7 @@ async function pruneUnusedAssets(records: readonly AssetRecord[], used: Readonly
   try {
     await deleteAssets(unused.map((record) => record.id))
   } catch (err) {
-    console.warn('[StageCue] falha ao limpar áudios sem uso', err)
+    console.warn('[GoStage] falha ao limpar áudios sem uso', err)
   }
 }
 

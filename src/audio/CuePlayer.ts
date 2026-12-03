@@ -167,7 +167,7 @@ export class CuePlayer {
       try {
         ch.stop()
       } catch (err) {
-        console.error('[StageCue] stop: canal', err)
+        console.error('[GoStage] stop: canal', err)
       }
     }
   }
@@ -177,7 +177,7 @@ export class CuePlayer {
       try {
         ch.tick(now)
       } catch (err) {
-        console.error('[StageCue] watchdog', err)
+        console.error('[GoStage] watchdog', err)
       }
     }
   }

@@ -87,7 +87,7 @@ describe('cópia automática na pasta', () => {
     const ours = (d: number) => autoCopyFileName(project.name, project.id, day(d))
     for (const d of [1, 4, 6, 8]) folder.put(ours(d))
     folder.put(autoCopyFileName('Ensaio', other.id, day(1))) // outro evento
-    folder.put('formatura-sao-jose-2026-12-01.stagecue.zip') // exportada à mão
+    folder.put('formatura-sao-jose-2026-12-01.gostage.zip') // exportada à mão
     folder.put(`${ours(1)}.crswap`) // temporário do navegador
     folder.put('notas da formatura.txt')
     folder.folders.add(ours(2)) // pasta com nome de cópia: nunca é apagada
@@ -101,12 +101,36 @@ describe('cópia automática na pasta', () => {
         ours(8),
         ours(10),
         autoCopyFileName('Ensaio', other.id, day(1)),
-        'formatura-sao-jose-2026-12-01.stagecue.zip',
+        'formatura-sao-jose-2026-12-01.gostage.zip',
         `${ours(1)}.crswap`,
         'notas da formatura.txt',
       ].sort(),
     )
     expect(folder.folders.has(ours(2))).toBe(true)
+  })
+
+  it('pasta da 0.4.0 (StageCue): grava .gostage.zip, a .stagecue.zip do dia sai e as antigas saem no tempo delas', async () => {
+    const project = await savedEvent()
+    const other = createProject('Ensaio')
+    const folder = new FakeFolder()
+    const asOld = (name: string) => name.replace(/\.gostage\.zip$/, '.stagecue.zip')
+    const ours = (d: number) => autoCopyFileName(project.name, project.id, day(d))
+    const old = (d: number) => asOld(ours(d))
+    const otherEvent = asOld(autoCopyFileName('Ensaio', other.id, day(1)))
+    for (const d of [1, 7, 8, 10]) folder.put(old(d))
+    folder.put(otherEvent)
+    folder.put('formatura-sao-jose-2026-12-01.stagecue.zip') // exportada à mão na 0.4.0
+    folder.put(`${old(1)}.crswap`)
+
+    const result = await copyEventToFolder(folder, project.id, { now: day(10) })
+
+    expect(result?.record.fileName).toBe(ours(10))
+    expect(result?.removed.sort()).toEqual([old(1), old(10)].sort())
+    expect(folder.names()).toEqual(
+      [old(7), old(8), ours(10), otherEvent, 'formatura-sao-jose-2026-12-01.stagecue.zip', `${old(1)}.crswap`].sort(),
+    )
+    // A cópia nova é um .zip que o app importa.
+    expect(await importProjectZip(folder.blob(ours(10)))).toMatchObject({ audioCount: 2, missingAudio: 0 })
   })
 
   it('o som começou no meio: a gravação para, o arquivo anterior fica intacto e nada é registrado', async () => {

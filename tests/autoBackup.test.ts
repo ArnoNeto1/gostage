@@ -242,11 +242,11 @@ describe('cópia automática (serviço)', () => {
 
   it('exportação manual conta como cópia em dia; "Fazer cópia agora" copia assim mesmo, mas só no silêncio', async () => {
     const project = await openEvent()
-    await recordBackup(project.id, { at: Date.now(), fileName: 'formatura.stagecue.zip', projectUpdatedAt: project.updatedAt, kind: 'manual' })
+    await recordBackup(project.id, { at: Date.now(), fileName: 'formatura.gostage.zip', projectUpdatedAt: project.updatedAt, kind: 'manual' })
     start()
     await sleep(120)
     expect(folder.names()).toEqual([])
-    expect((await storedLog())[project.id]).toMatchObject({ kind: 'manual', fileName: 'formatura.stagecue.zip' })
+    expect((await storedLog())[project.id]).toMatchObject({ kind: 'manual', fileName: 'formatura.gostage.zip' })
 
     // Pedido com som tocando: espera o silêncio (nunca copia tocando) e sai sozinho depois.
     setActive(1)
@@ -261,8 +261,8 @@ describe('cópia automática (serviço)', () => {
 
   it('exportação por download fica registrada, mas não conta como cópia em dia: a cópia automática copia assim mesmo', async () => {
     const project = await openEvent()
-    await recordBackup(project.id, { at: Date.now(), fileName: 'formatura.stagecue.zip', projectUpdatedAt: project.updatedAt, kind: 'download' })
-    expect((await storedLog())[project.id]).toMatchObject({ kind: 'download', fileName: 'formatura.stagecue.zip' })
+    await recordBackup(project.id, { at: Date.now(), fileName: 'formatura.gostage.zip', projectUpdatedAt: project.updatedAt, kind: 'download' })
+    expect((await storedLog())[project.id]).toMatchObject({ kind: 'download', fileName: 'formatura.gostage.zip' })
     start()
     await vi.waitFor(() => expect(folder.names()).toEqual([autoCopyFileName('Formatura', project.id, new Date())]))
     await vi.waitFor(async () => expect((await storedLog())[project.id]).toMatchObject({ kind: 'auto' }))

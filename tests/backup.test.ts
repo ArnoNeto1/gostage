@@ -50,9 +50,15 @@ afterEach(async () => {
 describe('formato do backup', () => {
   it('nome do arquivo: sem acentos nem símbolos, com a data do dia', () => {
     expect(backupFileName('Formatura São José — 9º Ano', new Date(2026, 11, 2))).toBe(
-      'formatura-sao-jose-9-ano-2026-12-02.stagecue.zip',
+      'formatura-sao-jose-9-ano-2026-12-02.gostage.zip',
     )
-    expect(backupFileName('***', new Date(2026, 0, 5))).toBe('evento-2026-01-05.stagecue.zip')
+    expect(backupFileName('***', new Date(2026, 0, 5))).toBe('evento-2026-01-05.gostage.zip')
+  })
+
+  it('o formato por dentro não mudou com o nome do app (a 0.4.0 lê as cópias novas e vice-versa)', () => {
+    const manifest = buildManifest(createProject('Formatura'), [])
+    expect(MANIFEST_PATH).toBe('stagecue.json')
+    expect(manifest).toMatchObject({ format: 'stagecue-backup', app: 'StageCue' })
   })
 
   it('nome repetido ganha número', () => {
@@ -135,7 +141,7 @@ describe('formato do backup', () => {
   })
 })
 
-describe('exportar e importar .stagecue.zip', () => {
+describe('exportar e importar .gostage.zip', () => {
   it('ida e volta: cópia fiel com áudios intactos, ids novos e o original preservado', async () => {
     const project = createProject('Formatura 2026')
     project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', volume: 1.2, trimIn: 2, loop: true }))
@@ -281,8 +287,28 @@ describe('exportar e importar .stagecue.zip', () => {
     const other = new JSZip()
     other.file('fotos/1.txt', 'oi')
     await expect(importProjectZip(await other.generateAsync({ type: 'blob' }))).rejects.toThrow(
-      'não é uma cópia de segurança do StageCue',
+      'não é uma cópia de segurança do GoStage',
     )
+    const broken = new JSZip()
+    broken.file(MANIFEST_PATH, '{ quebrado')
+    await expect(importProjectZip(await broken.generateAsync({ type: 'blob' }))).rejects.toThrow('índice da cópia de segurança')
     expect(await listProjects()).toEqual([])
+  })
+
+  it('importa a cópia nova (.gostage.zip) e a antiga da 0.4.0 (.stagecue.zip): o app lê pelo conteúdo', async () => {
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }))
+    await saveProject(project)
+    await putAsset(record('a1', project.id, [1, 2, 3]))
+    const exported = await exportProjectZip(project.id)
+    const bytes = await exported.arrayBuffer()
+    const asFile = (name: string): File => new File([bytes], name, { type: 'application/zip' })
+
+    const fromNew = await importProjectZip(asFile(backupFileName(project.name)))
+    const fromOld = await importProjectZip(asFile('formatura-2026-12-01.stagecue.zip'))
+
+    expect(backupFileName(project.name)).toMatch(/\.gostage\.zip$/)
+    expect([fromNew, fromOld].map((r) => r.audioCount)).toEqual([1, 1])
+    expect((await listProjects()).map((p) => p.name).sort()).toEqual(['Formatura', 'Formatura (2)', 'Formatura (3)'])
   })
 })

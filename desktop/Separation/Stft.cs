@@ -1,4 +1,4 @@
-namespace StageCue.Desktop.Separation;
+namespace GoStage.Desktop.Separation;
 
 /// <summary>Rascunho da STFT (um por thread).</summary>
 internal sealed class StftScratch

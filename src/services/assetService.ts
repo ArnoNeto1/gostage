@@ -1,10 +1,18 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { padSizeProblem } from '../audio/decisions'
 import type { AssetMeta, AssetRecord } from '../domain/types'
-import { MAX_AUDIO_FILE_BYTES, guessAudioMime, isAcceptedAudioFile } from '../domain/validation'
+import { MAX_AUDIO_FILE_BYTES, guessAudioMime, isAcceptedAudioFile, isVideoFile } from '../domain/validation'
 import { newId } from '../lib/ids'
 import { getAsset, putAsset, toAssetMeta } from '../persistence/assetRepo'
 import { useProjectStore } from '../store/projectStore'
+import {
+  VIDEO_PROGRESS,
+  VideoAudioError,
+  browserVideoDecoding,
+  extractVideoAudio,
+  type ExtractedAudio,
+  type VideoAudioDeps,
+} from './videoAudio'
 
 export class AssetImportError extends Error {
   constructor(message: string) {
@@ -51,27 +59,39 @@ export function probeDuration(blob: Blob, timeoutMs = 15000): Promise<number> {
   })
 }
 
+export interface ImportOptions {
+  /** Efeito: recusa antes de gravar o que seria longo demais para decodificar inteiro. */
+  asPad?: boolean
+  /** Etapa demorada da importação, para a interface ("Extraindo o áudio do vídeo…"). */
+  onProgress?: (text: string) => void
+  /** Leitura do vídeo (os testes trocam). */
+  videoDeps?: Partial<VideoAudioDeps>
+}
+
 /**
  * Importa um arquivo para o evento aberto: valida → duração → IndexedDB → motor → store. Para efeito
- * (`asPad`), recusa antes de gravar o que seria longo demais para decodificar inteiro.
+ * (`asPad`), recusa antes de gravar o que seria longo demais para decodificar inteiro. De um vídeo
+ * (MP4, M4V, MOV) entra só o som, extraído como WAV; o vídeo não é guardado.
  */
-export async function importAudioFile(file: File, options: { asPad?: boolean } = {}): Promise<AssetMeta> {
+export async function importAudioFile(input: File, options: ImportOptions = {}): Promise<AssetMeta> {
   const project = useProjectStore.getState().project
   if (!project) throw new AssetImportError('Nenhum evento aberto')
-  if (!isAcceptedAudioFile(file)) {
-    throw new AssetImportError(`"${file.name}" não é um formato de áudio aceito (MP3, WAV, OGG, M4A...)`)
+  if (!isAcceptedAudioFile(input)) {
+    throw new AssetImportError(`"${input.name}" não é um formato aceito (MP3, WAV, OGG, M4A, MP4...)`)
   }
-  if (file.size === 0) throw new AssetImportError(`"${file.name}" está vazio`)
+  if (input.size === 0) throw new AssetImportError(`"${input.name}" está vazio`)
+  const extracted = isVideoFile(input) ? await audioOfVideo(input, options) : null
+  const file = extracted?.file ?? input
   if (file.size > MAX_AUDIO_FILE_BYTES) throw new AssetImportError(`"${file.name}" passa de 1 GB`)
 
   let duration: number
   try {
-    duration = await probeDuration(file)
+    duration = extracted?.duration ?? (await probeDuration(file))
   } catch {
     throw new AssetImportError(`"${file.name}": o navegador não conseguiu abrir este áudio`)
   }
   const padProblem = options.asPad ? padSizeProblem(duration, file.size) : null
-  if (padProblem) throw new AssetImportError(`"${file.name}": ${padProblem}`)
+  if (padProblem) throw new AssetImportError(`"${input.name}": ${padProblem}`)
 
   const record: AssetRecord = {
     id: newId(),
@@ -93,12 +113,25 @@ export async function importAudioFile(file: File, options: { asPad?: boolean } =
   const stored = await getAsset(record.id)
   if (useProjectStore.getState().project?.id !== project.id) {
     // Outro evento foi aberto no meio: o arquivo fica no evento de origem (e sai na limpeza de lá).
-    throw new AssetImportError(`"${file.name}" não entrou: o evento foi trocado durante a importação`)
+    throw new AssetImportError(`"${input.name}" não entrou: o evento foi trocado durante a importação`)
   }
   AudioEngine.get().registry.setBlob(record.id, stored?.blob ?? record.blob, duration)
   const meta = toAssetMeta(record)
   useProjectStore.getState().upsertAsset(meta)
   return meta
+}
+
+/** O som do vídeo como WAV. As frases de erro saem com o nome do vídeo, como as do áudio. */
+async function audioOfVideo(video: File, options: ImportOptions): Promise<ExtractedAudio> {
+  options.onProgress?.(VIDEO_PROGRESS)
+  // Efeito: o limite dele (10 min) vale antes de decodificar, com a mesma frase do áudio.
+  const check = options.asPad ? (seconds: number) => padSizeProblem(seconds, 0) : undefined
+  try {
+    return await extractVideoAudio(video, { probeDuration, ...browserVideoDecoding, ...options.videoDeps }, check)
+  } catch (err) {
+    if (err instanceof VideoAudioError) throw new AssetImportError(`"${video.name}": ${err.message}`)
+    throw err
+  }
 }
 
 /** Importa e já decodifica para pad (pads tocam de AudioBuffer). */

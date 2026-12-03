@@ -1,15 +1,17 @@
-# StageCue
+# GoStage
 
-Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares. O StageCue toca o
+Antes se chamava StageCue.
+
+Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares. O GoStage toca o
 roteiro de músicas na ordem certa, dispara efeitos na hora e protege o operador contra
 erro, tudo **100% local e offline**: nada depende de internet no dia do evento.
 
 ## Baixar
 
-- **App de Windows (recomendado):** [StageCueSetup.exe](https://github.com/ArnoNeto1/stagecue/releases/latest/download/StageCueSetup.exe), para Windows 10 e 11 de 64 bits. Instala só para o seu usuário, sem pedir senha de administrador.
-- **No navegador:** [arnoneto1.github.io/stagecue](https://arnoneto1.github.io/stagecue/), no Chrome ou no Edge. Dá para instalar como app e usar sem internet depois do primeiro acesso.
+- **App de Windows (recomendado):** [GoStageSetup.exe](https://github.com/ArnoNeto1/gostage/releases/latest/download/GoStageSetup.exe), para Windows 10 e 11 de 64 bits. Instala só para o seu usuário, sem pedir senha de administrador. Com o StageCue instalado, ele atualiza por cima, sem perder os eventos.
+- **No navegador:** [arnoneto1.github.io/gostage](https://arnoneto1.github.io/gostage/), no Chrome ou no Edge. Dá para instalar como app e usar sem internet depois do primeiro acesso.
 
-As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/stagecue/releases).
+As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/gostage/releases).
 
 ## O que ele faz
 
@@ -28,18 +30,19 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/s
 - **Nivelar o volume** das músicas: todas no mesmo volume percebido.
 - **Prévia no fone**, sem o público ouvir.
 - **Separar voz e instrumental** por inteligência artificial, no próprio computador (só no app de Windows).
+- **Vídeos** MP4, M4V e MOV no roteiro e nos efeitos: só o som entra (vídeos de até 20 minutos e 600 MB).
 - **Desfazer e refazer**, **roteiro para imprimir** e **checagem antes do evento**.
-- **Cópia de segurança**: exportar e importar o evento num arquivo `.stagecue.zip`, e cópia automática numa pasta (pendrive, outro disco ou nuvem).
+- **Cópia de segurança**: exportar e importar o evento num arquivo `.gostage.zip` (as cópias `.stagecue.zip` antigas também entram), e cópia automática numa pasta (pendrive, outro disco ou nuvem).
 
 ## Requisitos
 
 - Windows 10 ou 11 de 64 bits.
-- Microsoft Edge WebView2 Runtime. Já vem no Windows 11 e no Windows 10 atualizado; se faltar, o StageCue avisa.
+- Microsoft Edge WebView2 Runtime. Já vem no Windows 11 e no Windows 10 atualizado; se faltar, o GoStage avisa.
 - Para separar voz: cerca de 1,5 GB de memória livre. Leva alguns minutos por música num notebook comum.
 
 ## Primeiros passos
 
-1. Abra o StageCue e clique em **Ativar o áudio**.
+1. Abra o GoStage e clique em **Ativar o áudio**.
 2. Em **Ajustes** (engrenagem), escolha a saída de áudio do evento e, se tiver, o fone da prévia.
 3. Arraste as músicas para o **roteiro**, na ordem em que vão tocar, e os sons curtos para a **mesa de efeitos**.
 4. Ajuste cada faixa no editor (corte, fades, transição) e faça uma cópia de segurança.

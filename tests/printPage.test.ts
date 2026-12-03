@@ -7,7 +7,7 @@ type FakeHost = PrintHost & { fire(): void }
 function fakeHost(onPrint: (host: FakeHost) => void = () => undefined): FakeHost {
   const events = new EventTarget()
   const host: FakeHost = {
-    document: { title: 'StageCue' },
+    document: { title: 'GoStage' },
     addEventListener: (type, listener, options) => events.addEventListener(type, listener, options),
     print: () => onPrint(host),
     fire: () => {
@@ -31,7 +31,7 @@ describe('Imprimir roteiro: a janela fecha quando a impressão volta', () => {
     printPage(host, 'Roteiro - Formatura', () => undefined)
     expect(host.document.title).toBe('Roteiro - Formatura')
     host.fire()
-    expect(host.document.title).toBe('StageCue')
+    expect(host.document.title).toBe('GoStage')
     host.document.title = 'Outro'
     host.fire()
     expect(host.document.title).toBe('Outro')
@@ -44,6 +44,6 @@ describe('Imprimir roteiro: a janela fecha quando a impressão volta', () => {
       steps.push(`título "${h.document.title}" ao fim da impressão`)
     })
     printPage(host, 'Roteiro - Formatura', () => steps.push('fechou a janela'))
-    expect(steps).toEqual(['título "StageCue" ao fim da impressão', 'fechou a janela'])
+    expect(steps).toEqual(['título "GoStage" ao fim da impressão', 'fechou a janela'])
   })
 })
