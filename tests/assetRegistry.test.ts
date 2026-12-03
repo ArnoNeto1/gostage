@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { AssetRegistry } from '../src/audio/AssetRegistry'
+import { AssetRegistry, PadTooLongError } from '../src/audio/AssetRegistry'
+import { padSizeProblem } from '../src/audio/decisions'
 
 const fakeBuffer = (duration: number): AudioBuffer =>
   ({ duration, length: duration * 48000, numberOfChannels: 2 }) as unknown as AudioBuffer
@@ -126,6 +127,30 @@ describe('AssetRegistry', () => {
     expect(registry.getBuffer('b')).toBeUndefined()
   })
 
+  it('efeito longo demais (ou grande e sem duração) nem é decodificado: falha clara, sem derrubar o app', async () => {
+    const registry = new AssetRegistry()
+    let calls = 0
+    const ctx = {
+      decodeAudioData: async () => {
+        calls++
+        return fakeBuffer(1)
+      },
+    } as unknown as BaseAudioContext
+    registry.setBlob('longo', new Blob([new Uint8Array([1])]), 45 * 60)
+    registry.setBlob('grande', new Blob([new Uint8Array(21 * 1024 * 1024)]))
+    registry.setBlob('curto', new Blob([new Uint8Array([1])]), 8)
+    for (const id of ['longo', 'grande', 'curto']) registry.markPadAsset(id)
+    const failed: string[] = []
+    await registry.decodeAll(ctx, ['longo', 'grande', 'curto'], 1, () => undefined, (id, err) => {
+      expect(err).toBeInstanceOf(PadTooLongError)
+      failed.push(id)
+    })
+    expect(failed).toEqual(['longo', 'grande'])
+    expect(calls).toBe(1) // só o curto foi decodificado
+    expect(registry.hasDecodeFailed('longo')).toBe(true)
+    expect(registry.getBuffer('curto')).toBeDefined()
+  })
+
   it('decodeAll pula o que deixou de ser pad enquanto esperava na fila', async () => {
     const registry = new AssetRegistry()
     const ctx = { decodeAudioData: async () => fakeBuffer(1) } as unknown as BaseAudioContext
@@ -137,5 +162,20 @@ describe('AssetRegistry', () => {
     const decoded: string[] = []
     await registry.decodeAll(ctx, ['a', 'b'], 1, (id) => decoded.push(id), () => undefined)
     expect(decoded).toEqual(['a'])
+  })
+})
+
+describe('padSizeProblem (o que pode virar efeito)', () => {
+  const MB = 1024 * 1024
+  it('até 10 min pode; mais que isso, não (com o motivo e a saída: usar como faixa)', () => {
+    expect(padSizeProblem(600, 200 * MB)).toBeNull()
+    expect(padSizeProblem(601, MB)).toMatch(/10 min.*faixa do roteiro/)
+    expect(padSizeProblem(45 * 60, MB)).toMatch(/^um efeito de 45 min/)
+  })
+
+  it('sem duração conhecida, só arquivo pequeno (até 20 MB)', () => {
+    expect(padSizeProblem(0, 20 * MB)).toBeNull()
+    expect(padSizeProblem(Number.NaN, 20 * MB + 1)).toMatch(/sem duração conhecida/)
+    expect(padSizeProblem(Number.POSITIVE_INFINITY, 50 * MB)).toMatch(/50 MB/)
   })
 })

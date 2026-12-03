@@ -1,6 +1,9 @@
 import type { AssetLoudness } from '../domain/types'
-import { levelingGainDb } from './decisions'
+import { levelingGainDb, padSizeProblem } from './decisions'
 import { dbToLin } from './metering'
+
+/** Áudio que não pode virar efeito (longo demais para decodificar inteiro na RAM). */
+export class PadTooLongError extends Error {}
 
 interface UrlEntry {
   url: string
@@ -116,6 +119,12 @@ export class AssetRegistry {
     if (inflight) return inflight
     const blob = this.blobs.get(assetId)
     if (!blob) return Promise.reject(new Error('Áudio não está carregado'))
+    // Nem tenta: decodificar horas de áudio derrubaria o app (vale também para eventos antigos).
+    const problem = padSizeProblem(this.getDuration(assetId), blob.size)
+    if (problem) {
+      this.decodeFailures.add(assetId)
+      return Promise.reject(new PadTooLongError(problem))
+    }
     this.decodeFailures.delete(assetId)
     const task = blob
       .arrayBuffer()

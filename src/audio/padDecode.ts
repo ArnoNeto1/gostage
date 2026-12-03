@@ -1,4 +1,4 @@
-import type { AssetRegistry } from './AssetRegistry'
+import { PadTooLongError, type AssetRegistry } from './AssetRegistry'
 import { DECODE_CONCURRENCY, PAD_LONG_WARNING_SECONDS } from './constants'
 import type { EngineNotice } from './types'
 
@@ -33,6 +33,13 @@ export function decodePadAudio(
       }
       hooks.onDecoded()
     },
-    (id, err) => hooks.notice('error', `Não foi possível decodificar um áudio de efeito: ${errorMessage(err)}`, id),
+    (id, err) =>
+      hooks.notice(
+        'error',
+        err instanceof PadTooLongError
+          ? `Áudio de efeito não carregado: ${err.message}`
+          : `Não foi possível decodificar um áudio de efeito: ${errorMessage(err)}`,
+        id,
+      ),
   )
 }

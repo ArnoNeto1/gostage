@@ -25,6 +25,13 @@ export const MAX_VOICES_PER_PAD = 16
 export const MAX_PAD_VOICES = 64
 /** Pads acima disso geram aviso (AudioBuffer descomprimido ≈ 10 MB por minuto estéreo). */
 export const PAD_LONG_WARNING_SECONDS = 60
+/**
+ * Efeito mais longo que isto nem é decodificado: horas de áudio virariam GB de RAM e derrubariam o
+ * app ao abrir o evento (e o app de Windows, que recarrega quando cai, cairia de novo). 10 min ≈ 230 MB (s).
+ */
+export const PAD_MAX_SECONDS = 10 * 60
+/** Sem duração conhecida, o efeito só é decodificado se o arquivo for pequeno (bytes). */
+export const PAD_UNKNOWN_MAX_BYTES = 20 * 1024 * 1024
 /** Decodificações simultâneas de pads ao abrir um evento. */
 export const DECODE_CONCURRENCY = 2
 

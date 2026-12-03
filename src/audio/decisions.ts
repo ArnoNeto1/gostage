@@ -1,5 +1,5 @@
 import type { AssetLoudness, Cue, Pad, PadMode, TransitionMode } from '../domain/types'
-import { LEVELING } from './constants'
+import { LEVELING, PAD_MAX_SECONDS, PAD_UNKNOWN_MAX_BYTES } from './constants'
 import type { OutputDevice, PreviewPart, PreviewRoute } from './types'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
@@ -96,6 +96,19 @@ export function crossfadeLoopTail(samples: Float32Array, fadeFrames: number): vo
     const x = ((i + 1) / m) * (Math.PI / 2)
     samples[n - m + i] = samples[n - m + i] * Math.cos(x) + samples[i] * Math.sin(x)
   }
+}
+
+/**
+ * Por que um áudio não pode ser efeito, ou `null` se pode. Efeito toca de um AudioBuffer: o arquivo
+ * inteiro decodificado na RAM. Longo demais (ou grande e sem duração conhecida) derrubaria o app.
+ */
+export function padSizeProblem(duration: number, bytes: number): string | null {
+  if (Number.isFinite(duration) && duration > 0) {
+    if (duration <= PAD_MAX_SECONDS) return null
+    return `um efeito de ${Math.round(duration / 60)} min é longo demais (o limite é ${PAD_MAX_SECONDS / 60} min): use o arquivo como faixa do roteiro.`
+  }
+  if (!(bytes > PAD_UNKNOWN_MAX_BYTES)) return null
+  return `sem duração conhecida e com ${Math.round(bytes / (1024 * 1024))} MB, é grande demais para efeito: use o arquivo como faixa do roteiro.`
 }
 
 /** Crossfade do loop: o valor pedido, limitado a 1/4 da região. */

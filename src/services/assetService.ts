@@ -1,4 +1,5 @@
 import { AudioEngine } from '../audio/AudioEngine'
+import { padSizeProblem } from '../audio/decisions'
 import type { AssetMeta, AssetRecord } from '../domain/types'
 import { MAX_AUDIO_FILE_BYTES, guessAudioMime, isAcceptedAudioFile } from '../domain/validation'
 import { newId } from '../lib/ids'
@@ -50,8 +51,11 @@ export function probeDuration(blob: Blob, timeoutMs = 15000): Promise<number> {
   })
 }
 
-/** Importa um arquivo para o evento aberto: valida → duração → IndexedDB → motor → store. */
-export async function importAudioFile(file: File): Promise<AssetMeta> {
+/**
+ * Importa um arquivo para o evento aberto: valida → duração → IndexedDB → motor → store. Para efeito
+ * (`asPad`), recusa antes de gravar o que seria longo demais para decodificar inteiro.
+ */
+export async function importAudioFile(file: File, options: { asPad?: boolean } = {}): Promise<AssetMeta> {
   const project = useProjectStore.getState().project
   if (!project) throw new AssetImportError('Nenhum evento aberto')
   if (!isAcceptedAudioFile(file)) {
@@ -66,6 +70,8 @@ export async function importAudioFile(file: File): Promise<AssetMeta> {
   } catch {
     throw new AssetImportError(`"${file.name}": o navegador não conseguiu abrir este áudio`)
   }
+  const padProblem = options.asPad ? padSizeProblem(duration, file.size) : null
+  if (padProblem) throw new AssetImportError(`"${file.name}": ${padProblem}`)
 
   const record: AssetRecord = {
     id: newId(),
@@ -97,7 +103,7 @@ export async function importAudioFile(file: File): Promise<AssetMeta> {
 
 /** Importa e já decodifica para pad (pads tocam de AudioBuffer). */
 export async function importPadAudio(file: File): Promise<AssetMeta> {
-  const meta = await importAudioFile(file)
+  const meta = await importAudioFile(file, { asPad: true })
   AudioEngine.get().preparePads([meta.id])
   return meta
 }
