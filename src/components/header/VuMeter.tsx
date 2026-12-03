@@ -174,12 +174,14 @@ export function VuMeter() {
   })
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-3">
+    // Largura mínima de verdade (não min-w-0) e igual à soma das partes (6 + 64 + 48 + 64 + 3 × 12):
+    // sem espaço, o medidor desce de linha em vez de passar por cima do relógio.
+    <div className="flex min-w-[218px] flex-1 items-center gap-3">
       <div className="flex flex-col gap-[3px] pb-3 font-mono text-[10px] font-medium leading-none text-faint" aria-hidden>
         <span className="flex h-[13px] items-center" title="Esquerdo">E</span>
         <span className="flex h-[13px] items-center" title="Direito">D</span>
       </div>
-      <canvas ref={canvasRef} className="h-[44px] min-w-[140px] flex-1" role="img" aria-label="Medidor de nível estéreo" />
+      <canvas ref={canvasRef} className="h-[44px] w-16 min-w-16 flex-1" role="img" aria-label="Medidor de nível estéreo" />
       <div className="flex flex-col gap-1">
         <span
           ref={clipRef}

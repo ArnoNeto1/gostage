@@ -125,6 +125,18 @@ export const undoEdit = (): boolean => travelHistory(useProjectStore.getState().
 /** Refazer (botão do roteiro, Ctrl+Y e Ctrl+Shift+Z). */
 export const redoEdit = (): boolean => travelHistory(useProjectStore.getState().redo, 'Refeito')
 
+/**
+ * Ctrl+P: abre o "Imprimir roteiro" (a impressão do navegador pausaria o app inteiro). Com outra
+ * janela ou um editor aberto, o atalho só é engolido. Vale também no ao vivo, como o botão.
+ */
+export function openPrintSheet(): boolean {
+  const ui = useUiStore.getState()
+  if (ui.dialog !== null || ui.editingCueId !== null || ui.editingPadId !== null) return false
+  if (!useProjectStore.getState().project) return false
+  ui.openDialog('print')
+  return true
+}
+
 /** Despacha uma ação de teclado já validada pelos atalhos (ver hotkeys.ts). */
 export function dispatchKeyAction(action: KeyAction): void {
   const slot = padSlotOf(action)
@@ -165,6 +177,9 @@ export function dispatchKeyAction(action: KeyAction): void {
       break
     case 'redo':
       redoEdit()
+      break
+    case 'print':
+      openPrintSheet()
       break
   }
 }

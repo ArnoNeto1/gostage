@@ -16,7 +16,8 @@ export function PrintButton() {
     <TextButton
       icon={<Printer size={16} aria-hidden />}
       disabled={!hasProject}
-      title="Folha do roteiro para o mestre de cerimônias e o diretor"
+      title="Imprimir roteiro: folha para o mestre de cerimônias e o diretor (Ctrl+P)"
+      compactBelow="2xl"
       onClick={() => useUiStore.getState().openDialog('print')}
     >
       Imprimir roteiro

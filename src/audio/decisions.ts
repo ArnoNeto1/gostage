@@ -69,12 +69,33 @@ export function playRegion(duration: number, trimIn: number, trimOut: number | n
 
 /**
  * Progresso 0–1 dentro do trecho, `elapsed` segundos depois de a voz começar (no Começo).
- * Repetindo, volta a 0 a cada volta do trecho; sem repetir, para em 1. Trecho inválido = 0.
+ * Sem repetir, para em 1. Repetindo, a primeira volta toca o trecho inteiro e as seguintes recomeçam
+ * em `loopStart` (0 sem emenda cruzada; com emenda, o começo já soou misturado no fim da volta
+ * anterior — ver `crossfadeLoopTail`). Trecho inválido = 0.
  */
-export function regionProgress(elapsed: number, length: number, loop: boolean): number {
+export function regionProgress(elapsed: number, length: number, loop: boolean, loopStart = 0): number {
   if (!(length > 0) || !Number.isFinite(length)) return 0
   const t = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0
-  return loop ? (t % length) / length : Math.min(1, t / length)
+  if (!loop) return Math.min(1, t / length)
+  if (t < length) return t / length
+  const start = Number.isFinite(loopStart) && loopStart > 0 && loopStart < length ? loopStart : 0
+  return (start + ((t - length) % (length - start))) / length
+}
+
+/**
+ * Emenda cruzada da repetição de um efeito, feita uma vez na cópia do trecho (um canal): nas últimas
+ * `fadeFrames` amostras, o fim sai enquanto o começo do trecho entra (potência constante, como na
+ * emenda das faixas). A voz toca da amostra 0 até o fim e cada volta recomeça em `fadeFrames` — o
+ * começo já soou misturado —, então a volta não estala nem em música que não foi feita para repetir.
+ * A última amostra é só o começo (a de índice `fadeFrames − 1`): a volta cai exatamente na seguinte.
+ */
+export function crossfadeLoopTail(samples: Float32Array, fadeFrames: number): void {
+  const n = samples.length
+  const m = Math.min(Math.floor(fadeFrames), Math.floor(n / 2))
+  for (let i = 0; i < m; i++) {
+    const x = ((i + 1) / m) * (Math.PI / 2)
+    samples[n - m + i] = samples[n - m + i] * Math.cos(x) + samples[i] * Math.sin(x)
+  }
 }
 
 /** Crossfade do loop: o valor pedido, limitado a 1/4 da região. */

@@ -3,6 +3,7 @@ import {
   autoEndFade,
   buildPreviewCue,
   createTriggerGuard,
+  crossfadeLoopTail,
   followCrossfade,
   isPreviewId,
   loopCrossfadeFor,
@@ -234,10 +235,51 @@ describe('regionProgress (progresso do efeito dentro do trecho)', () => {
     expect(regionProgress(4, 2, true)).toBe(0)
   })
 
+  it('repetindo com emenda: a primeira volta é o trecho inteiro; as seguintes recomeçam depois da emenda', () => {
+    expect(regionProgress(1, 2, true, 0.5)).toBe(0.5)
+    expect(regionProgress(2, 2, true, 0.5)).toBe(0.25) // segunda volta: começa em 0,5 s
+    expect(regionProgress(2.75, 2, true, 0.5)).toBe(0.625)
+    expect(regionProgress(3.5, 2, true, 0.5)).toBe(0.25) // cada volta dura 1,5 s
+    expect(regionProgress(3, 2, true, 5)).toBe(0.5) // emenda inválida = sem emenda
+  })
+
   it('trecho inválido = 0', () => {
     expect(regionProgress(1, 0, false)).toBe(0)
     expect(regionProgress(1, Number.POSITIVE_INFINITY, true)).toBe(0)
     expect(regionProgress(Number.NaN, 2, false)).toBe(0)
+  })
+})
+
+describe('crossfadeLoopTail (emenda cruzada da repetição de um efeito)', () => {
+  const rate = 1000
+  const n = 1000
+  /** 1 s de uma onda de 7,3 Hz: o fim não casa com o começo (repetir direto estala). */
+  const wave = (): Float32Array => Float32Array.from({ length: n }, (_, i) => Math.sin((2 * Math.PI * 7.3 * i) / rate))
+  const steps = (samples: Float32Array): number[] => Array.from(samples.slice(1), (v, i) => Math.abs(v - samples[i]))
+
+  it('a volta não salta: da última amostra para a da emenda, o passo é o da própria onda', () => {
+    const original = wave()
+    const natural = Math.max(...steps(original))
+    expect(Math.abs(original[0] - original[n - 1])).toBeGreaterThan(10 * natural) // repetir direto salta
+
+    const m = 250
+    const loop = wave()
+    crossfadeLoopTail(loop, m)
+    // Tocado: 0…n−1, depois m…n−1, m…n−1…
+    expect(Math.abs(loop[m] - loop[n - 1])).toBeLessThanOrEqual(natural * 1.0001)
+    expect(Math.max(...steps(loop))).toBeLessThan(2 * natural)
+  })
+
+  it('só mexe na emenda: o começo e o meio do trecho ficam intactos; emenda maior que a metade é limitada', () => {
+    const original = wave()
+    const loop = wave()
+    crossfadeLoopTail(loop, 250)
+    expect(loop.slice(0, n - 250)).toEqual(original.slice(0, n - 250))
+
+    const short = Float32Array.from({ length: 10 }, (_, i) => i)
+    crossfadeLoopTail(short, 50)
+    expect(Array.from(short.slice(0, 5))).toEqual([0, 1, 2, 3, 4])
+    expect(short[9]).toBeCloseTo(4, 6)
   })
 })
 

@@ -15,6 +15,11 @@ function Kbd({ children }: { children: ReactNode }) {
 const baseButton =
   'flex h-14 items-center gap-3 rounded-lg border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-35'
 
+/** Explicação embaixo do nome: some abaixo de 1366 px (fica só a tecla), para a linha caber em 1280 px. */
+function Hint({ children }: { children: ReactNode }) {
+  return <span className="hidden min-[1366px]:inline">{children}</span>
+}
+
 /** MICROFONE, ABAIXAR TUDO e PARAR TUDO — os três botões de emergência do operador. */
 export function TransportControls() {
   const ready = usePlaybackStore((s) => s.engine.ready)
@@ -55,7 +60,9 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">MICROFONE</span>
           <span className="flex items-center gap-1.5 text-xs">
-            {push ? 'Segure para abaixar a' : ducked ? 'Trilhas em' : 'Abaixa as trilhas para'} {Math.round(duckLevel * 100)}%{' '}
+            <Hint>
+              {push ? 'Segure para abaixar a' : ducked ? 'Trilhas em' : 'Abaixa as trilhas para'} {Math.round(duckLevel * 100)}%
+            </Hint>
             <Kbd>D</Kbd>
           </span>
         </span>
@@ -71,7 +78,8 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">ABAIXAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-dim">
-            Tudo some em {fadeSeconds.toLocaleString('pt-BR')} s <Kbd>F</Kbd>
+            <Hint>Tudo some em {fadeSeconds.toLocaleString('pt-BR')} s</Hint>
+            <Kbd>F</Kbd>
           </span>
         </span>
       </button>
@@ -86,7 +94,8 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-white/85">
-            Corta todo o som agora <Kbd>Shift + Esc</Kbd>
+            <Hint>Corta todo o som agora</Hint>
+            <Kbd>Shift + Esc</Kbd>
           </span>
         </span>
       </button>

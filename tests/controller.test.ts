@@ -146,6 +146,21 @@ describe('pads pelo teclado', () => {
     controller.dispatchKeyAction('selectPrev')
     expect(selected()).toBe('a')
   })
+
+  it('Ctrl+P abre o Imprimir roteiro (também no ao vivo); com outra janela ou editor aberto, só é engolido', () => {
+    useUiStore.setState({ dialog: null, editingCueId: null, editingPadId: null })
+    controller.dispatchKeyAction('print')
+    expect(useUiStore.getState().dialog).toBe('print')
+
+    useUiStore.setState({ dialog: 'shortcuts' })
+    controller.dispatchKeyAction('print')
+    expect(useUiStore.getState().dialog).toBe('shortcuts')
+
+    useUiStore.setState({ dialog: null, editingCueId: 'a' })
+    expect(controller.openPrintSheet()).toBe(false)
+    expect(useUiStore.getState().dialog).toBeNull()
+    useUiStore.setState({ editingCueId: null })
+  })
 })
 
 describe('seleção', () => {

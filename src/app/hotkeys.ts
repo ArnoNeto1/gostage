@@ -15,6 +15,7 @@ export type KeyAction =
   | 'help'
   | 'undo'
   | 'redo'
+  | 'print'
   | PadKeyAction
 
 /** Teclas dos pads do banco ativo: 1–9, 0, Q, W — e o teclado numérico como atalho extra. */
@@ -96,6 +97,10 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
   // Ctrl+Alt é o AltGr do Windows (caracteres especiais): nunca é Desfazer/Refazer.
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const letter = letterOf(e)
+    // Ctrl+P (e Ctrl+Shift+P): a impressão do navegador pausa a página inteira — emendas, contadores
+    // e atalhos param até a janela fechar — e imprimiria a tela do app. Vira o "Imprimir roteiro",
+    // que espera o silêncio. Vale com qualquer foco e janela (o controlador decide se abre).
+    if (letter === 'p') return 'print'
     if (letter === 'z' || letter === 'y') {
       if (ctx.live || ctx.focus === 'text' || e.repeat || (ctx.modalOpen && !ctx.editorOpen)) return null
       return letter === 'z' && !e.shiftKey ? 'undo' : 'redo'

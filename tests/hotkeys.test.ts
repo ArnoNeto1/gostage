@@ -201,3 +201,21 @@ describe('Desfazer e Refazer (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)', () => {
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), context({ live: true }))).toBe('panic')
   })
 })
+
+describe('Ctrl+P: nunca a impressão do navegador (ela pausa o app inteiro)', () => {
+  const ctrlP = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('KeyP', { ctrlKey: true, key: 'p', ...extra })
+
+  it('vira o Imprimir roteiro em qualquer situação: ao vivo, num campo, com janela, segurando, com Shift ou Cmd', () => {
+    expect(resolveKeyAction(ctrlP(), context())).toBe('print')
+    expect(resolveKeyAction(ctrlP(), context({ live: true }))).toBe('print')
+    expect(resolveKeyAction(ctrlP(), context({ focus: 'text', modalOpen: true, editorOpen: true }))).toBe('print')
+    expect(resolveKeyAction(ctrlP({ repeat: true }), context())).toBe('print')
+    expect(resolveKeyAction(ctrlP({ shiftKey: true, key: 'P' }), context())).toBe('print')
+    expect(resolveKeyAction(ctrlP({ ctrlKey: false, metaKey: true }), context())).toBe('print')
+  })
+
+  it('P sozinho e AltGr+P não são o atalho', () => {
+    expect(resolveKeyAction(press('KeyP', { key: 'p' }), context())).toBeNull()
+    expect(resolveKeyAction(ctrlP({ altKey: true }), context())).toBeNull()
+  })
+})

@@ -104,7 +104,7 @@ export class AudioEngine {
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
       onFollowDue: (cueId, channelId, crossfade) => this.followHandler?.(cueId, channelId, crossfade),
     })
-    this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify())
+    this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
     ctx.addEventListener('statechange', this.onStateChange)
     ctx.addEventListener('error', this.onContextError)

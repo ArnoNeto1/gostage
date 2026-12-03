@@ -1,6 +1,14 @@
 import type { Pad } from '../domain/types'
 import { FADER_RAMP, MAX_PAD_VOICES, MAX_VOICES_PER_PAD, MICRO_FADE, PAD_MIN_ATTACK } from './constants'
-import { padTriggerAction, playRegion, regionProgress, type PadAction } from './decisions'
+import {
+  crossfadeLoopTail,
+  loopCrossfadeFor,
+  padTriggerAction,
+  playRegion,
+  regionProgress,
+  type PadAction,
+  type PlayRegion,
+} from './decisions'
 import { rampTo, scheduleEndRamp } from './ramp'
 
 interface PadVoice {
@@ -10,6 +18,8 @@ interface PadVoice {
   /** Duração do trecho que a voz toca (uma volta, se repete). */
   readonly duration: number
   readonly loop: boolean
+  /** Repetindo com emenda cruzada: onde cada volta recomeça dentro do trecho (s); 0 sem emenda. */
+  readonly loopStart: number
   stopping: boolean
   /** Instante (relógio do contexto) em que a voz vai parar, se já está saindo. */
   stopAt: number
@@ -22,6 +32,15 @@ interface PadStrip {
   voices: PadVoice[]
 }
 
+/** Trecho de repetição pronto: a cópia do trecho com a emenda cruzada já feita. */
+interface LoopTake {
+  /** Trecho e emenda (em amostras) de que a cópia foi feita. */
+  readonly key: string
+  readonly buffer: AudioBuffer
+  /** Onde cada volta recomeça (s). */
+  readonly loopStart: number
+}
+
 /**
  * Bus B — pads. Cada disparo cria um AudioBufferSourceNode + envelope novos a partir de um
  * AudioBuffer já decodificado: latência mínima e polifonia real (o mesmo efeito pode se sobrepor).
@@ -31,12 +50,17 @@ export class PadPlayer {
   private readonly ctx: AudioContext
   private readonly output: AudioNode
   private readonly onChange: () => void
+  /** Emenda das repetições (s), dos ajustes do evento: a mesma das faixas do roteiro. */
+  private readonly loopCrossfade: () => number
   private readonly strips = new Map<string, PadStrip>()
+  /** Cópia do trecho com emenda, por áudio decodificado: sai da memória junto com ele. */
+  private readonly loops = new WeakMap<AudioBuffer, LoopTake>()
 
-  constructor(ctx: AudioContext, output: AudioNode, onChange: () => void) {
+  constructor(ctx: AudioContext, output: AudioNode, onChange: () => void, loopCrossfade: () => number = () => 0) {
     this.ctx = ctx
     this.output = output
     this.onChange = onChange
+    this.loopCrossfade = loopCrossfade
   }
 
   trigger(pad: Pad, buffer: AudioBuffer): PadAction {
@@ -120,7 +144,7 @@ export class PadPlayer {
     const strip = this.strips.get(padId)
     const voice = strip?.voices[strip.voices.length - 1]
     if (!voice) return -1
-    return regionProgress(this.ctx.currentTime - voice.startTime, voice.duration, voice.loop)
+    return regionProgress(this.ctx.currentTime - voice.startTime, voice.duration, voice.loop, voice.loopStart)
   }
 
   dispose(): void {
@@ -158,12 +182,21 @@ export class PadPlayer {
     const now = this.ctx.currentTime
     // Só o trecho (Começo/Fim): a voz começa no Começo e, repetindo, a volta é só o trecho.
     const region = playRegion(buffer.duration, pad.trimIn, pad.trimOut)
-    const source = new AudioBufferSourceNode(this.ctx, {
-      buffer,
-      loop: pad.loop,
-      loopStart: region.start,
-      loopEnd: region.end,
-    })
+    // Repetindo com emenda: toca a cópia do trecho com o fim já misturado ao começo.
+    const take = pad.loop ? this.loopTake(buffer, region) : null
+    const source = take
+      ? new AudioBufferSourceNode(this.ctx, {
+          buffer: take.buffer,
+          loop: true,
+          loopStart: take.loopStart,
+          loopEnd: take.buffer.duration,
+        })
+      : new AudioBufferSourceNode(this.ctx, {
+          buffer,
+          loop: pad.loop,
+          loopStart: region.start,
+          loopEnd: region.end,
+        })
     const env = new GainNode(this.ctx, { gain: 0 })
     source.connect(env)
     env.connect(strip.volume)
@@ -179,6 +212,7 @@ export class PadPlayer {
       startTime: now,
       duration: region.length,
       loop: pad.loop,
+      loopStart: take ? take.loopStart : 0,
       stopping: false,
       stopAt: Number.POSITIVE_INFINITY,
       ended: false,
@@ -186,8 +220,35 @@ export class PadPlayer {
     source.onended = () => this.cleanupVoice(strip, voice)
     strip.voices.push(voice)
     // Repetindo, toca até desligar; sem repetir, a voz para sozinha no Fim do trecho.
-    if (pad.loop) source.start(now, region.start)
+    if (take) source.start(now, 0)
+    else if (pad.loop) source.start(now, region.start)
     else source.start(now, region.start, region.length)
+  }
+
+  /**
+   * Cópia do trecho com a emenda cruzada das repetições (feita no primeiro toque e guardada até o
+   * trecho ou a emenda mudarem). `null` = emenda desligada ou trecho curto demais: repete direto.
+   */
+  private loopTake(buffer: AudioBuffer, region: PlayRegion): LoopTake | null {
+    const fade = loopCrossfadeFor(region.length, this.loopCrossfade())
+    if (!(fade > 0)) return null
+    const rate = buffer.sampleRate
+    const from = Math.round(region.start * rate)
+    const to = Math.min(buffer.length, Math.round(region.end * rate))
+    const fadeFrames = Math.round(fade * rate)
+    if (fadeFrames < 2 || to - from < 2 * fadeFrames) return null
+    const key = `${from}:${to}:${fadeFrames}`
+    const cached = this.loops.get(buffer)
+    if (cached?.key === key) return cached
+    const copy = new AudioBuffer({ length: to - from, numberOfChannels: buffer.numberOfChannels, sampleRate: rate })
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const samples = copy.getChannelData(channel)
+      samples.set(buffer.getChannelData(channel).subarray(from, to))
+      crossfadeLoopTail(samples, fadeFrames)
+    }
+    const take: LoopTake = { key, buffer: copy, loopStart: fadeFrames / rate }
+    this.loops.set(buffer, take)
+    return take
   }
 
   /** Tetos de polifonia (contra tecla presa): as vozes mais antigas saem com micro-fade. */

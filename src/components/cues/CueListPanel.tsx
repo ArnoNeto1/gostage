@@ -57,6 +57,8 @@ export function CueListPanel() {
     }
   }, [live])
 
+  const summary = `${cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, ${formatDuration(totalSeconds)} no total`
+
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
     if (!over || active.id === over.id) return
     const from = ids.indexOf(String(active.id))
@@ -103,10 +105,11 @@ export function CueListPanel() {
       {...fileDrop}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
-        <h2 className="font-display text-2xl font-semibold">Roteiro do evento</h2>
-        <span className="text-sm text-dim">
-          {cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, {formatDuration(totalSeconds)} no total
-        </span>
+        <h2 className="font-display text-2xl font-semibold" title={summary}>
+          Roteiro do evento
+        </h2>
+        {/* Em tela estreita o resumo vira dica do título: os botões cabem na mesma linha. */}
+        <span className="hidden text-sm text-dim xl:inline">{summary}</span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!live && <UndoRedoButtons />}
           {!live && <ResetPlayedButton />}
@@ -200,7 +203,8 @@ function ResetPlayedButton() {
   return (
     <TextButton
       icon={<RotateCcw size={15} aria-hidden />}
-      title="Apaga as marcas de já tocada (por exemplo, depois do ensaio)"
+      title="Limpar marcas: apaga as marcas de já tocada (por exemplo, depois do ensaio)"
+      compactBelow="wide"
       onClick={() => usePlaybackStore.getState().resetPlayed()}
     >
       Limpar marcas

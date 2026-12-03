@@ -214,7 +214,7 @@ function SettingsPanel() {
           onChange={(manualFadeOut) => update({ manualFadeOut })}
         />
         <SliderRow
-          label="Emenda das faixas que repetem"
+          label="Emenda das faixas e efeitos que repetem"
           value={settings.loopCrossfade}
           min={0}
           max={3}

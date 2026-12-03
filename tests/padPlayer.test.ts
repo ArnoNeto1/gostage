@@ -43,13 +43,15 @@ class FakeGain extends FakeNode {
 }
 
 class FakeSource extends FakeNode {
+  readonly buffer: unknown
   readonly loop: boolean
   readonly loopStart: number
   readonly loopEnd: number
   started: number[] | null = null
   onended: (() => void) | null = null
-  constructor(_ctx: unknown, options: { loop?: boolean; loopStart?: number; loopEnd?: number }) {
+  constructor(_ctx: unknown, options: { buffer?: unknown; loop?: boolean; loopStart?: number; loopEnd?: number }) {
     super()
+    this.buffer = options.buffer
     this.loop = options.loop ?? false
     this.loopStart = options.loopStart ?? 0
     this.loopEnd = options.loopEnd ?? 0
@@ -123,5 +125,89 @@ describe('PadPlayer: trecho do efeito (Começo/Fim)', () => {
     const looping = trigger({ trimIn: 1, trimOut: 3, loop: true, mode: 'toggle' }).player
     ctx.currentTime = 13
     expect(looping.progress('efeito')).toBeCloseTo(0.5)
+  })
+})
+
+/** AudioBuffer de mentira com amostras de verdade (1 canal, 100 amostras por segundo). */
+class FakeAudioBuffer {
+  readonly length: number
+  readonly numberOfChannels: number
+  readonly sampleRate: number
+  private readonly channels: Float32Array[]
+  constructor(options: { length: number; numberOfChannels: number; sampleRate: number }) {
+    this.length = options.length
+    this.numberOfChannels = options.numberOfChannels
+    this.sampleRate = options.sampleRate
+    this.channels = Array.from({ length: options.numberOfChannels }, () => new Float32Array(options.length))
+  }
+  get duration(): number {
+    return this.length / this.sampleRate
+  }
+  getChannelData(channel: number): Float32Array {
+    return this.channels[channel]
+  }
+}
+
+describe('PadPlayer: emenda cruzada ao repetir', () => {
+  /** Efeito de 8 s cujas amostras dizem a própria posição (amostra i = i). */
+  function decoded(): AudioBuffer {
+    const audio = new FakeAudioBuffer({ length: 800, numberOfChannels: 1, sampleRate: 100 })
+    audio.getChannelData(0).forEach((_, i, samples) => (samples[i] = i))
+    return audio as unknown as AudioBuffer
+  }
+
+  function triggerWithFade(fade: number, patch: Partial<Pad>, audio = decoded()) {
+    const player = new PadPlayer(
+      ctx as unknown as AudioContext,
+      new FakeNode() as unknown as AudioNode,
+      () => undefined,
+      () => fade,
+    )
+    const pad = createPad('A', 0, { id: 'efeito', assetId: 'a1', loop: true, mode: 'toggle', ...patch })
+    player.trigger(pad, audio)
+    return { player, pad, audio, source: sources[sources.length - 1] }
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal('AudioBuffer', FakeAudioBuffer)
+  })
+
+  it('toca a cópia do trecho com o fim misturado ao começo; cada volta recomeça depois da emenda', () => {
+    const { source } = triggerWithFade(1, { trimIn: 1, trimOut: 5 }) // trecho de 4 s, emenda de 1 s
+    const copy = source.buffer as FakeAudioBuffer
+    expect(copy.length).toBe(400)
+    expect(source).toMatchObject({ loop: true, loopStart: 1, loopEnd: 4 })
+    expect(source.started).toEqual([10, 0])
+    const samples = copy.getChannelData(0)
+    expect(samples[0]).toBe(100) // o trecho começa na amostra 100 do arquivo
+    expect(samples[299]).toBe(399) // antes da emenda, intacto
+    expect(Math.abs(samples[300] - 400)).toBeLessThan(2) // a emenda começa quase só com o fim…
+    expect(samples[399]).toBeCloseTo(199, 6) // …e termina só com o começo: a volta (→ amostra 100 = 200) é contínua
+    expect(samples[100]).toBe(200)
+  })
+
+  it('o mesmo trecho reaproveita a cópia; trecho mudado faz outra', () => {
+    const audio = decoded()
+    const first = triggerWithFade(1, { trimIn: 1, trimOut: 5 }, audio)
+    first.player.trigger(first.pad, audio)
+    first.player.trigger(first.pad, audio) // toggle: liga de novo
+    expect(sources.at(-1)?.buffer).toBe(first.source.buffer)
+    const other = triggerWithFade(1, { trimIn: 2, trimOut: 6 }, audio)
+    expect(other.source.buffer).not.toBe(first.source.buffer)
+  })
+
+  it('emenda desligada (0 s): repete direto o trecho do arquivo, como antes', () => {
+    const { source, audio } = triggerWithFade(0, { trimIn: 1, trimOut: 5 })
+    expect(source.buffer).toBe(audio)
+    expect(source).toMatchObject({ loop: true, loopStart: 1, loopEnd: 5 })
+    expect(source.started).toEqual([10, 1])
+  })
+
+  it('o progresso da segunda volta em diante recomeça depois da emenda', () => {
+    const { player } = triggerWithFade(1, { trimIn: 1, trimOut: 5 })
+    ctx.currentTime = 12 // 2 s: metade da primeira volta
+    expect(player.progress('efeito')).toBeCloseTo(0.5)
+    ctx.currentTime = 14.5 // 4,5 s: a segunda volta começa em 1 s → 1,5 s de 4 s
+    expect(player.progress('efeito')).toBeCloseTo(0.375)
   })
 })

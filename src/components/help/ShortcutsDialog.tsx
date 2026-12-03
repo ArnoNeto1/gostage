@@ -43,6 +43,7 @@ export function ShortcutsDialog() {
         <Group title="Edição (só no modo edição)">
           <Row keys={['Ctrl', 'Z']}>Desfazer: volta a última mudança no roteiro, nos efeitos, no nome ou nos ajustes do evento</Row>
           <Row keys={['Ctrl', 'Y']}>Refazer o que foi desfeito (também Ctrl + Shift + Z)</Row>
+          <Row keys={['Ctrl', 'P']}>Imprimir roteiro (a folha com as faixas e os efeitos)</Row>
         </Group>
       </div>
       <section className="mt-6">
@@ -61,8 +62,9 @@ export function ShortcutsDialog() {
           </li>
           <li>Ao vivo, mudar a posição de uma faixa que está tocando exige Alt + clique na barra.</li>
           <li>
-            Teclas com Ctrl, Alt ou Cmd ficam com o navegador, menos Desfazer e Refazer. Num campo de texto, o Ctrl+Z desfaz a
-            digitação do próprio campo.
+            Teclas com Ctrl, Alt ou Cmd ficam com o navegador, menos Desfazer, Refazer e Imprimir. Num campo de texto, o
+            Ctrl+Z desfaz a digitação do próprio campo. O Ctrl+P abre o Imprimir roteiro, que espera o silêncio: a impressão
+            do navegador pausaria o app inteiro.
           </li>
           <li>O volume Geral não entra no Desfazer: é ajuste da hora, não edição do evento.</li>
         </ul>

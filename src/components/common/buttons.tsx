@@ -40,6 +40,15 @@ export function IconButton({ label, onClick, children, tone = 'neutral', active,
   )
 }
 
+/** Largura de tela a partir da qual o texto do botão aparece (abaixo dela, só o ícone). */
+export type CompactBelow = 'xl' | 'wide' | '2xl'
+
+const SHOW_TEXT_FROM: Record<CompactBelow, string> = {
+  xl: 'hidden xl:inline',
+  wide: 'hidden min-[1366px]:inline',
+  '2xl': 'hidden 2xl:inline',
+}
+
 interface TextButtonProps {
   onClick: () => void
   children: ReactNode
@@ -47,19 +56,26 @@ interface TextButtonProps {
   icon?: ReactNode
   disabled?: boolean
   title?: string
+  /**
+   * Telas mais estreitas que isto (xl = 1280 px, wide = 1366 px, 2xl = 1536 px) mostram só o ícone,
+   * para o cabeçalho caber numa linha; o texto (em `children`) vira o nome do botão e a dica.
+   */
+  compactBelow?: CompactBelow
 }
 
-export function TextButton({ onClick, children, tone = 'neutral', icon, disabled, title }: TextButtonProps) {
+export function TextButton({ onClick, children, tone = 'neutral', icon, disabled, title, compactBelow }: TextButtonProps) {
+  const name = compactBelow && typeof children === 'string' ? children : undefined
   return (
     <button
       type="button"
-      title={title}
+      title={title ?? name}
+      aria-label={name}
       disabled={disabled}
       onClick={onClick}
       className={`flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-semibold transition-colors ${DISABLED} ${TONE[tone]}`}
     >
       {icon}
-      {children}
+      {compactBelow ? <span className={SHOW_TEXT_FROM[compactBelow]}>{children}</span> : children}
     </button>
   )
 }

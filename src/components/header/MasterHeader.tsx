@@ -19,10 +19,12 @@ import { VuMeter } from './VuMeter'
 export function MasterHeader() {
   return (
     <header className="shrink-0 border-b border-line bg-panel">
-      <div className="flex items-center gap-4 px-4 pt-2">
+      {/* Em telas estreitas a marca some e as peças encolhem; abaixo de ~1040 px a linha quebra em
+          vez de sobrepor o medidor ao relógio. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-2 xl:gap-x-4">
         <div className="flex min-w-0 shrink-0 items-center gap-3">
-          <span className="font-display text-2xl font-bold tracking-tight">StageCue</span>
-          <span aria-hidden className="h-5 w-px bg-line-strong" />
+          <span className="hidden font-display text-2xl font-bold tracking-tight min-[1366px]:inline">StageCue</span>
+          <span aria-hidden className="hidden h-5 w-px bg-line-strong min-[1366px]:block" />
           <EventName />
           <EventsButton />
         </div>
@@ -66,7 +68,7 @@ function EventName() {
       aria-label="Nome do evento"
       value={name}
       onChange={(event) => rename(event.target.value)}
-      className="w-52 min-w-0 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-display text-xl font-medium text-dim hover:border-line focus:border-select focus:text-ink"
+      className="w-40 min-w-0 truncate rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-display text-xl font-medium text-dim hover:border-line focus:border-select focus:text-ink xl:w-52"
     />
   )
 }
@@ -81,7 +83,7 @@ function Clock() {
     const id = window.setInterval(tick, 250)
     return () => window.clearInterval(id)
   }, [])
-  return <time ref={ref} aria-label="Hora atual" className="font-mono text-3xl font-bold tabular-nums tracking-tight" />
+  return <time ref={ref} aria-label="Hora atual" className="font-mono text-2xl font-bold tabular-nums tracking-tight xl:text-3xl" />
 }
 
 function MasterFader() {
@@ -99,7 +101,7 @@ function MasterFader() {
         value={volume}
         aria-label="Volume geral"
         onChange={(event) => update({ masterVolume: Number(event.target.value) })}
-        className="w-24"
+        className="w-20 xl:w-24"
       />
       <span className="w-16 text-right font-mono text-sm tabular-nums">
         {Number.isFinite(db) ? `${db.toFixed(1)} dB` : '−∞ dB'}
