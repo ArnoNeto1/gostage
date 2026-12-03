@@ -2,7 +2,7 @@ import { VolumeX } from 'lucide-react'
 import { cutAllInputs } from '../../app/inputActions'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useUiStore } from '../../store/uiStore'
-import { TextButton } from '../common/buttons'
+import { TONE, TextButton } from '../common/buttons'
 import { InputChannelRow } from './InputChannelRow'
 
 const CUT_ALL = 'Cortar todas as entradas'
@@ -45,7 +45,7 @@ export function InputsPanel() {
           <button
             type="button"
             onClick={add}
-            className="flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border border-line bg-panel px-3 text-sm font-semibold text-ink transition-colors hover:border-line-strong"
+            className={`flex h-8 shrink-0 items-center whitespace-nowrap rounded-md border px-3 text-sm font-semibold transition-colors ${TONE.neutral}`}
           >
             + Entrada
           </button>

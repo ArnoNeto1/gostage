@@ -7,6 +7,7 @@ import type { InputChannelState, InputMeterReading } from '../../audio/types'
 import { setInputCut, setInputVolume, swapInputDevice } from '../../app/inputActions'
 import { useFrame } from '../../hooks/useFrame'
 import { useUiStore } from '../../store/uiStore'
+import { TONE, type Tone } from '../common/buttons'
 
 const METER_FLOOR_DB = -60
 const METER_YELLOW_DB = -18
@@ -42,14 +43,8 @@ function InputMeter({ id, active }: { id: string; active: boolean }) {
   )
 }
 
-const TONE = {
-  go: 'border-go/50 bg-go/10 text-go hover:bg-go/20',
-  warn: 'border-warn/50 bg-warn/10 text-warn hover:bg-warn/20',
-  stop: 'border-stop/50 bg-stop/10 text-stop hover:bg-stop/20',
-}
-
 /** Botão da 2ª linha do canal caído: baixo, para a linha ficar compacta; o texto nunca quebra. */
-function RowButton({ tone, onClick, children }: { tone: keyof typeof TONE; onClick: () => void; children: ReactNode }) {
+function RowButton({ tone, onClick, children }: { tone: Tone; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -109,7 +104,7 @@ export function InputChannelRow({ channel, editing }: { channel: InputChannelSta
             aria-label={`Editar ${channel.name}`}
             title={`Editar ${channel.name}`}
             onClick={() => useUiStore.getState().openInputDialog({ kind: 'edit', channelId: channel.id })}
-            className="flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-ink transition-colors hover:border-line-strong"
+            className={`flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md border transition-colors ${TONE.neutral}`}
           >
             <Pencil size={14} aria-hidden />
           </button>

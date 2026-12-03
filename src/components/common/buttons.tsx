@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 
 export type Tone = 'neutral' | 'go' | 'warn' | 'stop' | 'select'
 
-const TONE: Record<Tone, string> = {
+/** Cores de cada tom (também para botões de tamanho próprio, como os da linha de uma entrada). */
+export const TONE: Record<Tone, string> = {
   neutral: 'border-line bg-panel text-ink hover:border-line-strong',
   go: 'border-go/50 bg-go/10 text-go hover:bg-go/20',
   warn: 'border-warn/50 bg-warn/10 text-warn hover:bg-warn/20',
