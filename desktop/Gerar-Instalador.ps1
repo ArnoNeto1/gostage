@@ -121,6 +121,10 @@ if (-not (Test-Path (Join-Path $app 'web\index.html'))) { throw 'A interface (we
 if (-not (Test-Path (Join-Path $app 'onnxruntime.dll'))) { throw 'O onnxruntime.dll não entrou no app.' }
 if (-not (Test-Path (Join-Path $app 'AVISOS-DE-TERCEIROS.txt'))) { throw 'Os avisos de terceiros não entraram no app.' }
 if (-not (Test-Path (Join-Path $app 'TERMOS-DE-USO.txt'))) { throw 'Os termos de uso não entraram no app.' }
+# Os termos que o instalador mostra são a licença do StageCue: o mesmo texto do LICENSE da raiz.
+$licenca = Get-Content (Join-Path $root 'LICENSE') -Raw -Encoding UTF8
+$termos = Get-Content (Join-Path $PSScriptRoot 'TERMOS-DE-USO.txt') -Raw -Encoding UTF8
+if ($licenca -ne $termos) { throw 'desktop\TERMOS-DE-USO.txt difere do LICENSE da raiz: copie o texto da licença para os termos (UTF-8 com BOM).' }
 $ia = Join-Path $app 'ia'
 New-Item -ItemType Directory -Force $ia | Out-Null
 Copy-Item $model $ia
