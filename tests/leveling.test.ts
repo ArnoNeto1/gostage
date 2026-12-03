@@ -86,6 +86,15 @@ class FakeGain extends FakeNode {
   }
 }
 
+/** Filtro do equalizador da faixa (fica entre o volume e o barramento de músicas). */
+class FakeBiquad extends FakeNode {
+  readonly gain: FakeParam
+  constructor(_ctx: unknown, options: { gain?: number } = {}) {
+    super()
+    this.gain = new FakeParam(options.gain ?? 0)
+  }
+}
+
 /** <audio> de mentira: pronto na hora, sem som. */
 class FakeAudio extends EventTarget {
   preload = ''
@@ -123,9 +132,9 @@ function setup() {
     notice: () => undefined,
     onFollowDue: () => undefined,
   })
-  /** O GainNode de volume das faixas: o que liga no barramento de músicas. */
+  /** O GainNode de volume das faixas: o que liga no equalizador da faixa (e dele ao barramento de músicas). */
   const volumeGain = (): FakeParam => {
-    const node = gains.find((g) => g.connections.includes(output))
+    const node = gains.find((g) => g.connections.some((target) => target instanceof FakeBiquad))
     if (!node) throw new Error('nenhuma faixa tocando')
     return node.gain
   }
@@ -137,6 +146,7 @@ const LOUD = { status: 'measured', lufs: -10, peak: -1 } as const // → −6 dB
 beforeEach(() => {
   gains.length = 0
   vi.stubGlobal('GainNode', FakeGain)
+  vi.stubGlobal('BiquadFilterNode', FakeBiquad)
   vi.stubGlobal('Audio', FakeAudio)
 })
 

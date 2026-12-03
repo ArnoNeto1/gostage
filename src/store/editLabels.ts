@@ -28,7 +28,24 @@ const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'fadeAllDuration',
   'manualFadeOut',
   'loopCrossfade',
+  'eq',
+  'masterEq',
 ])
+
+/** Campos com várias faixas (os equalizadores): cada faixa (Graves, Médios, Agudos) é um controle. */
+const BAND_FIELDS: ReadonlySet<string> = new Set(['eq', 'masterEq'])
+
+type Obj = Record<string, unknown>
+const isPlainObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Mesmo valor: igual, ou objeto simples com os mesmos campos iguais (o equalizador). */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (!isPlainObject(a) || !isPlainObject(b)) return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) if (!Object.is(a[key], b[key])) return false
+  return true
+}
 
 /** Nome entre aspas, curto; vazio vira "sem nome". */
 export function quoted(name: string): string {
@@ -40,25 +57,41 @@ export function quoted(name: string): string {
 /** Banco + tecla do efeito: "A1", "BQ". */
 export const padRef = (pad: Pick<Pad, 'bank' | 'slot'>): string => `${pad.bank}${padHotkey(pad.slot)}`
 
-/** Campos que mudaram (comparação rasa: faixas, efeitos e ajustes só têm valores simples). */
+/**
+ * Campos que mudaram. Comparação rasa (faixas, efeitos e ajustes só têm valores simples), menos o
+ * equalizador, comparado faixa a faixa: um objeto novo com os mesmos ganhos não é mudança.
+ */
 export function changedFields<T extends object>(before: T, after: T): Array<keyof T> {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)] as Array<keyof T>)
-  return [...keys].filter((key) => !Object.is(before[key], after[key]))
+  return [...keys].filter((key) => !sameValue(before[key], after[key]))
 }
 
-/** Chave de agrupamento: só para a edição contínua de um campo só. */
-function groupKey(target: string, changed: readonly PropertyKey[]): string | undefined {
+/** As faixas de um equalizador (`{}` se o campo não existe). */
+function bandsOf(owner: object | undefined, field: string): Obj {
+  const value = (owner as Obj | undefined)?.[field]
+  return isPlainObject(value) ? value : {}
+}
+
+/**
+ * Chave de agrupamento: só para a edição contínua de um campo só. No equalizador, cada faixa é um
+ * controle: arrastar uma vira um passo; mexer em mais de uma de uma vez (Zerar) é um clique, um
+ * passo próprio. `before`/`after` são o alvo antes e depois (para saber qual faixa mudou).
+ */
+function groupKey(target: string, changed: readonly PropertyKey[], before?: object, after?: object): string | undefined {
   if (changed.length !== 1) return undefined
   const field = String(changed[0])
-  return CONTINUOUS_FIELDS.has(field) ? `${target}:${field}` : undefined
+  if (!CONTINUOUS_FIELDS.has(field)) return undefined
+  if (!BAND_FIELDS.has(field)) return `${target}:${field}`
+  const bands = changedFields(bandsOf(before, field), bandsOf(after, field))
+  return bands.length === 1 ? `${target}:${field}.${bands[0]}` : undefined
 }
 
 const verbFor = (changed: readonly PropertyKey[]): string =>
   changed.length === 1 && changed[0] === 'name' ? 'Renomear' : 'Editar'
 
 /** Edição de uma faixa (pelo nome de antes): "Editar faixa “Entrada”", "Renomear faixa “Hino”". */
-export function cueEdit(cue: Cue, changed: ReadonlyArray<keyof Cue>): EditInfo {
-  return { label: `${verbFor(changed)} faixa ${quoted(cue.name)}`, key: groupKey(`faixa:${cue.id}`, changed) }
+export function cueEdit(cue: Cue, changed: ReadonlyArray<keyof Cue>, next?: Cue): EditInfo {
+  return { label: `${verbFor(changed)} faixa ${quoted(cue.name)}`, key: groupKey(`faixa:${cue.id}`, changed, cue, next) }
 }
 
 /** Edição de um efeito existente: trocar o áudio, renomear ou editar. */
@@ -68,7 +101,11 @@ export function padEdit(pad: Pad, changed: ReadonlyArray<keyof Pad>): EditInfo {
 }
 
 /** Ajustes do evento. O volume Geral é operação ao vivo, não edição: sozinho, não vira passo (`null`). */
-export function settingsEdit(changed: ReadonlyArray<keyof ProjectSettings>): EditInfo | null {
+export function settingsEdit(
+  changed: ReadonlyArray<keyof ProjectSettings>,
+  before?: ProjectSettings,
+  after?: ProjectSettings,
+): EditInfo | null {
   const edited = changed.filter((field) => field !== 'masterVolume')
-  return edited.length === 0 ? null : { label: 'Ajustes do evento', key: groupKey('ajustes', edited) }
+  return edited.length === 0 ? null : { label: 'Ajustes do evento', key: groupKey('ajustes', edited, before, after) }
 }

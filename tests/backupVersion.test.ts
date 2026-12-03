@@ -8,13 +8,14 @@ import { createCue, createPad, createProject } from '../src/domain/defaults'
 import type { AssetRecord, Project } from '../src/domain/types'
 import { putAsset, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb } from '../src/persistence/db'
-import { listProjects, saveProject } from '../src/persistence/projectRepo'
+import { getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
 
-// Versão da cópia de segurança. A v0.3.0 grava 2 (efeitos com corte) e lê 1 e 2. A v0.2.0 recusa
-// cópia com versão maior que 1: com a 2, avisa "versão mais nova" em vez de importar calada e
-// perder o corte dos efeitos.
+// Versão da cópia de segurança. A v0.4.0 grava 3 (equalizador nas faixas e no Geral) e lê 1 a 3.
+// A v0.3.0 recusa cópia com versão maior que 2: com a 3, avisa "versão mais nova" em vez de importar
+// calada e perder o equalizador. A v0.2.0 (que lê só a 1) faz o mesmo com a 2 e a 3.
 
 const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do StageCue. Atualize o app para importá-la.'
+const FLAT = { low: 0, mid: 0, high: 0 }
 
 afterEach(async () => {
   await closeDb()
@@ -35,11 +36,12 @@ function audio(id: string, projectId: string): AssetRecord {
   }
 }
 
-/** Evento com uma faixa e um efeito cortado (Começo 0,5 s, Fim 2,5 s). */
+/** Evento com uma faixa equalizada, o Geral equalizado e um efeito cortado (Começo 0,5 s, Fim 2,5 s). */
 function event(): Project {
   const project = createProject('Formatura')
-  project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }))
+  project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', eq: { low: 3, mid: -1.5, high: 0 } }))
   project.pads.push(createPad('A', 0, { name: 'Sino', assetId: 'a2', trimIn: 0.5, trimOut: 2.5 }))
+  project.settings.masterEq = { low: -2, mid: 0, high: 1.5 }
   return project
 }
 
@@ -49,10 +51,21 @@ function manifestJson(project: Project, version: unknown): Record<string, unknow
   return { ...JSON.parse(JSON.stringify(buildManifest(project, metas))), version }
 }
 
-/** A cópia como a v0.2.0 gravava: versão 1 e efeitos sem os campos do corte. */
+type SavedProject = { cues: Record<string, unknown>[]; pads: Record<string, unknown>[]; settings: Record<string, unknown> }
+
+/** A cópia como a v0.3.0 gravava: versão 2, sem os campos do equalizador. */
+function fromV030(project: Project): Record<string, unknown> {
+  const manifest = manifestJson(project, 2)
+  const saved = manifest.project as SavedProject
+  for (const cue of saved.cues) delete cue.eq
+  delete saved.settings.masterEq
+  return manifest
+}
+
+/** A cópia como a v0.2.0 gravava: versão 1, sem equalizador e com efeitos sem os campos do corte. */
 function fromV020(project: Project): Record<string, unknown> {
-  const manifest = manifestJson(project, 1)
-  const saved = manifest.project as { pads: Record<string, unknown>[] }
+  const manifest: Record<string, unknown> = { ...fromV030(project), version: 1 }
+  const saved = manifest.project as SavedProject
   for (const pad of saved.pads) {
     delete pad.trimIn
     delete pad.trimOut
@@ -69,9 +82,9 @@ async function zipOf(manifest: unknown): Promise<Blob> {
 }
 
 describe('versão da cópia de segurança', () => {
-  it('a cópia nova sai com a versão 2', async () => {
-    expect(BACKUP_VERSION).toBe(2)
-    expect(buildManifest(event(), []).version).toBe(2)
+  it('a cópia nova sai com a versão 3, levando o equalizador', async () => {
+    expect(BACKUP_VERSION).toBe(3)
+    expect(buildManifest(event(), []).version).toBe(3)
 
     // O arquivo exportado de verdade também.
     const project = event()
@@ -79,36 +92,57 @@ describe('versão da cópia de segurança', () => {
     await putAsset(audio('a1', project.id))
     await putAsset(audio('a2', project.id))
     const zip = await JSZip.loadAsync(await (await exportProjectZip(project.id)).arrayBuffer())
-    const manifest = JSON.parse((await zip.file(MANIFEST_PATH)?.async('string')) ?? '{}') as { version?: unknown }
-    expect(manifest.version).toBe(2)
+    const manifest = JSON.parse((await zip.file(MANIFEST_PATH)?.async('string')) ?? '{}') as {
+      version?: unknown
+      project?: SavedProject
+    }
+    expect(manifest.version).toBe(3)
+    expect(manifest.project?.cues[0].eq).toEqual({ low: 3, mid: -1.5, high: 0 })
+    expect(manifest.project?.settings.masterEq).toEqual({ low: -2, mid: 0, high: 1.5 })
   })
 
-  it('lê a versão 2 com o corte dos efeitos', async () => {
-    const parsed = parseManifest(manifestJson(event(), 2))
-    expect(parsed.ok).toBe(true)
+  it('lê a versão 3 com o equalizador das faixas e do Geral (e o guarda no banco)', async () => {
+    expect(parseManifest(manifestJson(event(), 3)).ok).toBe(true)
 
-    const result = await importProjectZip(await zipOf(manifestJson(event(), 2)))
+    const result = await importProjectZip(await zipOf(manifestJson(event(), 3)))
+    expect(result.project.cues[0].eq).toEqual({ low: 3, mid: -1.5, high: 0 })
+    expect(result.project.settings.masterEq).toEqual({ low: -2, mid: 0, high: 1.5 })
+    expect(result.project.pads[0]).toMatchObject({ name: 'Sino', trimIn: 0.5, trimOut: 2.5 })
+    expect(result).toMatchObject({ audioCount: 2, missingAudio: 0 })
+    const saved = await getProject(result.project.id)
+    expect(saved?.cues[0].eq).toEqual({ low: 3, mid: -1.5, high: 0 })
+    expect(saved?.settings.masterEq).toEqual({ low: -2, mid: 0, high: 1.5 })
+  })
+
+  it('lê a versão 2 (v0.3.0): sem equalizador, faixas e Geral abrem em 0 dB; o corte dos efeitos fica', async () => {
+    expect(parseManifest(fromV030(event())).ok).toBe(true)
+
+    const result = await importProjectZip(await zipOf(fromV030(event())))
+    expect(result.project.cues[0]).toMatchObject({ name: 'Entrada', eq: FLAT })
+    expect(result.project.settings.masterEq).toEqual(FLAT)
     expect(result.project.pads[0]).toMatchObject({ name: 'Sino', trimIn: 0.5, trimOut: 2.5 })
     expect(result).toMatchObject({ audioCount: 2, missingAudio: 0 })
   })
 
-  it('lê a versão 1 (v0.2.0): o efeito sem corte toca inteiro', async () => {
+  it('lê a versão 1 (v0.2.0): o efeito sem corte toca inteiro e o equalizador fica em 0 dB', async () => {
     expect(parseManifest(fromV020(event())).ok).toBe(true)
 
     const result = await importProjectZip(await zipOf(fromV020(event())))
     expect(result.project.pads[0]).toMatchObject({ name: 'Sino', trimIn: 0, trimOut: null })
     expect(result.project.cues.map((cue) => cue.name)).toEqual(['Entrada'])
+    expect(result.project.cues[0].eq).toEqual(FLAT)
+    expect(result.project.settings.masterEq).toEqual(FLAT)
     expect(result).toMatchObject({ audioCount: 2, missingAudio: 0 })
   })
 
-  it('recusa a versão 3 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 3))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 3)))).rejects.toThrow(TOO_NEW)
+  it('recusa a versão 4 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 4))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 4)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 
   it('versão que nunca existiu (0, negativa, quebrada, texto) não é cópia do StageCue', () => {
-    for (const version of [0, -1, 1.5, '2', null, Number.NaN]) {
+    for (const version of [0, -1, 1.5, 2.5, '3', null, Number.NaN]) {
       expect(parseManifest(manifestJson(event(), version)), String(version)).toEqual({
         ok: false,
         error: expect.stringContaining('não é uma cópia de segurança'),

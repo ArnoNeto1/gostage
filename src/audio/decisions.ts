@@ -1,3 +1,4 @@
+import { FLAT_EQ } from '../domain/defaults'
 import type { AssetLoudness, Cue, Pad, PadMode, TransitionMode } from '../domain/types'
 import { LEVELING, PAD_MAX_SECONDS, PAD_UNKNOWN_MAX_BYTES } from './constants'
 import type { OutputDevice, PreviewPart, PreviewRoute } from './types'
@@ -171,7 +172,8 @@ export function buildPreviewCue(cue: Cue, part: PreviewPart, seconds: number, du
 
 /**
  * Cue temporária montada de um efeito, para a prévia do editor de efeito (que toca na PreviewOutput,
- * como a das faixas): mesmo id (a prévia vira `preview:<id do efeito>`), áudio, corte e volume.
+ * como a das faixas): mesmo id (a prévia vira `preview:<id do efeito>`), áudio, corte e volume. Efeito
+ * não tem equalizador próprio (só o do Geral, nas caixas do evento).
  */
 export function padPreviewCue(pad: Pad): Cue {
   return {
@@ -190,6 +192,7 @@ export function padPreviewCue(pad: Pad): Cue {
     crossfadeDuration: 0.5,
     autoFollow: false,
     autoFollowSeconds: 1,
+    eq: FLAT_EQ,
   }
 }
 

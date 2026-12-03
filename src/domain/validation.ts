@@ -3,6 +3,7 @@ import type {
   AssetLoudness,
   Cue,
   DuckMode,
+  EqBands,
   Pad,
   PadBank,
   PadMode,
@@ -73,7 +74,12 @@ export const LIMITS = {
   loudness: [-70, 20],
   /** Pico de amostra medido (dBFS); arquivos em ponto flutuante podem passar de 0. */
   peak: [-120, 40],
+  /** Ganho de cada faixa do equalizador (dB). */
+  eqGain: [-12, 12],
 } as const satisfies Record<string, Range>
+
+/** Passo do equalizador (dB): o mesmo dos controles. */
+export const EQ_STEP = 0.5
 
 /** Menor região tocável entre Trim In e Trim Out (s). */
 export const MIN_REGION = 0.1
@@ -101,6 +107,33 @@ function normalizeTrim(trimIn: number, trimOut: number | null): { trimIn: number
   return { trimIn: start, trimOut: end }
 }
 
+/**
+ * Ganho de uma faixa do equalizador: no passo de 0,5 dB e dentro de ±12 dB. O que não for número
+ * finito vira 0 dB (o som como está), nunca um extremo.
+ */
+function eqGain(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  // `|| 0`: −0 vira 0 (senão apareceria "−0 dB" e contaria como mudança).
+  return Math.round(clampTo(value, LIMITS.eqGain) / EQ_STEP) * EQ_STEP || 0
+}
+
+/** Equalizador nos limites e no passo. Se já estava certo, volta o mesmo objeto. */
+export function normalizeEq(eq: EqBands): EqBands {
+  const source: Partial<EqBands> = eq ?? {}
+  const low = eqGain(source.low)
+  const mid = eqGain(source.mid)
+  const high = eqGain(source.high)
+  return Object.is(low, source.low) && Object.is(mid, source.mid) && Object.is(high, source.high)
+    ? eq
+    : { low, mid, high }
+}
+
+/** Equalizador zerado (o som como está)? */
+export const isFlatEq = (eq: EqBands): boolean => eq.low === 0 && eq.mid === 0 && eq.high === 0
+
+/** Os mesmos ganhos nas três faixas? */
+export const sameEq = (a: EqBands, b: EqBands): boolean => a.low === b.low && a.mid === b.mid && a.high === b.high
+
 export function normalizeCue(cue: Cue): Cue {
   return {
     ...cue,
@@ -113,6 +146,7 @@ export function normalizeCue(cue: Cue): Cue {
     crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
     autoFollow: cue.autoFollow === true,
     autoFollowSeconds: clampTo(cue.autoFollowSeconds, LIMITS.autoFollow),
+    eq: normalizeEq(cue.eq),
   }
 }
 
@@ -140,6 +174,7 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
     loopCrossfade: clampTo(s.loopCrossfade, LIMITS.loopCrossfade),
     // Só um `true` explícito liga: nada de nivelar (mudar volumes do show) sem o operador pedir.
     levelMusic: s.levelMusic === true,
+    masterEq: normalizeEq(s.masterEq),
   }
 }
 
@@ -177,6 +212,15 @@ function readOneOf<T extends string>(o: Obj, key: string, allowed: readonly T[],
   return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback
 }
 
+/**
+ * Equalizador vindo de fora (banco, cópia de segurança): só as três faixas. Evento de versão
+ * anterior (sem o campo) ou valor estranho = 0 dB: o som continua como estava.
+ */
+export function sanitizeEq(raw: unknown): EqBands {
+  const o = isObj(raw) ? raw : {}
+  return { low: eqGain(o.low), mid: eqGain(o.mid), high: eqGain(o.high) }
+}
+
 export function sanitizeCue(raw: unknown): Cue | null {
   if (!isObj(raw)) return null
   const base = createCue()
@@ -196,6 +240,7 @@ export function sanitizeCue(raw: unknown): Cue | null {
     crossfadeDuration: readNum(raw, 'crossfadeDuration', base.crossfadeDuration),
     autoFollow: readBool(raw, 'autoFollow', false),
     autoFollowSeconds: readNum(raw, 'autoFollowSeconds', base.autoFollowSeconds),
+    eq: sanitizeEq(raw.eq),
   })
 }
 
@@ -238,6 +283,7 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     // das músicas (os efeitos não), e o equilíbrio acertado no ensaio mudaria sem o operador mexer.
     // Só evento novo (createProject) nasce ligado.
     levelMusic: readBool(o, 'levelMusic', false),
+    masterEq: sanitizeEq(o.masterEq),
   })
 }
 

@@ -21,6 +21,7 @@ import { createChannelTiming, type ChannelInfo } from '../../audio/types'
 import { playNow, selectCue } from '../../app/controller'
 import { TAGS } from '../../domain/defaults'
 import type { Cue } from '../../domain/types'
+import { isFlatEq } from '../../domain/validation'
 import { useChannelTimeline } from '../../hooks/useChannelTimeline'
 import { useCueChannels } from '../../hooks/useCueChannels'
 import { formatDuration } from '../../lib/time'
@@ -28,6 +29,7 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
+import { describeEq } from '../common/EqFields'
 
 type RowStatus = 'ready' | 'next' | 'noAudio' | 'loading' | 'playing' | 'fading' | 'paused' | 'played'
 
@@ -178,9 +180,9 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
   )
 })
 
-function Badge({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+function Badge({ icon, title, children }: { icon?: ReactNode; title?: string; children: ReactNode }) {
   return (
-    <span className="flex shrink-0 items-center gap-1 rounded bg-base/70 px-1.5 py-0.5 text-dim ring-1 ring-line">
+    <span title={title} className="flex shrink-0 items-center gap-1 rounded bg-base/70 px-1.5 py-0.5 text-dim ring-1 ring-line">
       {icon}
       {children}
     </span>
@@ -194,6 +196,12 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
         {tagLabel}
       </span>
+      {/* Logo depois da etiqueta: estreito, e a fileira corta o que não cabe (os últimos selos). */}
+      {!isFlatEq(cue.eq) && (
+        <Badge title={`Equalizador: ${describeEq(cue.eq)}`}>
+          EQ<span className="sr-only"> (equalizador: {describeEq(cue.eq)})</span>
+        </Badge>
+      )}
       {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Repetir</Badge>}
       {cue.autoFollow && !cue.loop && (
         <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(cue.autoFollowSeconds)}</Badge>

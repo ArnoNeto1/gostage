@@ -1,4 +1,4 @@
-import type { Cue } from '../domain/types'
+import type { Cue, EqBands } from '../domain/types'
 import type { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, MICRO_FADE, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
@@ -197,6 +197,11 @@ export class PreviewOutput {
   /** "Nivelar o volume das músicas" mudou: a prévia no fone acompanha, em rampa. */
   refreshLeveling(): void {
     this.phones?.player.refreshLeveling()
+  }
+
+  /** Equalizador da faixa mudou no editor: a prévia dela no fone acompanha, em rampa. */
+  setCueEq(cueId: string, eq: EqBands): void {
+    this.phones?.player.setCueEq(cueId, eq)
   }
 
   /** Descarte do motor (HMR/testes): fecha o fone na hora. */

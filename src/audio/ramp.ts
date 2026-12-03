@@ -22,11 +22,26 @@ export function rampTo(
   minDuration: number = MICRO_FADE,
 ): number {
   const safeTarget = Number.isFinite(target) ? Math.max(0, target) : 0
+  return rampParam(param, safeTarget, duration, now, minDuration)
+}
+
+/**
+ * A mesma rampa de `rampTo`, para parâmetros que não são volume e podem ser negativos (ex.: o ganho
+ * em dB de um filtro do equalizador). Alvo que não é número finito: fica no valor atual.
+ * @returns instante (relógio do AudioContext) em que a rampa termina.
+ */
+export function rampParam(
+  param: RampableParam,
+  target: number,
+  duration: number,
+  now: number,
+  minDuration: number = MICRO_FADE,
+): number {
   const dur = Math.max(Number.isFinite(duration) ? duration : 0, minDuration)
   const current = param.value
   param.cancelScheduledValues(now)
   param.setValueAtTime(current, now)
-  param.linearRampToValueAtTime(safeTarget, now + dur)
+  param.linearRampToValueAtTime(Number.isFinite(target) ? target : current, now + dur)
   return now + dur
 }
 

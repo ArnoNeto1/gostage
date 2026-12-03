@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS } from '../domain/defaults'
-import type { Cue, Pad, ProjectSettings } from '../domain/types'
+import type { Cue, EqBands, Pad, ProjectSettings } from '../domain/types'
 import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
@@ -92,7 +92,7 @@ export class AudioEngine {
 
   private async doActivate(): Promise<void> {
     const ctx = new AudioContext({ latencyHint: 'interactive' })
-    const chain = createMasterChain(ctx, this.settings.masterVolume)
+    const chain = createMasterChain(ctx, this.settings.masterVolume, this.settings.masterEq)
     this.ctx = ctx
     this.chain = chain
     this.cues = new CuePlayer({
@@ -140,6 +140,8 @@ export class AudioEngine {
     if (prev.masterVolume !== next.masterVolume) {
       rampTo(chain.masterGain.gain, next.masterVolume, FADER_RAMP, now, FADER_RAMP)
     }
+    // Equalizador do Geral (som da sala): só as faixas que mudaram, em rampa curta.
+    chain.eq.set(next.masterEq, now)
     if (this.duckActive && prev.duckLevel !== next.duckLevel) {
       rampTo(chain.duckGain.gain, next.duckLevel, FADER_RAMP * 4, now)
     }
@@ -211,6 +213,12 @@ export class AudioEngine {
 
   stopCue(cueId: string): void {
     this.cues?.stopCue(cueId)
+  }
+
+  /** Equalizador de uma faixa mudou (editor, Desfazer/Refazer): vale já para os disparos e a prévia dela. */
+  setCueEq(cueId: string, eq: EqBands): void {
+    this.cues?.setCueEq(cueId, eq)
+    this.preview.setCueEq(cueId, eq)
   }
 
   /** Canal do roteiro ou da prévia no fone (ids de canal são únicos entre os dois). */

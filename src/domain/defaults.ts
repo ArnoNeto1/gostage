@@ -1,5 +1,5 @@
 import { newId } from '../lib/ids'
-import type { Cue, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
+import type { Cue, EqBand, EqBands, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
 
 export const SCHEMA_VERSION = 1 as const
 
@@ -38,6 +38,18 @@ export const PAD_MODE_LABEL: Readonly<Record<PadMode, string>> = {
   toggle: 'Liga-desliga',
 }
 
+/** Equalizador zerado: o som como está. */
+export const FLAT_EQ: Readonly<EqBands> = Object.freeze({ low: 0, mid: 0, high: 0 })
+
+/** Faixas do equalizador, na ordem do sinal e da tela. */
+export const EQ_BAND_IDS: readonly EqBand[] = ['low', 'mid', 'high']
+
+export const EQ_BAND_LABEL: Readonly<Record<EqBand, string>> = {
+  low: 'Graves',
+  mid: 'Médios',
+  high: 'Agudos',
+}
+
 export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   masterVolume: 1,
   duckLevel: 0.18,
@@ -48,6 +60,7 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   manualFadeOut: 2.5,
   loopCrossfade: 1,
   levelMusic: true,
+  masterEq: FLAT_EQ,
 }
 
 export function padHotkey(slot: number): string {
@@ -71,6 +84,7 @@ export function createCue(partial: Partial<Cue> = {}): Cue {
     crossfadeDuration: 3,
     autoFollow: false,
     autoFollowSeconds: 6,
+    eq: { ...FLAT_EQ },
     ...partial,
   }
 }
@@ -104,6 +118,6 @@ export function createProject(name: string): Project {
     updatedAt: now,
     cues: [],
     pads: [],
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, masterEq: { ...FLAT_EQ } },
   }
 }

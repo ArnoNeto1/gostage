@@ -9,12 +9,15 @@ import { newId } from '../lib/ids'
 
 export const BACKUP_FORMAT = 'stagecue-backup'
 /**
- * Versão do manifesto. 2 (v0.3.0): os efeitos ganharam corte (Começo/Fim). Uma versão do app recusa
- * cópia com versão maior que a dela ("versão mais nova"): com 1, a v0.2.0 importaria esta cópia
- * calada e perderia o corte dos efeitos.
+ * Versão do manifesto. 2 (v0.3.0): os efeitos ganharam corte (Começo/Fim). 3 (v0.4.0): equalizador
+ * nas faixas e no Geral. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
+ * nova"): com 2, a v0.3.0 importaria esta cópia calada e perderia o equalizador.
  */
-export const BACKUP_VERSION = 2
-/** A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). */
+export const BACKUP_VERSION = 3
+/**
+ * A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). Cópia 1 ou 2
+ * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
+ */
 const OLDEST_BACKUP_VERSION = 1
 export const BACKUP_EXTENSION = '.stagecue.zip'
 export const MANIFEST_PATH = 'stagecue.json'
@@ -126,7 +129,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   const version = raw.version
   if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
   if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
-  // Só as versões que existem (1 e 2): 0, negativa ou quebrada não é cópia do StageCue.
+  // Só as versões que existem (1 a 3): 0, negativa ou quebrada não é cópia do StageCue.
   if (!Number.isInteger(version) || version < OLDEST_BACKUP_VERSION) return { ok: false, error: NOT_A_BACKUP }
 
   const rawProject = raw.project

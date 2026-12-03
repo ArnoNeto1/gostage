@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
+import type { EqBands } from '../src/domain/types'
 import {
   clamp,
   guessAudioMime,
   isAcceptedAudioFile,
+  isFlatEq,
   normalizeCue,
+  normalizeEq,
   normalizePad,
   normalizeSettings,
+  sameEq,
+  sanitizeCue,
+  sanitizeEq,
   sanitizeLoudness,
   sanitizePad,
   sanitizeProject,
@@ -169,5 +175,62 @@ describe('nivelar o volume das músicas (campos novos)', () => {
     expect(sanitizeLoudness({ status: 'measured', lufs: -10 })).toBeNull()
     expect(sanitizeLoudness({ status: 'medindo' })).toBeNull()
     expect(sanitizeLoudness([1, 2])).toBeNull()
+  })
+})
+
+describe('equalizador (campos novos)', () => {
+  const FLAT: EqBands = { low: 0, mid: 0, high: 0 }
+
+  it('faixa nova e evento novo nascem zerados; valores válidos passam intactos pelo banco e pela cópia', () => {
+    expect(createCue().eq).toEqual(FLAT)
+    expect(createProject('x').settings.masterEq).toEqual(FLAT)
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Hino', eq: { low: 3, mid: -4.5, high: 12 } }))
+    project.settings.masterEq = { low: -12, mid: 0.5, high: 0 }
+    expect(sanitizeProject(structuredClone(project))).toEqual(project)
+  })
+
+  it('evento de versão anterior (sem os campos): faixas e Geral em 0 dB, o som como estava', () => {
+    const antigo = sanitizeProject({
+      id: 'p1',
+      name: 'Antigo',
+      cues: [{ id: 'c1', name: 'Entrada' }],
+      settings: { masterVolume: 0.8 },
+    })
+    expect(antigo?.cues[0].eq).toEqual(FLAT)
+    expect(antigo?.settings.masterEq).toEqual(FLAT)
+    expect(sanitizeSettings(undefined).masterEq).toEqual(FLAT)
+  })
+
+  it('inválido vira 0 dB (nunca um extremo); fora de ±12 dB vai ao limite; fora do passo, ao 0,5 dB mais perto', () => {
+    expect(sanitizeEq({ low: 'alto', mid: null, high: Number.NaN })).toEqual(FLAT)
+    expect(sanitizeEq({ low: Number.POSITIVE_INFINITY, mid: true, high: [3] })).toEqual(FLAT)
+    expect(sanitizeEq({ low: 40, mid: -99, high: 3.3 })).toEqual({ low: 12, mid: -12, high: 3.5 })
+    expect(sanitizeEq([1, 2, 3])).toEqual(FLAT)
+    expect(sanitizeEq('zerado')).toEqual(FLAT)
+    expect(sanitizeEq({ low: 1, mid: 2, high: 3, extra: 9 })).toEqual({ low: 1, mid: 2, high: 3 })
+    expect(Object.is(sanitizeEq({ low: -0.1, mid: 0, high: 0 }).low, 0)).toBe(true) // nada de "−0 dB"
+    expect(sanitizeCue({ id: 'c1', name: 'Hino', eq: { low: 20, mid: 'x' } })?.eq).toEqual({ low: 12, mid: 0, high: 0 })
+    expect(sanitizeSettings({ masterEq: { high: -30 } }).masterEq).toEqual({ low: 0, mid: 0, high: -12 })
+  })
+
+  it('normalização (o que o app grava): limites e passo; já certo, volta o mesmo objeto', () => {
+    expect(normalizeCue(createCue({ eq: { low: 13, mid: -0.26, high: 0 } })).eq).toEqual({ low: 12, mid: -0.5, high: 0 })
+    const settings = createProject('x').settings
+    expect(normalizeSettings({ ...settings, masterEq: { low: 0, mid: 0, high: -13 } }).masterEq).toEqual({
+      low: 0,
+      mid: 0,
+      high: -12,
+    })
+    const eq = { low: 3, mid: -1.5, high: 0 }
+    expect(normalizeEq(eq)).toBe(eq)
+    expect(normalizeEq(undefined as unknown as EqBands)).toEqual(FLAT)
+  })
+
+  it('zerado e iguais', () => {
+    expect(isFlatEq(FLAT)).toBe(true)
+    expect(isFlatEq({ low: 0, mid: 0.5, high: 0 })).toBe(false)
+    expect(sameEq({ low: 1, mid: 2, high: 3 }, { low: 1, mid: 2, high: 3 })).toBe(true)
+    expect(sameEq({ low: 1, mid: 2, high: 3 }, { low: 1, mid: 2, high: 0 })).toBe(false)
   })
 })

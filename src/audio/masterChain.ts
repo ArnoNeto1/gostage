@@ -1,5 +1,7 @@
+import type { EqBands } from '../domain/types'
 import { CLIP_THRESHOLD, LIMITER, METER_FFT_SIZE } from './constants'
 import { limiterMakeupDb, safetyClipCurve } from './dynamics'
+import { createEqChain, type EqChain } from './eq'
 import { computeLevels, dbToLin, type LevelReading } from './metering'
 import type { MeterReading } from './types'
 
@@ -8,6 +10,8 @@ export interface MasterChain {
   duckGain: GainNode
   sfxBus: GainNode
   masterGain: GainNode
+  /** Equalizador do Geral (som da sala): faixas e efeitos, antes do limitador. */
+  eq: EqChain
   limiter: DynamicsCompressorNode
   analyserL: AnalyserNode
   analyserR: AnalyserNode
@@ -20,15 +24,17 @@ export interface MasterChain {
  * Cadeia master:
  * ```
  * musicBus → duckGain ┐
- * sfxBus ─────────────┴→ masterGain (2 canais) → limiter → makeupTrim → safety → destination
- *                                                                          └→ splitter → analyser L / R
+ * sfxBus ─────────────┴→ masterGain (2 canais) → eq → limiter → makeupTrim → safety → destination
+ *                                                                               └→ splitter → analyser L / R
  * ```
+ * - eq: equalizador do Geral (graves, médios, agudos), o acerto do som da sala; a prévia no fone
+ *   tem contexto próprio e não passa por ele;
  * - limiter: DynamicsCompressor com os parâmetros da spec (−1 dB, knee 0, 20:1, 2 ms / 100 ms);
  * - makeupTrim: desfaz o ganho de compensação automático do compressor (teto volta a −1 dBFS);
  * - safety: clipper suave — última barreira, nada passa de ≈ −0,09 dBFS.
  * Os medidores leem o sinal final (o que vai para as caixas).
  */
-export function createMasterChain(ctx: AudioContext, masterVolume: number): MasterChain {
+export function createMasterChain(ctx: AudioContext, masterVolume: number, masterEq: EqBands): MasterChain {
   const musicBus = new GainNode(ctx, { gain: 1 })
   const duckGain = new GainNode(ctx, { gain: 1 })
   const sfxBus = new GainNode(ctx, { gain: 1 })
@@ -39,6 +45,7 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number): Mast
     channelCountMode: 'explicit',
     channelInterpretation: 'speakers',
   })
+  const eq = createEqChain(ctx, masterEq)
   const limiter = new DynamicsCompressorNode(ctx, { ...LIMITER })
   const makeupTrim = new GainNode(ctx, { gain: dbToLin(-limiterMakeupDb(LIMITER.threshold, LIMITER.ratio)) })
   const safety = new WaveShaperNode(ctx, { curve: safetyClipCurve(), oversample: 'none' })
@@ -49,7 +56,8 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number): Mast
   musicBus.connect(duckGain)
   duckGain.connect(masterGain)
   sfxBus.connect(masterGain)
-  masterGain.connect(limiter)
+  masterGain.connect(eq.input)
+  eq.output.connect(limiter)
   limiter.connect(makeupTrim)
   makeupTrim.connect(safety)
   safety.connect(ctx.destination)
@@ -70,6 +78,7 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number): Mast
     duckGain,
     sfxBus,
     masterGain,
+    eq,
     limiter,
     analyserL,
     analyserR,
@@ -88,6 +97,7 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number): Mast
     },
     dispose() {
       for (const node of nodes) node.disconnect()
+      eq.disconnect()
     },
   }
 }

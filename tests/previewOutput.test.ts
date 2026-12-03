@@ -43,6 +43,15 @@ class FakeGain extends FakeNode {
   }
 }
 
+/** Filtro do equalizador da faixa (cada canal tem os seus, no contexto em que toca). */
+class FakeBiquad extends FakeNode {
+  readonly gain: FakeParam
+  constructor(_ctx: unknown, options: { gain?: number } = {}) {
+    super()
+    this.gain = new FakeParam(options.gain ?? 0)
+  }
+}
+
 /** O teste decide se o próximo setSinkId abre o fone, falha ou demora. */
 let sinkResult: () => Promise<void> = () => Promise.resolve()
 const contexts: FakeContext[] = []
@@ -137,6 +146,7 @@ beforeEach(() => {
   sinkResult = () => Promise.resolve()
   vi.stubGlobal('AudioContext', FakeContext)
   vi.stubGlobal('GainNode', FakeGain)
+  vi.stubGlobal('BiquadFilterNode', FakeBiquad)
   vi.stubGlobal('Audio', FakeAudio)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
 })

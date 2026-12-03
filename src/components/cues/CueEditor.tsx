@@ -10,6 +10,7 @@ import { useLoudnessQueue } from '../../services/loudnessQueue'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
+import { EqFields } from '../common/EqFields'
 import {
   AudioFileField,
   ChoiceCards,
@@ -161,6 +162,8 @@ export function CueEditor() {
               checked={cue.loop}
               onChange={(loop) => update({ loop })}
             />
+            {/* Vale na hora, também no que já está tocando desta faixa e na prévia (pela ponte do motor). */}
+            <EqFields legend="Equalizador" value={cue.eq} onChange={(eq) => update({ eq })} />
           </div>
           <div className="flex flex-col gap-4">
             <ChoiceCards

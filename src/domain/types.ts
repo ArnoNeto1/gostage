@@ -13,6 +13,18 @@ export type TagId = 'entrada' | 'hino' | 'fundo' | 'homenagem' | 'encerramento' 
 
 export type PadColor = 'slate' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'cyan' | 'pink'
 
+/**
+ * Equalizador de 3 faixas: o ganho de cada uma em dB, de −12 a +12, em passos de 0,5 (0 = o som
+ * como está). Graves: prateleira em 100 Hz; médios: sino em 1 kHz; agudos: prateleira em 8 kHz.
+ */
+export interface EqBands {
+  low: number
+  mid: number
+  high: number
+}
+
+export type EqBand = keyof EqBands
+
 /** Uma linha do roteiro (Bus A — trilhas). Tempos em segundos. */
 export interface Cue {
   id: string
@@ -38,6 +50,11 @@ export interface Cue {
   autoFollow: boolean
   /** Duração da transição ao emendar (s, 1–12): a próxima entra quando falta isto. */
   autoFollowSeconds: number
+  /**
+   * Equalizador da faixa: em cada disparo, depois do volume e antes do barramento das músicas.
+   * Vale também na prévia do editor. Evento de versão anterior (sem o campo) = 0 dB.
+   */
+  eq: EqBands
 }
 
 /** Um botão da mesa de efeitos (Bus B). A tecla de atalho é derivada do `slot`. */
@@ -78,6 +95,12 @@ export interface ProjectSettings {
    * Evento novo nasce ligado; evento de versão anterior (sem o campo) abre desligado.
    */
   levelMusic: boolean
+  /**
+   * Equalizador do Geral (o som da sala): no barramento master, antes do limitador, para faixas e
+   * efeitos. Não vale para a prévia no fone. Ajustável a qualquer hora, inclusive no ao vivo.
+   * Evento de versão anterior (sem o campo) = 0 dB.
+   */
+  masterEq: EqBands
 }
 
 /** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */

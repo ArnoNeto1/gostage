@@ -1,4 +1,4 @@
-import type { Cue } from '../domain/types'
+import type { Cue, EqBands } from '../domain/types'
 import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
@@ -151,6 +151,13 @@ export class CuePlayer {
     const registry = this.opts.registry
     for (const ch of this.channels.values()) ch.setLeveling(registry.levelingGain(ch.assetId))
     this.standby?.channel.setLeveling(registry.levelingGain(this.standby.channel.assetId))
+  }
+
+  /** Equalizador de uma faixa mudou: os disparos dela, a prévia dela e a pré-armada vão aos ganhos novos. */
+  setCueEq(cueId: string, eq: EqBands): void {
+    const previewId = `${PREVIEW_PREFIX}${cueId}`
+    for (const ch of this.channels.values()) if (ch.cueId === cueId || ch.cueId === previewId) ch.setEq(eq)
+    if (this.standby?.channel.cueId === cueId) this.standby.channel.setEq(eq)
   }
 
   /** Stop (micro-fade 20 ms) em todos. Cada canal isolado: uma falha não impede os outros. */

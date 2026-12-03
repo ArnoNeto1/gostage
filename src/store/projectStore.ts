@@ -189,7 +189,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         const cues = p.cues.slice()
         cues[index] = next
         return { ...p, cues }
-      }, cueEdit(current, changed))
+      }, cueEdit(current, changed, next))
     },
 
     removeCue: (id) => {
@@ -294,7 +294,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const next = normalizeSettings({ ...current, ...patch })
       const changed = changedFields(current, next)
       if (changed.length === 0) return
-      mutate((p) => ({ ...p, settings: next }), settingsEdit(changed))
+      mutate((p) => ({ ...p, settings: next }), settingsEdit(changed, current, next))
     },
 
     undo: () => travel(undoStep),

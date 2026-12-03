@@ -1,8 +1,9 @@
-import type { Cue } from '../domain/types'
+import type { Cue, EqBands } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, LEVELING, MAX_CUE_GAIN, MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
 import { autoEndFade, followCrossfade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
+import { createEqChain, type EqChain } from './eq'
 import { primeParam, rampTo, rampWith, type RampCurve } from './ramp'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
@@ -39,7 +40,8 @@ const safeLeveling = (gain: number): number => (Number.isFinite(gain) && gain > 
 
 /**
  * Um disparo de cue no Bus A — instância independente (várias tocam juntas sem se cortar).
- * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → volumeGain (nível) → musicBus.
+ * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → volumeGain (nível)
+ * → eq (equalizador da faixa) → musicBus.
  * Fade e volume em nós separados: mexer no fader durante um fade não quebra o fade.
  * O volumeGain leva o volume do operador × o nivelamento; o fader continua mostrando só o volume.
  */
@@ -60,6 +62,7 @@ export class CueChannel {
   private readonly hooks: ChannelHooks
   private readonly fadeGain: GainNode
   private readonly volumeGain: GainNode
+  private readonly eq: EqChain
   private readonly deck: SegmentDeck
   private leveling: number
   private trimOut: number | null
@@ -104,8 +107,10 @@ export class CueChannel {
     this.leveling = safeLeveling(opts.leveling)
     this.fadeGain = new GainNode(ctx, { gain: 0 })
     this.volumeGain = new GainNode(ctx, { gain: this.volume * this.leveling })
+    this.eq = createEqChain(ctx, cue.eq)
     this.fadeGain.connect(this.volumeGain)
-    this.volumeGain.connect(opts.output)
+    this.volumeGain.connect(this.eq.input)
+    this.eq.output.connect(opts.output)
     this.deck = new SegmentDeck({
       ctx,
       registry,
@@ -147,6 +152,7 @@ export class CueChannel {
     this.volume = clamp(cue.volume, 0, MAX_CUE_GAIN)
     this.leveling = safeLeveling(leveling)
     primeParam(this.volumeGain.gain, this.volume * this.leveling, this.ctx.currentTime)
+    this.eq.prime(cue.eq, this.ctx.currentTime)
   }
 
   /** Pré-carrega o <audio> no Trim In, sem tocar (GO instantâneo depois). */
@@ -287,6 +293,13 @@ export class CueChannel {
     else primeParam(this.volumeGain.gain, this.volume * next, now) // pré-armado: ainda mudo
   }
 
+  /** Equalizador da faixa mudou no editor (ou por Desfazer): vai aos ganhos novos em rampa curta. */
+  setEq(eq: EqBands): void {
+    if (this.dead) return
+    if (this.started) this.eq.set(eq, this.ctx.currentTime)
+    else this.eq.prime(eq, this.ctx.currentTime) // pré-armado: ainda mudo
+  }
+
   setLoop(loop: boolean): void {
     if (this.dead || this.loop === loop) return
     this.loop = loop
@@ -402,6 +415,7 @@ export class CueChannel {
     this.deck.dispose()
     this.fadeGain.disconnect()
     this.volumeGain.disconnect()
+    this.eq.disconnect()
   }
 
   // ------------------------------------------------------------------ interno

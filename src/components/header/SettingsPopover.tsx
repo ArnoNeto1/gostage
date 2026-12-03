@@ -8,12 +8,13 @@ import { selectOutput, selectPreviewOutput, setPresenterRemote, setPreviewVolume
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { EqFields } from '../common/EqFields'
 import { SwitchField } from '../common/fields'
 
 /**
  * Ajustes de operação: saída de áudio, fone da prévia e passador de slides (desta máquina) e
- * nivelamento das músicas, ducking e fades (do evento). Aberto/fechado fica no uiStore: a checagem
- * antes do evento também abre os ajustes.
+ * nivelamento das músicas, equalizador do Geral, ducking e fades (do evento). Aberto/fechado fica no
+ * uiStore: a checagem antes do evento também abre os ajustes.
  */
 export function SettingsPopover() {
   const open = useUiStore((s) => s.settingsOpen)
@@ -161,6 +162,19 @@ function SettingsPanel() {
           onChange={(levelMusic) => update({ levelMusic })}
         />
       </div>
+
+      {/* Acerto da sala: vale a qualquer hora, inclusive no ao vivo, sempre em rampa. */}
+      <Section title="Equalizador do Geral (som da sala)">
+        <p className="text-xs text-dim">
+          Acerta o som da sala para tudo que toca, faixas e efeitos. A prévia no fone fica de fora.
+        </p>
+        <EqFields
+          label="Equalizador do Geral"
+          value={settings.masterEq}
+          onChange={(masterEq) => update({ masterEq })}
+          confirmReset
+        />
+      </Section>
 
       <Section title="Microfone (abaixar trilhas)">
         <div

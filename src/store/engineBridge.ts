@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { isPreviewId } from '../audio/decisions'
-import type { Cue, Pad, ProjectSettings } from '../domain/types'
+import type { Cue, EqBands, Pad, ProjectSettings } from '../domain/types'
+import { sameEq } from '../domain/validation'
 import { usePlaybackStore } from './playbackStore'
 import { useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
@@ -14,6 +15,8 @@ import { useUiStore } from './uiStore'
  * - pad que some (esvaziado, ou por Desfazer/Refazer) → as vozes dele param;
  * - áudio de pad que reaparece (Desfazer "Esvaziar efeito") → motor prepara de novo;
  * - volume salvo de pad que muda (editor, Desfazer/Refazer) → as vozes tocando seguem o novo;
+ * - equalizador de cue que muda (editor, Desfazer/Refazer) → os disparos e a prévia dela seguem o
+ *   novo, em rampa (o do Geral vai junto com as settings);
  * - cue excluída → sai a marca de "já tocada" dela.
  */
 export function connectEngineToStores(): () => void {
@@ -73,17 +76,26 @@ export function connectEngineToStores(): () => void {
   }
 
   let lastCues: readonly Cue[] | null = null
-  const syncPlayed = (cues: readonly Cue[] = []): void => {
+  let cueEq = new Map<string, EqBands>()
+  const syncCues = (cues: readonly Cue[] = []): void => {
     if (cues === lastCues) return
     lastCues = cues
     usePlaybackStore.getState().retainPlayed(new Set(cues.map((c) => c.id)))
+    // Equalizador salvo que mudou vale já para o que está tocando da faixa (e para a prévia dela).
+    const eqNow = new Map<string, EqBands>()
+    for (const cue of cues) {
+      eqNow.set(cue.id, cue.eq)
+      const before = cueEq.get(cue.id)
+      if (before && !sameEq(before, cue.eq)) engine.setCueEq(cue.id, cue.eq)
+    }
+    cueEq = eqNow
   }
 
   const syncProject = (): void => {
     const project = useProjectStore.getState().project
     syncSettings(project?.settings)
     syncPads(project?.pads)
-    syncPlayed(project?.cues)
+    syncCues(project?.cues)
   }
   syncProject()
   const offProject = useProjectStore.subscribe(syncProject)
