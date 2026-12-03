@@ -1,5 +1,7 @@
+import { isDesktopApp } from '../app/desktopBridge'
 import { AudioEngine } from '../audio/AudioEngine'
 import { sanitizePreviewDevice, sanitizePreviewVolume } from '../audio/decisions'
+import { listOutputDevices, requestDeviceLabels } from '../audio/outputDevices'
 import { getKv, setKv } from '../persistence/db'
 import { requestPersistentStorage } from '../persistence/storage'
 import { useUiStore } from '../store/uiStore'
@@ -23,11 +25,35 @@ export async function loadMachinePreferences(): Promise<void> {
   await loadInputChannels()
 }
 
+/** Teto da espera pela permissão de microfone na ativação (o app de Windows concede na hora). */
+const PERMISSION_WAIT_MS = 1500
+
+/**
+ * App de Windows: sem os nomes das saídas, o "Padrão do sistema" não fixa o aparelho real e segue a
+ * troca do Windows (um microfone USB plugado levaria as músicas). Antes de ligar o motor, pede a
+ * permissão de microfone (o app concede sem perguntar) e fecha o microfone na hora. Espera no máximo
+ * 1,5 s; com ou sem a permissão, a ativação segue (a trilha que chegar depois também para na hora).
+ * No navegador nada muda.
+ */
+async function revealOutputNames(): Promise<void> {
+  if (!isDesktopApp()) return
+  try {
+    if ((await listOutputDevices()).labelsAvailable) return
+  } catch {
+    return // sem a lista, segue como antes
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const ceiling = new Promise<void>((resolve) => (timer = setTimeout(resolve, PERMISSION_WAIT_MS)))
+  await Promise.race([requestDeviceLabels(), ceiling])
+  clearTimeout(timer)
+}
+
 /**
  * Primeiro clique do operador: liga o motor (exige gesto do usuário), mantém a tela acesa
  * e pede armazenamento persistente para o navegador não apagar o evento.
  */
 export async function activateAudio(): Promise<void> {
+  await revealOutputNames()
   await AudioEngine.get().activate()
   void wakeLock.enable()
   void requestPersistentStorage().then((status) => useUiStore.getState().setStorage(status))
