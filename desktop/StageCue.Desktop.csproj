@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- App do StageCue para Windows: janela própria com a interface (pasta web\, build "desktop"
+       do Vite) rodando no WebView2, o motor do Edge que já vem no Windows 10 e 11. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>StageCue</AssemblyName>
+    <RootNamespace>StageCue.Desktop</RootNamespace>
+    <ApplicationIcon>stagecue.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>0.1.0</Version>
+    <Product>StageCue</Product>
+    <Company>StageCue</Company>
+    <Description>Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares</Description>
+    <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- A interface entra no app como web\ (gerada antes com "npm run build:desktop"). -->
+    <Content Include="..\dist-desktop\**\*" LinkBase="web" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <!-- O pacote do WebView2 também referencia a versão WPF (sem condição). Num app WinForms ela só
+       gera o aviso MSB3277 (WindowsBase) e uma DLL inútil na pasta do app. -->
+  <Target Name="RemoverWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

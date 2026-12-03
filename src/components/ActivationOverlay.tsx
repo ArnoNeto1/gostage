@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isDesktopApp } from '../app/desktopBridge'
 import { AudioEngine } from '../audio/AudioEngine'
 import { activateAudio } from '../services/session'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -31,7 +32,9 @@ export function ActivationOverlay() {
         <p className="mt-3 text-lg text-dim">
           {suspended
             ? 'Isso acontece ao trocar a saída de som ou quando o notebook economiza energia. Retome antes do próximo GO.'
-            : 'O navegador só libera o som depois de um clique. Ative antes de o evento começar e deixe esta aba aberta.'}
+            : isDesktopApp()
+              ? 'O som só é liberado depois de um clique. Ative antes de o evento começar e deixe o StageCue aberto.'
+              : 'O navegador só libera o som depois de um clique. Ative antes de o evento começar e deixe esta aba aberta.'}
         </p>
         <button
           type="button"

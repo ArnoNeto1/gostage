@@ -1,0 +1,69 @@
+# Gera o instalador do StageCue para Windows (StageCueSetup.exe) com desktop\Gerar-Instalador.ps1,
+# no Windows PowerShell 5.1 (o mesmo dos computadores do evento).
+# - Tag v* enviada (ex.: v0.1.0): confere se bate com a versão do package.json e anexa o instalador
+#   à Release dessa tag.
+# - Run workflow (manual): guarda o instalador para download por 7 dias.
+name: Instalador do Windows
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instalador-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  instalador:
+    name: Gerar o StageCueSetup.exe
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+
+      - name: Conferir a versão da tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $versao = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$versao" -ne $env:GITHUB_REF_NAME) { throw "A tag $env:GITHUB_REF_NAME não bate com a versão do package.json ($versao)." }
+
+      - name: Instalar o Inno Setup (se faltar)
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Gerar o instalador (Windows PowerShell 5.1)
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop\Gerar-Instalador.ps1 -Output "%RUNNER_TEMP%\instalador"
+
+      - name: Guardar o instalador para download
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: StageCueSetup
+          path: ${{ runner.temp }}/instalador/StageCueSetup.exe
+          retention-days: 7
+
+      - name: Publicar na Release da tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          name: StageCue ${{ github.ref_name }}
+          files: ${{ runner.temp }}/instalador/StageCueSetup.exe

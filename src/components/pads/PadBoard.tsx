@@ -107,8 +107,14 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
     useUiStore.getState().pushToast('warning', `O pad "${pad.name}" já tem áudio. Para trocar, use o lápis do pad.`)
   }
 
+  // O pad mede a própria altura (container query): em pad baixo (notebook, "Tocando agora" cheio)
+  // some a linha de estado e o nome fica em uma linha, mas o nome nunca some.
   return (
-    <div className="relative min-h-0" onDragOver={(e) => hasFiles(e) && e.preventDefault()} onDrop={onDrop}>
+    <div
+      className="relative min-h-0 [container-type:size]"
+      onDragOver={(e) => hasFiles(e) && e.preventDefault()}
+      onDrop={onDrop}
+    >
       <button
         type="button"
         disabled={!pad.assetId}
@@ -121,7 +127,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
         onKeyDown={(event) => {
           if (event.key === 'Enter') triggerPad(pad)
         }}
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border-2 p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border-2 p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 [@container(max-height:88px)]:py-1.5"
         style={{ borderColor: voices > 0 ? color : `${color}80`, backgroundColor: `${color}1f` }}
       >
         <span
@@ -137,8 +143,14 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
             {MODE_ICON[pad.mode]}
           </span>
         </span>
-        <span className="relative line-clamp-2 font-display text-xl leading-tight font-semibold">{pad.name}</span>
-        <span className={`relative text-xs font-medium ${voices > 0 ? 'text-ink' : 'text-dim'}`}>{status}</span>
+        <span className="relative line-clamp-2 shrink-0 font-display text-xl leading-tight font-semibold [@container(max-height:113px)]:line-clamp-1">
+          {pad.name}
+        </span>
+        <span
+          className={`relative text-xs font-medium [@container(max-height:88px)]:hidden ${voices > 0 ? 'text-ink' : 'text-dim'}`}
+        >
+          {status}
+        </span>
       </button>
       {!live && (
         <button

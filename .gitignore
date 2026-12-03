@@ -1,6 +1,10 @@
 # Dependências e build
 node_modules
 dist
+dist-desktop
+dist-instalador
+desktop/bin
+desktop/obj
 *.tsbuildinfo
 
 # Logs

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import * as controller from './app/controller'
+import { installDesktopBridge } from './app/desktopBridge'
 import { installDropGuard } from './app/dropGuard'
 import { installHotkeys } from './app/hotkeys'
 import { installUnloadGuard } from './app/unloadGuard'
@@ -21,6 +22,7 @@ startAutosave()
 controller.startSelectionSync()
 installUnloadGuard()
 installDropGuard()
+installDesktopBridge()
 installHotkeys(controller.dispatchKeyAction, () => {
   const ui = useUiStore.getState()
   return {
@@ -35,8 +37,9 @@ restoreLastSession().catch((err: unknown) => {
 })
 
 // App instalável: o service worker guarda o app para abrir sem internet. Só no build final
-// (no desenvolvimento ele atrapalharia o recarregamento automático).
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+// (no desenvolvimento ele atrapalharia o recarregamento automático) e fora do app de Windows,
+// onde os arquivos já são locais.
+if (import.meta.env.PROD && import.meta.env.MODE !== 'desktop' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch((err: unknown) => {
       console.warn('[StageCue] o app não ficou disponível offline', err)

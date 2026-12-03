@@ -51,10 +51,12 @@ function serviceWorker(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig({
+// Modo "desktop" (npm run build:desktop): interface do app de Windows (pasta desktop/). Lá os
+// arquivos já são locais, então não há service worker.
+export default defineConfig(({ mode }) => ({
   // Caminhos relativos: o build também funciona servido de qualquer pasta (uso offline).
   base: './',
-  plugins: [react(), tailwindcss(), serviceWorker()],
+  plugins: [react(), tailwindcss(), ...(mode === 'desktop' ? [] : [serviceWorker()])],
   build: {
     // Um bundle só, de propósito: tudo carrega ao abrir o app e nada é buscado sob demanda no
     // meio do evento (um pedaço que falhasse em carregar derrubaria a interface).
@@ -74,4 +76,4 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     setupFiles: ['./tests/setup.ts'],
   },
-})
+}))

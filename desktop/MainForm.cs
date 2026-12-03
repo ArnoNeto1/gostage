@@ -1,0 +1,233 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace StageCue.Desktop;
+
+/// <summary>
+/// Janela do StageCue. A interface (pasta web\) roda no WebView2, servida como
+/// https://stagecue.example/: endereço fixo e seguro, com Web Audio, escolha de saída e IndexedDB.
+/// </summary>
+internal sealed class MainForm : Form
+{
+    /// <summary>Nunca mude: os eventos e áudios guardados (IndexedDB) ficam presos a este endereço.</summary>
+    private const string Host = "stagecue.example";
+    private const string Origin = "https://" + Host + "/";
+
+    private const uint EsContinuous = 0x80000000;
+    private const uint EsSystemRequired = 0x00000001;
+    private const uint EsDisplayRequired = 0x00000002;
+
+    private static readonly Color Background = Color.FromArgb(11, 14, 20);
+
+    /// <summary>Itens que ficam no menu do botão direito: só edição de texto.</summary>
+    private static readonly HashSet<string> EditMenuItems = new(StringComparer.Ordinal)
+    {
+        "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "undo", "redo", "emoji",
+    };
+
+    private sealed record CloseState(bool Playing, bool Live);
+
+    private WebView2 _web;
+    private TaskCompletionSource<CloseState>? _closeAnswer;
+    private bool _closeAllowed;
+
+    public MainForm()
+    {
+        Text = "StageCue";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        BackColor = Background;
+        MinimumSize = new Size(1024, 680);
+        StartPosition = FormStartPosition.CenterScreen;
+        WindowState = FormWindowState.Maximized;
+        _web = CreateWebView();
+        Controls.Add(_web);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetThreadExecutionState(uint flags);
+
+    private static WebView2 CreateWebView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
+
+    /// <summary>Outra tentativa de abrir o StageCue: traz esta janela para a frente.</summary>
+    public void BringToFrontFromSecondLaunch()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
+        Activate();
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // Tela e computador acordados enquanto o StageCue estiver aberto: nada de descanso de tela no meio do evento.
+        SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
+        _ = StartAsync();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        SetThreadExecutionState(EsContinuous);
+        base.OnFormClosed(e);
+    }
+
+    private async Task StartAsync()
+    {
+        try
+        {
+            var dataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder);
+            await _web.EnsureCoreWebView2Async(environment);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Fail("O StageCue precisa do Microsoft Edge WebView2, que vem com o Windows 10 e 11 atualizados.\n\n" +
+                 "Instale o \"WebView2 Runtime\" pelo site da Microsoft e abra o StageCue de novo.");
+            return;
+        }
+        catch (Exception ex)
+        {
+            Fail($"Não foi possível abrir a interface do StageCue.\n\n{ex.Message}");
+            return;
+        }
+        Configure(_web.CoreWebView2);
+        _web.CoreWebView2.Navigate(Origin + "index.html");
+    }
+
+    private void Configure(CoreWebView2 core)
+    {
+        var settings = core.Settings;
+        // Nada de recarregar (F5), imprimir, buscar ou dar zoom sem querer no meio do evento.
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsZoomControlEnabled = false;
+        settings.IsPinchZoomEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.AreHostObjectsAllowed = false;
+        settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("STAGECUE_DEVTOOLS") == "1";
+
+        core.SetVirtualHostNameToFolderMapping(
+            Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
+        // A janela só mostra o StageCue: link externo ou arquivo solto fora das áreas de soltar não navega.
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
+        };
+        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.PermissionRequested += OnPermissionRequested;
+        core.ContextMenuRequested += OnContextMenuRequested;
+        core.WebMessageReceived += OnWebMessageReceived;
+        core.ProcessFailed += OnProcessFailed;
+    }
+
+    private static void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        var own = e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
+        // Microfone: só para o Windows revelar os nomes das saídas de som (nada é gravado).
+        // Arquivos: salvar o backup onde o operador escolher.
+        e.State = own && e.PermissionKind is CoreWebView2PermissionKind.Microphone
+                or CoreWebView2PermissionKind.FileReadWrite
+                or CoreWebView2PermissionKind.Autoplay
+            ? CoreWebView2PermissionState.Allow
+            : CoreWebView2PermissionState.Deny;
+    }
+
+    private static void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        // Botão direito: só edição de texto (sem "Recarregar", "Voltar", "Imprimir"...).
+        var items = e.MenuItems;
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (!EditMenuItems.Contains(items[i].Name)) items.RemoveAt(i);
+        }
+        if (items.Count == 0) e.Handled = true;
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!e.Source.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            using var message = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = message.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+            if (!root.TryGetProperty("type", out var type) || type.GetString() != "stagecue:close-state") return;
+            _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live")));
+        }
+        catch (JsonException)
+        {
+            // Mensagem fora do formato: ignora.
+        }
+    }
+
+    private static bool IsTrue(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        switch (e.ProcessFailedKind)
+        {
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+                // A interface caiu: recarrega. O evento aberto volta do disco.
+                _web.CoreWebView2?.Reload();
+                break;
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                // O motor inteiro parou: recria a área da interface.
+                BeginInvoke(new Action(RecreateWebView));
+                break;
+        }
+    }
+
+    private void RecreateWebView()
+    {
+        Controls.Remove(_web);
+        _web.Dispose();
+        _web = CreateWebView();
+        Controls.Add(_web);
+        _ = StartAsync();
+    }
+
+    /// <summary>
+    /// Fechar a janela: a página grava o que estiver pendente e diz se há som tocando ou modo ao vivo;
+    /// nesses casos o operador confirma antes. Sem resposta em 3 s (página travada), fecha.
+    /// </summary>
+    protected override async void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || _closeAllowed) return;
+        if (e.CloseReason is CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing) return;
+        var core = _web.CoreWebView2;
+        if (core is null) return;
+        e.Cancel = true;
+        if (_closeAnswer is not null) return;
+
+        var answer = new TaskCompletionSource<CloseState>();
+        _closeAnswer = answer;
+        core.PostWebMessageAsString("stagecue:closing");
+        var finished = await Task.WhenAny(answer.Task, Task.Delay(3000));
+        _closeAnswer = null;
+        var state = finished == answer.Task ? await answer.Task : null;
+
+        if (state is not null && (state.Playing || state.Live))
+        {
+            var text = state.Playing
+                ? "Tem som tocando. Fechar o StageCue agora corta o som.\n\nFechar mesmo assim?"
+                : "O StageCue está no modo ao vivo.\n\nFechar mesmo assim?";
+            var choice = MessageBox.Show(this, text, "StageCue", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2);
+            if (choice != DialogResult.Yes) return;
+        }
+        _closeAllowed = true;
+        Close();
+    }
+
+    private void Fail(string message)
+    {
+        MessageBox.Show(this, message, "StageCue", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        _closeAllowed = true;
+        Close();
+    }
+}
