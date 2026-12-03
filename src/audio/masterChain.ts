@@ -9,6 +9,8 @@ export interface MasterChain {
   musicBus: GainNode
   duckGain: GainNode
   sfxBus: GainNode
+  /** Barramento das entradas ao vivo (microfone, violão): vai direto ao Geral, fora do abaixar das músicas. */
+  inputBus: GainNode
   masterGain: GainNode
   /** Equalizador do Geral (som da sala): faixas e efeitos, antes do limitador. */
   eq: EqChain
@@ -24,9 +26,12 @@ export interface MasterChain {
  * Cadeia master:
  * ```
  * musicBus → duckGain ┐
- * sfxBus ─────────────┴→ masterGain (2 canais) → eq → limiter → makeupTrim → safety → destination
+ * sfxBus ─────────────┤
+ * inputBus ───────────┴→ masterGain (2 canais) → eq → limiter → makeupTrim → safety → destination
  *                                                                               └→ splitter → analyser L / R
  * ```
+ * - inputBus: entradas ao vivo; liga direto no masterGain, então o botão "Microfone" (que abaixa só
+ *   as músicas no duckGain) nunca abafa a voz nem o violão;
  * - eq: equalizador do Geral (graves, médios, agudos), o acerto do som da sala; a prévia no fone
  *   tem contexto próprio e não passa por ele;
  * - limiter: DynamicsCompressor com os parâmetros da spec (−1 dB, knee 0, 20:1, 2 ms / 100 ms);
@@ -38,6 +43,7 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number, maste
   const musicBus = new GainNode(ctx, { gain: 1 })
   const duckGain = new GainNode(ctx, { gain: 1 })
   const sfxBus = new GainNode(ctx, { gain: 1 })
+  const inputBus = new GainNode(ctx, { gain: 1 })
   // 2 canais explícitos: material mono sai em L e R (na caixa e no medidor).
   const masterGain = new GainNode(ctx, {
     gain: masterVolume,
@@ -56,6 +62,7 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number, maste
   musicBus.connect(duckGain)
   duckGain.connect(masterGain)
   sfxBus.connect(masterGain)
+  inputBus.connect(masterGain)
   masterGain.connect(eq.input)
   eq.output.connect(limiter)
   limiter.connect(makeupTrim)
@@ -70,13 +77,14 @@ export function createMasterChain(ctx: AudioContext, masterVolume: number, maste
   const bufferR = new Float32Array(METER_FFT_SIZE)
   const level: LevelReading = { rms: 0, peak: 0 }
   const nodes: AudioNode[] = [
-    musicBus, duckGain, sfxBus, masterGain, limiter, makeupTrim, safety, splitter, analyserL, analyserR,
+    musicBus, duckGain, sfxBus, inputBus, masterGain, limiter, makeupTrim, safety, splitter, analyserL, analyserR,
   ]
 
   return {
     musicBus,
     duckGain,
     sfxBus,
+    inputBus,
     masterGain,
     eq,
     limiter,
