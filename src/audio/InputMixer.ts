@@ -24,6 +24,7 @@ interface DeviceTap {
 
 /** Nós de um canal: `splitter → analyser` (mede antes do volume) e `splitter → volume → cut → bus`. */
 interface ChannelNodes {
+  splitter: ChannelSplitterNode
   analyser: AnalyserNode
   volume: GainNode
   cut: GainNode
@@ -31,6 +32,8 @@ interface ChannelNodes {
 }
 
 const METER_FFT = 1024
+/** Folga (ms) depois da rampa do Cortar antes de desligar os nós e fechar o aparelho. */
+const TEARDOWN_MS = CUT_RAMP * 1000 + 30
 
 const cleanName = (name: string): string => name.trim().slice(0, INPUT_NAME_MAX).trim()
 
@@ -58,6 +61,8 @@ export class InputMixer {
   private snap: InputMixerState | null = null
   private notifyQueued = false
   private counter = 0
+  /** Muda a cada desligar/recarregar: abertura que começou antes de uma troca dessas é descartada. */
+  private epoch = 0
 
   private readonly hooks: InputMixerHooks
 
@@ -81,8 +86,11 @@ export class InputMixer {
 
   /** Carrega a configuração guardada. Só guarda: o som abre em `attach`. */
   load(config: readonly InputChannelConfig[]): void {
+    const live = this.ctx !== null
+    if (live) this.teardown() // com a mesa ligada: solta os nós antigos (com rampa) e religa pela nova configuração
     this.channels = config.slice(0, INPUT_MAX_CHANNELS).map((c) => ({ ...c, cut: true, connection: 'aguardando', error: null }))
     this.notify()
+    if (live) void this.connectAll()
   }
 
   // ------------------------------------------------------------------ ciclo de vida
@@ -99,17 +107,12 @@ export class InputMixer {
     }
     this.notify()
     await this.listInto()
-    const ids = new Set(this.channels.map((c) => c.deviceId).filter((id) => id !== ''))
-    for (const c of this.channels) if (c.deviceId === '') c.connection = 'desconectado'
-    await Promise.all([...ids].map((id) => this.connectDevice(id)))
-    this.notify()
+    await this.connectAll()
   }
 
   /** Solta tudo: fecha os aparelhos e desliga os nós. A configuração fica. */
   detach(): void {
-    for (const id of this.nodes.keys()) this.dropNodes(id)
-    for (const id of this.taps.keys()) this.closeTap(id)
-    this.opening.clear()
+    this.teardown()
     this.ctx = null
     this.bus = null
     for (const c of this.channels) if (c.connection !== 'desconectado') c.connection = 'aguardando'
@@ -199,6 +202,8 @@ export class InputMixer {
   cutAll(): void {
     let any = false
     for (const c of this.channels) any = this.applyCut(c.id, true) || any
+    // Defesa: todo nó que soa vai a 0, mesmo que o estado do canal já dissesse "cortado".
+    if (this.ctx) for (const n of this.nodes.values()) rampTo(n.cut.gain, 0, CUT_RAMP, this.ctx.currentTime)
     if (any) this.notify()
   }
 
@@ -245,17 +250,29 @@ export class InputMixer {
   /** Muda o Cortar de um canal (com rampa se estiver soando). Devolve se algo mudou. */
   private applyCut(id: string, cut: boolean): boolean {
     const ch = this.find(id)
-    if (!ch || ch.cut === cut) return false
-    ch.cut = cut
+    if (!ch) return false
     const n = this.nodes.get(id)
     if (n && this.ctx) rampTo(n.cut.gain, cut ? 0 : 1, CUT_RAMP, this.ctx.currentTime)
-    return true
+    const mudou = ch.cut !== cut
+    ch.cut = cut
+    return mudou
   }
 
   /** Mudança na configuração guardada: avisa quem guarda e a tela, uma vez por chamada pública. */
   private changed(): void {
     this.notify()
-    this.configListener?.(this.channels.map(({ cut: _cut, connection: _connection, error: _error, ...config }) => config))
+    // Campo a campo: o que é só de execução (cut, connection, error, ...) nunca vai para a configuração guardada.
+    this.configListener?.(
+      this.channels.map((c) => ({
+        id: c.id,
+        deviceId: c.deviceId,
+        groupId: c.groupId,
+        deviceLabel: c.deviceLabel,
+        channel: c.channel,
+        name: c.name,
+        volume: c.volume,
+      })),
+    )
   }
 
   /** Avisa a tela no fim do turno: um arrastar de fader não a inunda. */
@@ -274,20 +291,32 @@ export class InputMixer {
   }
 
   /** Abre o aparelho (se preciso) e liga os canais dele. Erro vira estado `erro` + aviso. */
+  private async connectAll(): Promise<void> {
+    const ids = new Set(this.channels.map((c) => c.deviceId).filter((id) => id !== ''))
+    for (const c of this.channels) if (c.deviceId === '') c.connection = 'desconectado'
+    await Promise.all([...ids].map((id) => this.connectDevice(id)))
+    this.notify()
+  }
+
   private async connectDevice(deviceId: string): Promise<void> {
     const ctx = this.ctx
     if (!ctx || !this.bus || deviceId === '') return
+    const epoch = this.epoch
     try {
       let tap = this.taps.get(deviceId) ?? null
       if (!tap) {
         let pending = this.opening.get(deviceId)
         if (!pending) {
-          pending = this.createTap(ctx, deviceId)
+          pending = this.createTap(ctx, deviceId, epoch)
           this.opening.set(deviceId, pending)
         }
-        tap = await pending
+        try {
+          tap = await pending
+        } finally {
+          if (this.opening.get(deviceId) === pending) this.opening.delete(deviceId)
+        }
       }
-      if (!tap || this.ctx !== ctx) return
+      if (!tap || this.epoch !== epoch) return
       for (const ch of this.channels) {
         if (ch.deviceId === deviceId && !this.nodes.has(ch.id)) {
           this.buildNodes(ctx, tap, ch)
@@ -296,7 +325,7 @@ export class InputMixer {
         }
       }
     } catch (err) {
-      if (this.ctx !== ctx) return
+      if (this.epoch !== epoch) return
       const reason = describeInputError(err)
       for (const ch of this.channels) {
         if (ch.deviceId !== deviceId || this.nodes.has(ch.id)) continue
@@ -308,47 +337,57 @@ export class InputMixer {
     this.notify()
   }
 
-  private async createTap(ctx: AudioContext, deviceId: string): Promise<DeviceTap | null> {
-    try {
-      const stream = await (this.hooks.openStream ?? openDefaultStream)(deviceId)
-      // Desativou ou todos os canais saíram enquanto abria: devolve o aparelho.
-      if (this.ctx !== ctx || !this.channels.some((c) => c.deviceId === deviceId)) {
-        for (const t of stream.getTracks()) t.stop()
-        return null
-      }
-      const source = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream })
-      const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 })
-      source.connect(splitter)
-      const tap = { stream, source, splitter }
-      this.taps.set(deviceId, tap)
-      return tap
-    } finally {
-      this.opening.delete(deviceId)
+  private async createTap(ctx: AudioContext, deviceId: string, epoch: number): Promise<DeviceTap | null> {
+    const stream = await (this.hooks.openStream ?? openDefaultStream)(deviceId)
+    const existing = this.taps.get(deviceId)
+    // Desligou/recarregou ou todos os canais saíram enquanto abria: devolve o aparelho. Se outro
+    // já abriu o mesmo aparelho, fica com o dele e solta este stream.
+    if (this.epoch !== epoch || existing || !this.channels.some((c) => c.deviceId === deviceId)) {
+      for (const t of stream.getTracks()) t.stop()
+      return this.epoch === epoch ? (existing ?? null) : null
     }
+    const source = new MediaStreamAudioSourceNode(ctx, { mediaStream: stream })
+    const splitter = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 })
+    source.connect(splitter)
+    const tap = { stream, source, splitter }
+    this.taps.set(deviceId, tap)
+    return tap
   }
 
   private buildNodes(ctx: AudioContext, tap: DeviceTap, ch: InputChannelState): void {
     const analyser = new AnalyserNode(ctx, { fftSize: METER_FFT })
     const volume = new GainNode(ctx, { gain: ch.volume })
-    const cut = new GainNode(ctx, { gain: ch.cut ? 0 : 1 })
+    // Nasce sempre em 0; aberto sobe por rampa (nunca por salto).
+    const cut = new GainNode(ctx, { gain: 0 })
     tap.splitter.connect(analyser, ch.channel)
     tap.splitter.connect(volume, ch.channel)
     volume.connect(cut)
     cut.connect(this.bus as AudioNode)
-    this.nodes.set(ch.id, { analyser, volume, cut, buffer: new Float32Array(analyser.fftSize) })
+    if (!ch.cut) rampTo(cut.gain, 1, CUT_RAMP, ctx.currentTime)
+    this.nodes.set(ch.id, { splitter: tap.splitter, analyser, volume, cut, buffer: new Float32Array(analyser.fftSize) })
   }
 
+  /** Desliga tudo (detach/load): rampa o Cortar de quem soa, depois solta nós e aparelhos. */
+  private teardown(): void {
+    this.epoch++
+    for (const id of this.nodes.keys()) this.dropNodes(id)
+    for (const id of this.taps.keys()) this.closeTap(id)
+    this.opening.clear()
+  }
+
+  /** Tira o canal do grafo sem estalo: Cortar vai a 0 com rampa e só depois os nós se desligam. */
   private dropNodes(id: string): void {
     const n = this.nodes.get(id)
     if (!n) return
-    const ch = this.find(id)
-    const splitter = ch ? this.taps.get(ch.deviceId)?.splitter : undefined
-    splitter?.disconnect(n.analyser)
-    splitter?.disconnect(n.volume)
-    n.analyser.disconnect()
-    n.volume.disconnect()
-    n.cut.disconnect()
     this.nodes.delete(id)
+    if (this.ctx) rampTo(n.cut.gain, 0, CUT_RAMP, this.ctx.currentTime)
+    this.later(() => {
+      n.splitter.disconnect(n.analyser)
+      n.splitter.disconnect(n.volume)
+      n.analyser.disconnect()
+      n.volume.disconnect()
+      n.cut.disconnect()
+    })
   }
 
   /** Fecha o aparelho se nenhum canal o usa mais. */
@@ -356,13 +395,20 @@ export class InputMixer {
     if (!this.channels.some((c) => c.deviceId === deviceId)) this.closeTap(deviceId)
   }
 
+  /** Fecha o aparelho depois da rampa dos canais que saíram (as trilhas só param então). */
   private closeTap(deviceId: string): void {
     const tap = this.taps.get(deviceId)
     if (!tap) return
-    for (const t of tap.stream.getTracks()) t.stop()
-    tap.source.disconnect()
-    tap.splitter.disconnect()
     this.taps.delete(deviceId)
+    this.later(() => {
+      for (const t of tap.stream.getTracks()) t.stop()
+      tap.source.disconnect()
+      tap.splitter.disconnect()
+    })
+  }
+
+  private later(fn: () => void): void {
+    setTimeout(fn, TEARDOWN_MS)
   }
 }
 

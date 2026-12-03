@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InputMixer, type InputMixerHooks } from '../src/audio/InputMixer'
+import { inputConstraints } from '../src/audio/inputDevices'
 import { CUT_RAMP, FADER_RAMP, INPUT_MAX_CHANNELS } from '../src/audio/constants'
 import type { InputChannelConfig, InputDevice } from '../src/audio/types'
 
@@ -30,8 +31,16 @@ class FakeNode {
   connect(target: unknown, output?: number): void {
     this.connections.push({ target, output })
   }
-  disconnect(): void {
-    this.disconnected = true
+  /** Como o Web Audio: desligar um alvo que não está ligado lança InvalidAccessError. */
+  disconnect(target?: unknown): void {
+    if (target === undefined) {
+      this.connections.length = 0
+      this.disconnected = true
+      return
+    }
+    const i = this.connections.findIndex((c) => c.target === target)
+    if (i < 0) throw new Error('InvalidAccessError')
+    this.connections.splice(i, 1)
   }
   feeds(target: unknown): boolean {
     return this.connections.some((c) => c.target === target)
@@ -90,7 +99,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
+
+/** Passa o tempo da rampa do Cortar: só então nós e trilhas são soltos. */
+const afterRamp = () => vi.advanceTimersByTime(CUT_RAMP * 1000 + 50)
 
 const dev = (deviceId: string, label = deviceId): InputDevice => ({ deviceId, label, groupId: `g-${deviceId}`, named: true })
 const flush = () => new Promise<void>((r) => setTimeout(r, 0))
@@ -159,11 +172,14 @@ describe('InputMixer: abertura', () => {
     const { mixer, openStream, streams, attach } = setup()
     mixer.load([cfg('l', 'usb', 0), cfg('r', 'usb', 1)])
     await attach()
+    vi.useFakeTimers()
     expect(openStream).toHaveBeenCalledTimes(1)
     const track = streams.get('usb')![0].tracks[0]
     mixer.removeChannel('l')
+    afterRamp()
     expect(track.stopped).toBe(false)
     mixer.removeChannel('r')
+    afterRamp()
     expect(track.stopped).toBe(true)
   })
 
@@ -335,8 +351,9 @@ describe('InputMixer: configuração', () => {
     mixer.load([cfg('a', 'mic', 0, 0.8)])
     await attach()
     mixer.setCut('a', false)
+    vi.useFakeTimers()
     mixer.swapDevice('a', 'usb', 1)
-    await flush()
+    await vi.advanceTimersByTimeAsync(CUT_RAMP * 1000 + 50)
     const ch = mixer.snapshot.channels[0]
     expect(ch).toMatchObject({ deviceId: 'usb', channel: 1, name: 'a', volume: 0.8, cut: true, connection: 'ok', deviceLabel: 'usb' })
     expect(streams.get('mic')![0].tracks[0].stopped).toBe(true)
@@ -347,7 +364,9 @@ describe('InputMixer: configuração', () => {
     const { mixer, streams, attach } = setup()
     mixer.load([cfg('a', 'mic')])
     await attach()
+    vi.useFakeTimers()
     mixer.detach()
+    afterRamp()
     expect(streams.get('mic')![0].tracks[0].stopped).toBe(true)
     expect(mixer.snapshot.channels).toHaveLength(1)
     expect(mixer.snapshot.channels[0].connection).toBe('aguardando')
@@ -358,5 +377,218 @@ describe('InputMixer: configuração', () => {
     await mixer.refreshDevices()
     expect(mixer.snapshot.devices.map((d) => d.deviceId)).toEqual(['mic', 'usb'])
     expect(mixer.snapshot.labelsAvailable).toBe(false)
+  })
+})
+
+describe('InputMixer: caminho padrão do navegador', () => {
+  it('sem openStream, abre com getUserMedia({ audio: inputConstraints(id) })', async () => {
+    const getUserMedia = vi.fn(async () => new FakeStream() as unknown as MediaStream)
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+    const mixer = new InputMixer({
+      notice: vi.fn(),
+      onChange: vi.fn(),
+      listDevices: async () => ({ devices: [dev('mic')], labelsAvailable: true }),
+    })
+    mixer.load([cfg('a', 'mic')])
+    await mixer.attach({ currentTime: 1 } as unknown as AudioContext, new FakeNode() as unknown as AudioNode)
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: inputConstraints('mic') })
+    expect(mixer.snapshot.channels[0].connection).toBe('ok')
+  })
+})
+
+describe('InputMixer: corridas de abertura', () => {
+  /** openStream que só resolve quando o teste manda. */
+  function pendingSetup() {
+    const s = setup()
+    const resolvers: (() => void)[] = []
+    const made: FakeStream[] = []
+    s.hooks.openStream.mockImplementation(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          const st = new FakeStream()
+          made.push(st)
+          resolvers.push(() => resolve(st as unknown as MediaStream))
+        }),
+    )
+    const tapCount = () => (s.mixer as unknown as { taps: Map<string, unknown> }).taps.size
+    const nodeCount = () => (s.mixer as unknown as { nodes: Map<string, unknown> }).nodes.size
+    return { ...s, resolvers, made, tapCount, nodeCount }
+  }
+
+  it('segundo attach no mesmo ctx com abertura pendente: um tap só, trilhas descartadas paradas, remover e detach não lançam', async () => {
+    const { mixer, ctx, bus, resolvers, made, tapCount } = pendingSetup()
+    mixer.load([cfg('a', 'mic')])
+    const first = mixer.attach(ctx, bus as unknown as AudioNode)
+    await flush()
+    const second = mixer.attach(ctx, bus as unknown as AudioNode)
+    await flush()
+    expect(made).toHaveLength(2)
+    resolvers[0]()
+    await flush()
+    resolvers[1]()
+    await Promise.all([first, second])
+    expect(tapCount()).toBe(1)
+    expect(made[0].tracks[0].stopped).toBe(true) // a abertura velha foi descartada
+    expect(made[1].tracks[0].stopped).toBe(false)
+    vi.useFakeTimers()
+    expect(() => mixer.removeChannel('a')).not.toThrow()
+    afterRamp()
+    expect(made[1].tracks[0].stopped).toBe(true)
+    expect(() => mixer.detach()).not.toThrow()
+  })
+
+  it('detach durante a abertura: trilha parada e nada ligado', async () => {
+    const { mixer, ctx, bus, resolvers, made, tapCount, nodeCount } = pendingSetup()
+    mixer.load([cfg('a', 'mic')])
+    const p = mixer.attach(ctx, bus as unknown as AudioNode)
+    await flush()
+    mixer.detach()
+    resolvers[0]()
+    await p
+    expect(made[0].tracks[0].stopped).toBe(true)
+    expect(tapCount()).toBe(0)
+    expect(nodeCount()).toBe(0)
+  })
+
+  it('removeChannel durante a abertura: trilha parada e nada ligado', async () => {
+    const { mixer, ctx, bus, resolvers, made, tapCount, nodeCount } = pendingSetup()
+    mixer.load([cfg('a', 'mic')])
+    const p = mixer.attach(ctx, bus as unknown as AudioNode)
+    await flush()
+    mixer.removeChannel('a')
+    resolvers[0]()
+    await p
+    expect(made[0].tracks[0].stopped).toBe(true)
+    expect(tapCount()).toBe(0)
+    expect(nodeCount()).toBe(0)
+  })
+
+  it('addChannel do mesmo aparelho durante a abertura reaproveita a abertura pendente', async () => {
+    const { mixer, ctx, bus, resolvers, made, tapCount } = pendingSetup()
+    mixer.load([cfg('a', 'usb', 0)])
+    const p = mixer.attach(ctx, bus as unknown as AudioNode)
+    await flush()
+    mixer.addChannel({ deviceId: 'usb', channel: 1, name: 'R' })
+    expect(made).toHaveLength(1)
+    resolvers[0]()
+    await p
+    await flush()
+    expect(tapCount()).toBe(1)
+    expect(mixer.snapshot.channels.every((c) => c.connection === 'ok')).toBe(true)
+  })
+})
+
+describe('InputMixer: load com a mesa ligada', () => {
+  async function live() {
+    const s = setup()
+    s.mixer.load([cfg('a', 'mic'), cfg('b', 'usb')])
+    await s.attach()
+    const nodes = () => (s.mixer as unknown as { nodes: Map<string, { volume: FakeGain; cut: FakeGain }> }).nodes
+    return { ...s, nodes }
+  }
+
+  it('load troca os nós sem deixar órfãos; os antigos descem com rampa e cutAll corta o que soa', async () => {
+    const { mixer, nodes, bus } = await live()
+    mixer.setCut('a', false)
+    const velho = nodes().get('a')!
+    expect(velho.cut.gain.rampTarget).toBe(1)
+    vi.useFakeTimers()
+    mixer.load([cfg('a', 'mic'), cfg('c', 'usb')])
+    expect(velho.cut.gain.rampTarget).toBe(0) // o nó antigo desceu com rampa
+    expect(nodes().size).toBe(0)
+    await vi.advanceTimersByTimeAsync(CUT_RAMP * 1000 + 50)
+    expect(velho.cut.disconnected).toBe(true)
+    expect(velho.cut.feeds(bus)).toBe(false)
+    expect([...nodes().keys()].sort()).toEqual(['a', 'c'])
+    for (const n of nodes().values()) expect(n.cut.gain.value).toBe(0) // religados cortados
+    // Abre um canal e confere que cutAll alcança o nó, mesmo com o estado dizendo "cortado".
+    mixer.setCut('c', false)
+    const c = nodes().get('c')!
+    ;(mixer as unknown as { channels: { id: string; cut: boolean }[] }).channels.find((x) => x.id === 'c')!.cut = true
+    mixer.cutAll()
+    expect(c.cut.gain.rampTarget).toBe(0)
+    expect(mixer.snapshot.channels.every((x) => x.cut)).toBe(true)
+  })
+})
+
+describe('InputMixer: sem estalo', () => {
+  async function live() {
+    const s = setup()
+    s.mixer.load([cfg('a', 'mic'), cfg('b', 'usb')])
+    await s.attach()
+    const nodes = () => (s.mixer as unknown as { nodes: Map<string, { volume: FakeGain; cut: FakeGain }> }).nodes
+    return { ...s, nodes }
+  }
+
+  it('o cutGain nasce em 0; canal aberto na hora de criar o nó sobe por rampa CUT_RAMP, não por salto', async () => {
+    const s = setup()
+    let abrir!: () => void
+    s.hooks.openStream.mockImplementation(
+      () => new Promise<MediaStream>((r) => (abrir = () => r(new FakeStream() as unknown as MediaStream))),
+    )
+    s.mixer.load([cfg('a', 'mic')])
+    const p = s.attach()
+    await flush()
+    s.mixer.setCut('a', false) // abriu enquanto o aparelho ainda abria: ainda não há nó
+    abrir()
+    await p
+    const n = (s.mixer as unknown as { nodes: Map<string, { cut: FakeGain }> }).nodes.get('a')!
+    expect(n.cut.gain.value).toBe(0)
+    expect(n.cut.gain.rampTarget).toBe(1)
+    expect(n.cut.gain.rampEnd).toBeCloseTo(1 + CUT_RAMP)
+  })
+
+  it('removeChannel rampa o cutGain a 0 e só depois desliga os nós', async () => {
+    const { mixer, nodes, bus } = await live()
+    mixer.setCut('a', false)
+    const n = nodes().get('a')!
+    vi.useFakeTimers()
+    mixer.removeChannel('a')
+    expect(n.cut.gain.rampTarget).toBe(0)
+    expect(n.cut.gain.rampEnd).toBeCloseTo(1 + CUT_RAMP)
+    expect(n.cut.disconnected).toBe(false)
+    expect(n.cut.feeds(bus)).toBe(true)
+    afterRamp()
+    expect(n.cut.disconnected).toBe(true)
+  })
+
+  it('swapDevice rampa o cutGain antigo a 0 e só depois desliga', async () => {
+    const { mixer, nodes } = await live()
+    mixer.setCut('a', false)
+    const n = nodes().get('a')!
+    vi.useFakeTimers()
+    mixer.swapDevice('a', 'usb', 1)
+    expect(n.cut.gain.rampTarget).toBe(0)
+    expect(n.cut.disconnected).toBe(false)
+    afterRamp()
+    expect(n.cut.disconnected).toBe(true)
+  })
+
+  it('detach rampa o cutGain a 0 e só depois desliga e para as trilhas', async () => {
+    const { mixer, nodes, streams } = await live()
+    mixer.setCut('b', false)
+    const n = nodes().get('b')!
+    vi.useFakeTimers()
+    mixer.detach()
+    expect(n.cut.gain.rampTarget).toBe(0)
+    expect(n.cut.disconnected).toBe(false)
+    expect(streams.get('usb')![0].tracks[0].stopped).toBe(false)
+    afterRamp()
+    expect(n.cut.disconnected).toBe(true)
+    expect(streams.get('usb')![0].tracks[0].stopped).toBe(true)
+  })
+})
+
+describe('InputMixer: configuração guardada, campo a campo', () => {
+  it('um campo de execução extra no estado não aparece no que onConfigChange recebe', () => {
+    const { mixer } = setup()
+    const id = mixer.addChannel({ deviceId: 'mic', channel: 0, name: 'Voz' })!
+    ;(mixer as unknown as { channels: Record<string, unknown>[] }).channels[0].deviceChannels = 2
+    const listener = vi.fn()
+    mixer.onConfigChange(listener)
+    mixer.setVolume(id, 0.5)
+    const saved = listener.mock.calls[0][0][0] as Record<string, unknown>
+    expect(Object.keys(saved).sort()).toEqual(['channel', 'deviceId', 'deviceLabel', 'groupId', 'id', 'name', 'volume'])
   })
 })
