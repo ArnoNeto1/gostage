@@ -5,8 +5,10 @@ import type { AssetMeta, Cue } from '../src/domain/types'
 import { planeView } from '../src/services/separationProtocol'
 import type { StereoSource } from '../src/services/stemDecode'
 import {
+  STEM_PEAK_CEILING,
   cancelSeparation,
   closeSeparation,
+  guardStemPeaks,
   isSeparating,
   openSeparation,
   startSeparation,
@@ -324,5 +326,26 @@ describe('separação de voz: recusas e erros com frase clara', () => {
     await startSeparation(deps({ decode: async () => Promise.reject(new Error('EncodingError')) }))
     expect(useStemSeparation.getState().error).toBe('Não foi possível ler o áudio desta faixa.')
     expect(host.sent).toEqual([])
+  })
+})
+
+describe('separação de voz: pico dos áudios separados', () => {
+  it('nada passa de 0 dBFS: os dois áudios descem juntos o necessário e somados continuam a mistura', () => {
+    const instrumentalL = Float32Array.from([0.5, -1.04, 0.2])
+    const instrumentalR = Float32Array.from([0.1, 0.3, -0.2])
+    const vocalL = Float32Array.from([0.4, 0.05, -0.1])
+    const vocalR = Float32Array.from([-0.3, 0.2, 0.6])
+    const mixBefore = instrumentalL.map((v, i) => v + vocalL[i])
+    const factor = guardStemPeaks([instrumentalL, instrumentalR, vocalL, vocalR])
+    expect(factor).toBeCloseTo(STEM_PEAK_CEILING / 1.04, 6)
+    const peak = Math.max(...[instrumentalL, instrumentalR, vocalL, vocalR].flatMap((p) => Array.from(p, Math.abs)))
+    expect(peak).toBeLessThanOrEqual(STEM_PEAK_CEILING + 1e-6)
+    instrumentalL.forEach((v, i) => expect(v + vocalL[i]).toBeCloseTo(mixBefore[i] * factor, 6))
+  })
+
+  it('abaixo do teto, nada muda', () => {
+    const plane = Float32Array.from([0.9, -0.5])
+    expect(guardStemPeaks([plane])).toBe(1)
+    expect(Array.from(plane)).toEqual([Math.fround(0.9), -0.5])
   })
 })

@@ -197,6 +197,7 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
     await follow(channel, signal, deps.hostTimeoutMs)
 
     set({ phase: 'saving' })
+    guardStemPeaks([0, 1, 2, 3].map((plane) => planeView(shared, frames, plane)))
     const instrumental = encodeWav(stemAudio(shared, frames, 0))
     const vocal = encodeWav(stemAudio(shared, frames, 2))
     release()
@@ -267,6 +268,29 @@ async function follow(channel: JobChannel, signal: AbortSignal, timeoutMs: numbe
         break // o canal já solta buffers repetidos
     }
   }
+}
+
+/** Teto do pico dos áudios separados (≈ −0,01 dBFS): o WAV de 16 bits corta seco acima de 0 dBFS. */
+export const STEM_PEAK_CEILING = 0.999
+
+/**
+ * O instrumental sai com a compensação do modelo (×1,019) e a voz é a mistura menos ele: numa música
+ * masterizada no talo, algumas amostras passam de 0 dBFS e o WAV cortaria seco (distorção). Passou do
+ * teto, os dois áudios descem juntos o necessário (somados, continuam sendo a mistura). Devolve o
+ * fator aplicado (1 = nada mudou).
+ */
+export function guardStemPeaks(planes: readonly Float32Array[], ceiling = STEM_PEAK_CEILING): number {
+  let peak = 0
+  for (const plane of planes) {
+    for (let i = 0; i < plane.length; i++) {
+      const level = Math.abs(plane[i])
+      if (level > peak) peak = level
+    }
+  }
+  if (!(peak > ceiling)) return 1
+  const factor = ceiling / peak
+  for (const plane of planes) for (let i = 0; i < plane.length; i++) plane[i] *= factor
+  return factor
 }
 
 /** Os dois planos de um áudio separado no formato que o encodeWav lê, sem copiar o buffer. */
