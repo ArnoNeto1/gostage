@@ -54,4 +54,4 @@ export const MAX_CUE_GAIN = 1.5
 export const INPUT_MAX_CHANNELS = 8
 export const INPUT_NAME_MAX = 40
 export const INPUT_VOLUME_MAX = 1.5
-export const CUT_RAMP = 0.02
+export const CUT_RAMP = 0.03

@@ -9,7 +9,7 @@ import {
 } from '../src/audio/inputDevices'
 import type { InputChannelConfig, InputDevice } from '../src/audio/types'
 
-const dev = (deviceId: string, label: string, groupId = ''): InputDevice => ({ deviceId, label, groupId })
+const dev = (deviceId: string, label: string, groupId = '', named = true): InputDevice => ({ deviceId, label, groupId, named })
 const cfg = (over: Partial<InputChannelConfig> = {}): InputChannelConfig => ({
   id: 'c1', deviceId: 'a', groupId: '', deviceLabel: 'Mic USB', channel: 0, name: 'Voz', volume: 1, ...over,
 })
@@ -29,7 +29,8 @@ describe('listInputDevices', () => {
     expect(r.labelsAvailable).toBe(true)
     const semNomes = await listInputDevices({ enumerateDevices: async () => [info('audioinput', 'a', '')] })
     expect(semNomes.labelsAvailable).toBe(false)
-    expect(semNomes.devices[0].label).toBe('Entrada 1')
+    expect(semNomes.devices[0]).toMatchObject({ label: 'Entrada 1', named: false })
+    expect(r.devices[0].named).toBe(true)
   })
 })
 
@@ -43,9 +44,20 @@ describe('matchChannelDevice', () => {
   it('com dois aparelhos do mesmo nome e nenhum id batendo devolve null', () => {
     expect(matchChannelDevice(cfg(), [dev('b1', 'Mic USB'), dev('b2', 'Mic USB')], new Set())).toBeNull()
   })
-  it('não usa aparelho já tomado por outro canal (claimed)', () => {
-    expect(matchChannelDevice(cfg(), [dev('a', 'Mic USB')], new Set(['a']))).toBeNull()
+  it('o id exato vence mesmo com o aparelho em claimed (canais 0 e 1 dividem o aparelho)', () => {
+    expect(matchChannelDevice(cfg(), [dev('a', 'Mic USB')], new Set(['a']))).toEqual({ deviceId: 'a', by: 'id' })
+  })
+  it('pelo nome, não usa aparelho já tomado por outro canal (claimed)', () => {
     expect(matchChannelDevice(cfg({ deviceId: 'zz' }), [dev('b2', 'Mic USB')], new Set(['b2']))).toBeNull()
+  })
+  it('dois aparelhos com o mesmo nome, um em claimed: liga ao livre por nome', () => {
+    const devices = [dev('b1', 'Mic USB'), dev('b2', 'Mic USB')]
+    expect(matchChannelDevice(cfg({ deviceId: 'zz' }), devices, new Set(['b1']))).toEqual({ deviceId: 'b2', by: 'name' })
+  })
+  it('rótulo de reserva ou vazio nunca casa por nome', () => {
+    const reserva = [dev('b1', 'Entrada 1', '', false)]
+    expect(matchChannelDevice(cfg({ deviceId: 'zz', deviceLabel: 'Entrada 1' }), reserva, new Set())).toBeNull()
+    expect(matchChannelDevice(cfg({ deviceId: 'zz', deviceLabel: '' }), [dev('b1', '')], new Set())).toBeNull()
   })
 })
 
@@ -96,7 +108,7 @@ describe('describeInputError', () => {
 describe('inputConstraints', () => {
   it('desliga eco, ruído e ganho automático e pede o id exato', () => {
     expect(inputConstraints('a')).toEqual({
-      deviceId: { exact: 'a' }, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      deviceId: { exact: 'a' }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 },
     })
   })
 })

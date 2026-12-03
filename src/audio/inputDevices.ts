@@ -8,6 +8,8 @@ export function inputConstraints(deviceId: string): MediaTrackConstraints {
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
+    // Pede estéreo se o aparelho tiver: um aparelho alimenta até 2 canais (esquerdo e direito).
+    channelCount: { ideal: 2 },
   }
 }
 
@@ -23,15 +25,17 @@ export async function listInputDevices(
   const devices = inputs.map((d, i) => ({
     deviceId: d.deviceId,
     label: d.label || `Entrada ${i + 1}`,
+    named: d.label !== '',
     groupId: typeof d.groupId === 'string' ? d.groupId : '',
   }))
   return { devices, labelsAvailable }
 }
 
 /**
- * Acha o aparelho de um canal: pelo id; se o id mudou (o navegador renova ids), pelo nome, mas só
- * quando um único aparelho tem o nome (dois iguais não dá para distinguir). `claimed` = ids já
- * tomados por outros canais.
+ * Acha o aparelho de um canal: pelo id, que vence sempre (o canal 0 e o 1 de um mesmo aparelho
+ * dividem o id; por isso o chamador não deve pôr em `claimed` os canais do mesmo aparelho original).
+ * Se o id mudou (o navegador renova ids), pelo nome: só aparelhos com nome de verdade e que
+ * nenhum outro canal usa (`claimed`), e só se sobrar exatamente um (dois iguais não dá para distinguir).
  */
 export function matchChannelDevice(
   channel: InputChannelConfig,
@@ -39,11 +43,10 @@ export function matchChannelDevice(
   claimed: ReadonlySet<string>,
 ): { deviceId: string; by: 'id' | 'name' } | null {
   const byId = devices.find((d) => d.deviceId === channel.deviceId)
-  if (byId) return claimed.has(byId.deviceId) ? null : { deviceId: byId.deviceId, by: 'id' }
+  if (byId) return { deviceId: byId.deviceId, by: 'id' }
   if (channel.deviceLabel === '') return null
-  const named = devices.filter((d) => d.label === channel.deviceLabel)
-  if (named.length !== 1 || claimed.has(named[0].deviceId)) return null
-  return { deviceId: named[0].deviceId, by: 'name' }
+  const named = devices.filter((d) => d.named && d.label === channel.deviceLabel && !claimed.has(d.deviceId))
+  return named.length === 1 ? { deviceId: named[0].deviceId, by: 'name' } : null
 }
 
 /** O que mudou entre duas listas de aparelhos (pelo id). */

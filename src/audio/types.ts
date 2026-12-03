@@ -79,6 +79,8 @@ export interface InputDevice {
   label: string
   /** Aparelho físico ('' = o navegador não informa). */
   groupId: string
+  /** `label` é o nome de verdade (false = nome de reserva "Entrada N", sem permissão de microfone). */
+  named: boolean
 }
 
 /** O que se guarda de um canal de entrada (vai na configuração desta máquina). */
