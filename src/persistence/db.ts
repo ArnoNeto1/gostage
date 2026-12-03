@@ -51,8 +51,12 @@ export async function closeDb(): Promise<void> {
   }
 }
 
-/** `presenterRemote`: passador de slides ligado nesta máquina (boolean; ausente = desligado). */
-export type KvKey = 'lastProjectId' | 'outputDeviceId' | 'presenterRemote'
+/**
+ * `presenterRemote`: passador de slides ligado nesta máquina (boolean; ausente = desligado).
+ * `previewDeviceId`: fone da prévia do editor (string; '' ou ausente = mesmas caixas do evento).
+ * `previewVolume`: volume da prévia no fone (número 0–1; ausente = 100%).
+ */
+export type KvKey = 'lastProjectId' | 'outputDeviceId' | 'presenterRemote' | 'previewDeviceId' | 'previewVolume'
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()

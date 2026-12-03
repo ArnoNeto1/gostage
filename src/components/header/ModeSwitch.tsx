@@ -48,7 +48,7 @@ export function ModeSwitch() {
         onPointerUp={cancelHold}
         onPointerLeave={cancelHold}
         onPointerCancel={cancelHold}
-        className={`relative flex items-center px-4 font-display text-base font-semibold tracking-wide transition-colors ${
+        className={`relative flex items-center px-4 font-display text-[1rem] font-semibold tracking-wide transition-colors ${
           live ? 'text-dim hover:text-ink' : 'bg-panel-2 text-ink'
         }`}
       >
@@ -71,7 +71,7 @@ export function ModeSwitch() {
         type="button"
         aria-pressed={live}
         onClick={() => setMode('live')}
-        className={`flex items-center gap-2 px-4 font-display text-base font-semibold tracking-wide transition-colors ${
+        className={`flex items-center gap-2 px-4 font-display text-[1rem] font-semibold tracking-wide transition-colors ${
           live ? 'bg-ink text-base' : 'text-dim hover:text-ink'
         }`}
       >

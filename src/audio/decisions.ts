@@ -1,4 +1,5 @@
 import type { Cue, PadMode, TransitionMode } from '../domain/types'
+import type { PreviewRoute } from './types'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
 
@@ -118,6 +119,42 @@ export function buildPreviewCue(cue: Cue, part: 'start' | 'end', seconds: number
     fadeOut: 0.5,
     autoFollow: false,
   }
+}
+
+/** No seletor da prévia, '' já quer dizer "mesmas caixas do evento": a saída padrão do sistema vira 'default'. */
+export const PREVIEW_SYSTEM_DEFAULT = 'default'
+
+/** Valor da opção do seletor da prévia para uma saída da lista ('' na lista = padrão do sistema). */
+export const previewOptionId = (outputId: string): string => outputId || PREVIEW_SYSTEM_DEFAULT
+
+/** Saída para o setSinkId do contexto do fone ('' = padrão do sistema). */
+export const previewSinkId = (deviceId: string): string => (deviceId === PREVIEW_SYSTEM_DEFAULT ? '' : deviceId)
+
+/**
+ * Para onde vai a prévia do editor. Sem fone escolhido (''), nas caixas do evento, como sempre.
+ * Com fone, só nele: se o navegador não escolhe a saída ou o fone sumiu/falhou, fica indisponível —
+ * nunca cai na saída padrão, que pode ser a do público.
+ */
+export function previewRoute(deviceId: string, supported: boolean, missing: boolean): PreviewRoute {
+  if (deviceId === '') return 'main'
+  return supported && !missing ? 'phones' : 'unavailable'
+}
+
+/** O fone escolhido é a mesma saída do evento? (aí o público também ouve a prévia) */
+export const previewSharesEventOutput = (previewDeviceId: string, eventDeviceId: string): boolean =>
+  previewDeviceId !== '' && previewSinkId(previewDeviceId) === eventDeviceId
+
+/** Ids de saída do navegador têm dezenas de caracteres; muito além disso é dado estranho. */
+const MAX_DEVICE_ID_LENGTH = 256
+
+/** Fone da prévia lido do banco: id de saída, ou '' (mesmas caixas) para dado antigo ou estranho. */
+export function sanitizePreviewDevice(value: unknown): string {
+  return typeof value === 'string' && value.length <= MAX_DEVICE_ID_LENGTH ? value : ''
+}
+
+/** Volume da prévia lido do banco: 0–1; ausente ou inválido = 100%. */
+export function sanitizePreviewVolume(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
 }
 
 /**

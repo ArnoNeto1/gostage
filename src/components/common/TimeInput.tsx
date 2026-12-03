@@ -38,7 +38,7 @@ export function TimeInput({ value, onCommit, ariaLabel, placeholder }: TimeInput
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key === 'Escape' && !event.shiftKey) setDraft(null)
       }}
-      className="w-24 rounded-md border border-line bg-base px-2 py-1.5 font-mono text-base tabular-nums text-ink placeholder:text-faint focus:border-select"
+      className="w-24 rounded-md border border-line bg-base px-2 py-1.5 font-mono text-[1rem] tabular-nums text-ink placeholder:text-faint focus:border-select"
     />
   )
 }

@@ -9,9 +9,68 @@ import {
   padTriggerAction,
   planTransition,
   playRegion,
+  previewOptionId,
+  previewRoute,
+  previewSharesEventOutput,
+  previewSinkId,
   regionProgress,
+  sanitizePreviewDevice,
+  sanitizePreviewVolume,
 } from '../src/audio/decisions'
 import { createCue } from '../src/domain/defaults'
+
+describe('previewRoute (para onde vai a prévia do editor)', () => {
+  it('sem fone escolhido: mesmas caixas do evento, como sempre', () => {
+    expect(previewRoute('', true, false)).toBe('main')
+    expect(previewRoute('', false, true)).toBe('main')
+  })
+
+  it('com fone presente e navegador capaz: só no fone', () => {
+    expect(previewRoute('fone-usb', true, false)).toBe('phones')
+    expect(previewRoute('default', true, false)).toBe('phones')
+  })
+
+  it('fone ausente ou navegador sem escolha de saída: indisponível — nunca volta para as caixas', () => {
+    expect(previewRoute('fone-usb', true, true)).toBe('unavailable')
+    expect(previewRoute('fone-usb', false, false)).toBe('unavailable')
+  })
+})
+
+describe('ids do fone da prévia', () => {
+  it("'' do seletor = mesmas caixas; a saída padrão do sistema vira 'default' e volta a '' no setSinkId", () => {
+    expect(previewOptionId('')).toBe('default')
+    expect(previewOptionId('usb-1')).toBe('usb-1')
+    expect(previewSinkId('default')).toBe('')
+    expect(previewSinkId('usb-1')).toBe('usb-1')
+  })
+
+  it('avisa quando o fone é a mesma saída do evento (o público ouviria)', () => {
+    expect(previewSharesEventOutput('default', '')).toBe(true)
+    expect(previewSharesEventOutput('usb-1', 'usb-1')).toBe(true)
+    expect(previewSharesEventOutput('usb-1', '')).toBe(false)
+    expect(previewSharesEventOutput('', '')).toBe(false)
+  })
+})
+
+describe('preferências do fone vindas do banco', () => {
+  it('fone: texto curto vale; dado antigo ou estranho = mesmas caixas', () => {
+    expect(sanitizePreviewDevice('usb-1')).toBe('usb-1')
+    expect(sanitizePreviewDevice(undefined)).toBe('')
+    expect(sanitizePreviewDevice(42)).toBe('')
+    expect(sanitizePreviewDevice({ id: 'x' })).toBe('')
+    expect(sanitizePreviewDevice('x'.repeat(300))).toBe('')
+  })
+
+  it('volume: 0–1; ausente ou inválido = 100%', () => {
+    expect(sanitizePreviewVolume(0.4)).toBe(0.4)
+    expect(sanitizePreviewVolume(0)).toBe(0)
+    expect(sanitizePreviewVolume(3)).toBe(1)
+    expect(sanitizePreviewVolume(-1)).toBe(0)
+    expect(sanitizePreviewVolume(undefined)).toBe(1)
+    expect(sanitizePreviewVolume('0.5')).toBe(1)
+    expect(sanitizePreviewVolume(Number.NaN)).toBe(1)
+  })
+})
 
 describe('buildPreviewCue (prévia do editor)', () => {
   const cue = createCue({ id: 'c1', name: 'Hino', loop: true, transition: 'crossfade', trimIn: 10, trimOut: 60 })

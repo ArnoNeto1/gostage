@@ -84,4 +84,13 @@ describe('preferências da máquina (kv)', () => {
     expect(await getKv('lastProjectId')).toBe('abc')
     expect(await getKv('outputDeviceId')).toBe('usb-123')
   })
+
+  it('lembra o fone e o volume da prévia (ausentes = mesmas caixas, 100%)', async () => {
+    expect(await getKv('previewDeviceId')).toBeUndefined()
+    expect(await getKv('previewVolume')).toBeUndefined()
+    await setKv('previewDeviceId', 'fone-1')
+    await setKv('previewVolume', 0.3)
+    expect(await getKv('previewDeviceId')).toBe('fone-1')
+    expect(await getKv('previewVolume')).toBe(0.3)
+  })
 })

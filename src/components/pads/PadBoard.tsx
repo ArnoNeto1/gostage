@@ -66,7 +66,7 @@ function BankTabs({ pads }: { pads: Pad[] }) {
             role="tab"
             aria-selected={bank === id}
             onClick={() => setBank(id)}
-            className={`relative rounded-md px-3 py-1 font-display text-base font-semibold transition-colors ${
+            className={`relative rounded-md px-3 py-1 font-display text-[1rem] font-semibold transition-colors ${
               bank === id ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
             }`}
           >

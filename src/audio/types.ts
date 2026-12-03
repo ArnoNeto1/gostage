@@ -48,6 +48,20 @@ export interface OutputState {
   missing: boolean
 }
 
+/** Para onde vai a prévia do editor: caixas do evento, fone do operador ou lugar nenhum (fone ausente). */
+export type PreviewRoute = 'main' | 'phones' | 'unavailable'
+
+/** Prévia no fone: preferências desta máquina e estado do fone. */
+export interface PreviewState {
+  /** Fone escolhido: '' = mesmas caixas do evento; 'default' = saída padrão do sistema. */
+  deviceId: string
+  /** Volume da prévia no fone (0–1). Não passa pelo volume Geral. */
+  volume: number
+  /** O fone sumiu ou falhou: a prévia fica indisponível até ele voltar ou a escolha mudar. */
+  missing: boolean
+  route: PreviewRoute
+}
+
 export interface EngineNotice {
   id: number
   at: number
@@ -72,6 +86,7 @@ export interface EngineSnapshot {
   duckActive: boolean
   armedCueId: string | null
   output: OutputState
+  preview: PreviewState
   lastNotice: EngineNotice | null
 }
 

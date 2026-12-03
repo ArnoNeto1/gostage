@@ -1,7 +1,7 @@
-import { ArrowRightLeft, Headphones, Layers, Square, Trash, TrendingDown } from 'lucide-react'
+import { ArrowRightLeft, Headphones, Layers, Square, Trash, TrendingDown, TriangleExclamationPoint } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
-import { PREVIEW_PREFIX, playRegion } from '../../audio/decisions'
+import { PREVIEW_PREFIX, playRegion, previewOptionId } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
 import type { Cue, TagId, TransitionMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
@@ -263,10 +263,10 @@ function TrimSection({ cue, update }: { cue: Cue; update: Update }) {
         em minutos e segundos, como 1:23,5.
       </p>
       <div className="flex flex-wrap gap-2 pt-1">
-        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'start')}>
+        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => void engine.previewCue(cue, 'start')}>
           Ouvir o começo
         </TextButton>
-        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'end')}>
+        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => void engine.previewCue(cue, 'end')}>
           Ouvir o final
         </TextButton>
         {previewing && (
@@ -275,7 +275,31 @@ function TrimSection({ cue, update }: { cue: Cue; update: Update }) {
           </TextButton>
         )}
       </div>
-      <p className="text-xs text-warn/90">A prévia sai nas mesmas caixas do evento.</p>
+      <PreviewNote />
     </fieldset>
+  )
+}
+
+/** Onde a prévia sai: caixas do evento, fone do operador ou lugar nenhum (fone desconectado). */
+function PreviewNote() {
+  const preview = usePlaybackStore((s) => s.engine.preview)
+  const output = usePlaybackStore((s) => s.engine.output)
+  if (preview.route === 'main') return <p className="text-xs text-warn/90">A prévia sai nas mesmas caixas do evento.</p>
+  if (preview.route === 'unavailable') {
+    return (
+      <p role="status" className="flex items-start gap-1.5 text-xs font-semibold text-warn">
+        <TriangleExclamationPoint size={14} className="mt-px shrink-0" aria-hidden />
+        {output.supported
+          ? 'Fone da prévia desconectado: a prévia não toca até ele voltar (ou troque em Ajustes de áudio).'
+          : 'Este navegador não toca a prévia no fone: troque em Ajustes de áudio.'}
+      </p>
+    )
+  }
+  const label = output.devices.find((d) => previewOptionId(d.deviceId) === preview.deviceId)?.label
+  return (
+    <p className="flex items-center gap-1.5 text-xs text-dim">
+      <Headphones size={14} className="shrink-0" aria-hidden />
+      {label ? `A prévia sai no fone: ${label}` : 'A prévia sai no fone escolhido em Ajustes de áudio.'}
+    </p>
   )
 }

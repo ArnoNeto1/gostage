@@ -86,7 +86,7 @@ function MasterFader() {
   const db = volume > 0 ? 20 * Math.log10(volume) : Number.NEGATIVE_INFINITY
   return (
     <label className="flex shrink-0 items-center gap-3">
-      <span className="font-display text-base font-semibold text-dim">Geral</span>
+      <span className="font-display text-[1rem] font-semibold text-dim">Geral</span>
       <input
         type="range"
         min={0}

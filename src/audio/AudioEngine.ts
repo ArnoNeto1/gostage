@@ -2,11 +2,12 @@ import { DEFAULT_SETTINGS } from '../domain/defaults'
 import type { Cue, Pad, ProjectSettings } from '../domain/types'
 import { AssetRegistry } from './AssetRegistry'
 import { DECODE_CONCURRENCY, FADER_RAMP, PAD_LONG_WARNING_SECONDS, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
+import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
-import { buildPreviewCue, isPreviewId } from './decisions'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
 import { PadPlayer } from './PadPlayer'
+import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
 import type { ChannelTiming, EngineContextState, EngineNotice, EngineSnapshot, MeterReading } from './types'
 
@@ -50,10 +51,22 @@ export class AudioEngine {
   private noticeSeq = 0
   /** Quem decide a emenda ("Emendar na próxima"): o controlador, que conhece o roteiro. */
   private followHandler: ((cueId: string, channelId: string, crossfade: number) => void) | null = null
-  private readonly outputs = new OutputRouter({
+  /** Saída de áudio do evento: escolha, nomes, devicechange e volta à saída padrão. */
+  readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
-    onChange: () => this.queueNotify(),
+    onChange: () => {
+      this.preview.syncDevices()
+      this.queueNotify()
+    },
     notice: (level, message) => this.notice(level, 'output', message),
+  })
+  /** Prévia do editor: nas caixas do evento ou no fone do operador (contexto próprio). */
+  readonly preview = new PreviewOutput(this.registry, {
+    main: () => (this.ctx && this.cues ? { ctx: this.ctx, player: this.cues } : null),
+    resumeMain: () => void this.resume(),
+    outputs: () => this.outputs.snapshot,
+    onChange: () => this.queueNotify(),
+    notice: (...args) => this.notice(...args),
   })
   private snapshot: EngineSnapshot = this.buildSnapshot()
 
@@ -133,6 +146,7 @@ export class AudioEngine {
   /** Troca de evento: para tudo e esquece os áudios do evento anterior. */
   resetForProject(): void {
     this.cues?.reset()
+    this.preview.stop()
     this.pads?.releaseAll()
     this.registry.clear()
     this.queueNotify()
@@ -146,6 +160,7 @@ export class AudioEngine {
     this.cues = null
     this.pads?.dispose()
     this.pads = null
+    this.preview.dispose()
     this.outputs.detach()
     const ctx = this.ctx
     if (ctx) {
@@ -192,66 +207,62 @@ export class AudioEngine {
     this.cues?.stopCue(cueId)
   }
 
+  /** Canal do roteiro ou da prévia no fone (ids de canal são únicos entre os dois). */
+  private channel(id: string): CueChannel | undefined {
+    return this.cues?.get(id) ?? this.preview.get(id)
+  }
+
   pauseChannel(id: string): void {
-    this.cues?.get(id)?.pause()
+    this.channel(id)?.pause()
   }
 
   resumeChannel(id: string): void {
-    const ch = this.cues?.get(id)
+    const ch = this.channel(id)
     if (!ch) return
     if (this.ctx?.state !== 'running') void this.resume()
     ch.resume()
   }
 
   seekChannel(id: string, position: number): void {
-    this.cues?.get(id)?.seek(position)
+    this.channel(id)?.seek(position)
   }
 
   setChannelVolume(id: string, volume: number): void {
-    this.cues?.get(id)?.setVolume(volume)
+    this.channel(id)?.setVolume(volume)
   }
 
   setChannelLoop(id: string, loop: boolean): void {
-    this.cues?.get(id)?.setLoop(loop)
+    this.channel(id)?.setLoop(loop)
   }
 
   fadeOutChannel(id: string, duration: number = this.settings.manualFadeOut): void {
-    this.cues?.get(id)?.fadeOut(duration)
+    this.channel(id)?.fadeOut(duration)
   }
 
   stopChannel(id: string): void {
-    this.cues?.get(id)?.stop()
+    this.channel(id)?.stop()
   }
 
   /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
   readChannelTiming(id: string, out: ChannelTiming): boolean {
-    return this.cues?.readTiming(id, out) ?? false
+    return (this.cues?.readTiming(id, out) ?? false) || this.preview.readTiming(id, out)
   }
 
   /**
-   * Prévia no editor: `seconds` a partir do Trim In ou o trecho final até o Trim Out.
-   * Não marca "já tocada", não aplica transição e substitui a prévia anterior.
+   * Prévia no editor: `seconds` a partir do Trim In ou o trecho final até o Trim Out. Não marca "já
+   * tocada", não aplica transição e substitui a anterior. Sai nas caixas do evento ou no fone (PreviewOutput).
    */
-  previewCue(cue: Cue, part: 'start' | 'end', seconds: number = PREVIEW_SECONDS): string | null {
-    const ctx = this.ctx
-    const cues = this.cues
-    if (!ctx || !cues) {
-      this.notice('error', 'context', 'Ative o áudio antes de ouvir a prévia', cue.id)
-      return null
-    }
-    if (!cue.assetId) return null
-    this.stopPreview()
-    if (ctx.state !== 'running') void this.resume()
-    return cues.play(buildPreviewCue(cue, part, seconds, this.registry.getDuration(cue.assetId)))
+  previewCue(cue: Cue, part: 'start' | 'end', seconds: number = PREVIEW_SECONDS): Promise<string | null> {
+    return this.preview.play(cue, part, seconds)
   }
 
   stopPreview(): void {
-    this.cues?.stopMatching(isPreviewId)
+    this.preview.stop()
   }
 
   /** Posição atual (s) da cue ou da prévia dela — para "marcar In/Out aqui". `null` se não toca. */
   readCuePosition(cueId: string): number | null {
-    return this.cues?.positionOf(cueId) ?? null
+    return this.preview.positionOf(cueId) ?? this.cues?.positionOf(cueId) ?? null
   }
 
   // ------------------------------------------------------------------ Bus B — pads
@@ -378,12 +389,13 @@ export class AudioEngine {
     } catch (err) {
       console.error('[StageCue] panic: pads', err)
     }
+    this.preview.stop() // prévia no fone também (nunca lança)
     this.queueNotify()
   }
 
-  /** Canais do roteiro + vozes de pad soando agora. */
+  /** Canais do roteiro + prévia no fone + vozes de pad soando agora. */
   getActiveCount(): number {
-    return (this.cues?.activeCount() ?? 0) + (this.pads?.voiceCount() ?? 0)
+    return (this.cues?.activeCount() ?? 0) + this.preview.activeCount() + (this.pads?.voiceCount() ?? 0)
   }
 
   /** Medidores pós-limiter, sem alocar. Chame dentro de requestAnimationFrame. */
@@ -394,21 +406,7 @@ export class AudioEngine {
     return out
   }
 
-  // ------------------------------------------------------------------ saída de áudio
-
-  /** Define a saída ('' = padrão). Aplicada já, ou na ativação do motor. */
-  setOutput(deviceId: string): Promise<boolean> {
-    return this.outputs.select(deviceId)
-  }
-
-  refreshOutputs(): Promise<void> {
-    return this.outputs.refresh()
-  }
-
-  /** Pede permissão de microfone só para revelar os nomes das saídas (nada é gravado). */
-  revealOutputNames(): Promise<boolean> {
-    return this.outputs.revealNames()
-  }
+  // ------------------------------------------------------------------ saída de áudio (escolha e nomes: `outputs`)
 
   private readonly onStateChange = (): void => {
     const ctx = this.ctx
@@ -469,12 +467,14 @@ export class AudioEngine {
       sampleRate: ctx?.sampleRate ?? 0,
       baseLatency: ctx?.baseLatency ?? 0,
       outputLatency: ctx?.outputLatency ?? 0,
-      channels: this.cues?.infos() ?? [],
+      // A prévia no fone entra junto: o editor usa a lista para "Parar prévia" e "Marcar aqui".
+      channels: [...(this.cues?.infos() ?? []), ...this.preview.infos()],
       padVoices: this.pads?.voiceCounts() ?? {},
       activeCount: this.getActiveCount(),
       duckActive: this.duckActive,
       armedCueId: this.cues?.armedCueId ?? null,
       output: this.outputs.snapshot,
+      preview: this.preview.snapshot,
       lastNotice: this.lastNotice,
     }
   }

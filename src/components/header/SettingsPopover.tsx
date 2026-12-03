@@ -1,17 +1,18 @@
 import { SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
+import { previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
 import type { DuckMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
-import { selectOutput, setPresenterRemote } from '../../services/session'
+import { selectOutput, selectPreviewOutput, setPresenterRemote, setPreviewVolume } from '../../services/session'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { SwitchField } from '../common/fields'
 
 /**
- * Ajustes de operação: saída de áudio e passador de slides (desta máquina) e comportamento do
- * ducking e dos fades (do evento).
+ * Ajustes de operação: saída de áudio, fone da prévia e passador de slides (desta máquina) e
+ * comportamento do ducking e dos fades (do evento).
  */
 export function SettingsPopover() {
   const [open, setOpen] = useState(false)
@@ -55,7 +56,7 @@ export function SettingsPopover() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <h3 className="font-display text-base font-semibold">{title}</h3>
+      <h3 className="font-display text-[1rem] font-semibold">{title}</h3>
       {children}
     </section>
   )
@@ -69,11 +70,12 @@ interface SliderRowProps {
   step: number
   format: (value: number) => string
   onChange: (value: number) => void
+  disabled?: boolean
 }
 
-function SliderRow({ label, value, min, max, step, format, onChange }: SliderRowProps) {
+function SliderRow({ label, value, min, max, step, format, onChange, disabled }: SliderRowProps) {
   return (
-    <label className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm">
+    <label className={`grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm ${disabled ? 'opacity-50' : ''}`}>
       <span className="text-dim">{label}</span>
       <span className="text-right font-mono tabular-nums">{format(value)}</span>
       <input
@@ -82,8 +84,9 @@ function SliderRow({ label, value, min, max, step, format, onChange }: SliderRow
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="col-span-2"
+        className="col-span-2 disabled:cursor-not-allowed"
       />
     </label>
   )
@@ -108,7 +111,7 @@ function SettingsPanel() {
     <div
       role="dialog"
       aria-label="Ajustes de áudio"
-      className="absolute right-0 top-full z-30 mt-2 flex w-[340px] flex-col gap-3 rounded-xl border border-line-strong bg-panel p-4 shadow-2xl shadow-black/50"
+      className="absolute right-0 top-full z-30 mt-2 flex max-h-[calc(100vh-7rem)] w-[340px] flex-col gap-3 overflow-y-auto rounded-xl border border-line-strong bg-panel p-4 shadow-2xl shadow-black/50"
     >
       <Section title="Saída de áudio">
         {output.supported ? (
@@ -125,15 +128,7 @@ function SettingsPanel() {
                 </option>
               ))}
             </select>
-            {!output.labelsAvailable && (
-              <button
-                type="button"
-                onClick={() => void AudioEngine.get().revealOutputNames()}
-                className="self-start text-sm text-select hover:underline"
-              >
-                Mostrar o nome das saídas
-              </button>
-            )}
+            {!output.labelsAvailable && <RevealNamesButton />}
             {!output.labelsAvailable && (
               <p className="text-xs text-faint">
                 O navegador pede permissão de microfone só para listar as saídas. Nada é gravado.
@@ -144,6 +139,8 @@ function SettingsPanel() {
           <p className="text-sm text-warn">Este navegador não deixa escolher a saída. Use o Chrome ou o Edge.</p>
         )}
       </Section>
+
+      <PreviewSection />
 
       <div className="border-t border-line pt-3">
         <SwitchField
@@ -216,5 +213,83 @@ function SettingsPanel() {
         />
       </Section>
     </div>
+  )
+}
+
+/** Pede permissão de microfone só para o navegador revelar os nomes das saídas (nada é gravado). */
+function RevealNamesButton() {
+  return (
+    <button
+      type="button"
+      onClick={() => void AudioEngine.get().outputs.revealNames()}
+      className="self-start text-sm text-select hover:underline"
+    >
+      Mostrar o nome das saídas
+    </button>
+  )
+}
+
+/**
+ * Fone da prévia do editor (preferência desta máquina): com um fone escolhido, "Ouvir o começo" e
+ * "Ouvir o final" tocam só nele, fora do volume Geral, do MICROFONE e do limitador do evento.
+ */
+function PreviewSection() {
+  const output = usePlaybackStore((s) => s.engine.output)
+  const preview = usePlaybackStore((s) => s.engine.preview)
+  const phonesChosen = preview.deviceId !== ''
+  const listed = output.devices.some((device) => previewOptionId(device.deviceId) === preview.deviceId)
+
+  if (!output.supported) {
+    return (
+      <Section title="Prévia (fone)">
+        <p className="text-sm text-warn">Este navegador não deixa escolher a saída da prévia. Use o Chrome ou o Edge.</p>
+        {phonesChosen && (
+          <button
+            type="button"
+            onClick={() => void selectPreviewOutput('')}
+            className="self-start text-sm text-select hover:underline"
+          >
+            Usar as mesmas caixas do evento
+          </button>
+        )}
+      </Section>
+    )
+  }
+
+  return (
+    <Section title="Prévia (fone)">
+      <select
+        aria-label="Saída da prévia"
+        value={preview.deviceId}
+        onChange={(event) => void selectPreviewOutput(event.target.value)}
+        className="rounded-md border border-line bg-base px-2 py-1.5 text-sm text-ink"
+      >
+        <option value="">Mesmas caixas do evento</option>
+        {output.devices.map((device) => (
+          <option key={device.deviceId || 'padrao'} value={previewOptionId(device.deviceId)}>
+            {device.label}
+          </option>
+        ))}
+        {phonesChosen && !listed && <option value={preview.deviceId}>Fone escolhido (fora da lista)</option>}
+      </select>
+      {!output.labelsAvailable && <RevealNamesButton />}
+      {preview.route === 'unavailable' ? (
+        <p className="text-xs font-semibold text-warn">
+          Fone da prévia desconectado: a prévia não toca até ele voltar (nem nas caixas do evento).
+        </p>
+      ) : phonesChosen && previewSharesEventOutput(preview.deviceId, output.deviceId) ? (
+        <p className="text-xs text-warn">É a mesma saída do evento: o público também ouve a prévia.</p>
+      ) : null}
+      <SliderRow
+        label="Volume da prévia"
+        value={preview.volume}
+        min={0}
+        max={1}
+        step={0.01}
+        format={percent}
+        disabled={!phonesChosen}
+        onChange={(volume) => void setPreviewVolume(volume)}
+      />
+    </Section>
   )
 }
