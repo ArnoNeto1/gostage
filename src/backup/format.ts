@@ -1,10 +1,10 @@
 import { SCHEMA_VERSION } from '../domain/defaults'
-import type { AssetMeta, Project } from '../domain/types'
-import { fileExtension, guessAudioMime, sanitizeProject } from '../domain/validation'
+import type { AssetLoudness, AssetMeta, Project } from '../domain/types'
+import { fileExtension, guessAudioMime, sanitizeLoudness, sanitizeProject } from '../domain/validation'
 import { newId } from '../lib/ids'
 
 // Formato do backup .stagecue.zip (funções puras, testadas em tests/backup.test.ts):
-//   stagecue.json        manifesto: evento (roteiro, pads, ajustes) + lista de áudios
+//   stagecue.json        manifesto: evento (roteiro, pads, ajustes) + lista de áudios (com o volume medido)
 //   audio/<id><ext>      cada arquivo de áudio, do jeito que foi importado
 
 export const BACKUP_FORMAT = 'stagecue-backup'
@@ -29,6 +29,8 @@ export interface BackupAssetEntry {
   mimeType: string
   size: number
   duration: number
+  /** Volume medido (importar a cópia não mede de novo); `null` = não medido. */
+  loudness: AssetLoudness | null
   /** Caminho do arquivo dentro do zip. */
   path: string
 }
@@ -69,6 +71,7 @@ export function buildManifest(project: Project, assets: readonly AssetMeta[], no
       mimeType: a.mimeType,
       size: a.size,
       duration: a.duration,
+      loudness: a.loudness,
       path: assetPath(a),
     })),
   }
@@ -97,6 +100,8 @@ function sanitizeEntry(raw: unknown): BackupAssetEntry | null {
     mimeType: audioMime(raw.mimeType, cleanName),
     size: positiveOrZero(raw.size),
     duration: positiveOrZero(raw.duration),
+    // Cópia antiga (sem o campo) ou valor estranho: o áudio é medido de novo depois de importado.
+    loudness: sanitizeLoudness(raw.loudness),
     path,
   }
 }

@@ -30,9 +30,11 @@ export async function openProject(id: string): Promise<boolean> {
     const loaded = records.filter((record) => used.has(record.id))
     const engine = AudioEngine.get()
     engine.resetForProject()
+    const metas = loaded.map(toAssetMeta)
     for (const record of loaded) engine.registry.setBlob(record.id, record.blob, record.duration)
+    for (const meta of metas) engine.registry.setLoudness(meta.id, meta.loudness)
     engine.preparePads(project.pads.flatMap((pad) => (pad.assetId ? [pad.assetId] : [])))
-    store.setLoadedProject(project, loaded.map(toAssetMeta))
+    store.setLoadedProject(project, metas)
     await setKv('lastProjectId', id)
     await pruneUnusedAssets(records, used)
     return true

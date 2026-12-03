@@ -1,3 +1,7 @@
+import type { AssetLoudness } from '../domain/types'
+import { levelingGainDb } from './decisions'
+import { dbToLin } from './metering'
+
 interface UrlEntry {
   url: string
   refs: number
@@ -5,17 +9,21 @@ interface UrlEntry {
 
 /**
  * Áudios do evento aberto, do ponto de vista do motor.
- * - Bus A: uma ObjectURL por asset, com contagem de referências (revogada quando ninguém mais usa).
+ * - Bus A: uma ObjectURL por asset, com contagem de referências (revogada quando ninguém mais usa),
+ *   e o ganho de "Nivelar o volume das músicas" de cada um.
  * - Bus B: AudioBuffer decodificado em cache, com decodificação deduplicada.
  * Assets são imutáveis: arquivo novo sempre recebe id novo.
  */
 export class AssetRegistry {
   private readonly blobs = new Map<string, Blob>()
   private readonly durations = new Map<string, number>()
+  private readonly loudness = new Map<string, AssetLoudness>()
   private readonly urls = new Map<string, UrlEntry>()
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly decoding = new Map<string, Promise<AudioBuffer>>()
   private readonly padAssets = new Set<string>()
+  /** "Nivelar o volume das músicas" (ajuste do evento aberto; ligado por padrão). */
+  private leveling = true
 
   setBlob(assetId: string, blob: Blob, duration = 0): void {
     this.blobs.set(assetId, blob)
@@ -29,6 +37,27 @@ export class AssetRegistry {
   /** Duração conhecida (s); 0 se desconhecida. */
   getDuration(assetId: string): number {
     return this.durations.get(assetId) ?? 0
+  }
+
+  /** Volume medido do áudio (`null` = ainda não medido). */
+  setLoudness(assetId: string, loudness: AssetLoudness | null): void {
+    if (loudness) this.loudness.set(assetId, loudness)
+    else this.loudness.delete(assetId)
+  }
+
+  /** Liga/desliga o nivelamento. `true` se mudou (aí quem toca precisa ir ao ganho novo). */
+  setLeveling(on: boolean): boolean {
+    if (this.leveling === on) return false
+    this.leveling = on
+    return true
+  }
+
+  /**
+   * Ganho linear do nivelamento para este áudio (só faixas do roteiro usam). 1 = sem ajuste:
+   * nivelamento desligado, ou áudio ainda não medido (toca como está).
+   */
+  levelingGain(assetId: string): number {
+    return this.leveling ? dbToLin(levelingGainDb(this.loudness.get(assetId))) : 1
   }
 
   /** Pega a ObjectURL do asset (incrementa referências). Sempre pareie com `releaseUrl`. */
@@ -126,6 +155,7 @@ export class AssetRegistry {
   removeAsset(assetId: string): void {
     this.blobs.delete(assetId)
     this.durations.delete(assetId)
+    this.loudness.delete(assetId)
     this.buffers.delete(assetId)
     this.padAssets.delete(assetId)
     // Uma URL em uso continua válida até o último releaseUrl, que a revoga.
@@ -135,6 +165,7 @@ export class AssetRegistry {
   clear(): void {
     this.blobs.clear()
     this.durations.clear()
+    this.loudness.clear()
     this.buffers.clear()
     this.decoding.clear()
     this.padAssets.clear()

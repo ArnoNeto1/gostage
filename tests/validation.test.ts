@@ -7,8 +7,10 @@ import {
   normalizeCue,
   normalizePad,
   normalizeSettings,
+  sanitizeLoudness,
   sanitizePad,
   sanitizeProject,
+  sanitizeSettings,
 } from '../src/domain/validation'
 
 describe('arquivos de áudio', () => {
@@ -123,5 +125,28 @@ describe('sanitizeProject (dados vindos do banco ou de um backup)', () => {
     expect(result?.pads[0].mode).toBe('overlap')
     expect(result?.pads[1].bank).toBe('A')
     expect(result?.settings.duckLevel).toBe(0.18)
+  })
+})
+
+describe('nivelar o volume das músicas (campos novos)', () => {
+  it('ajuste ligado por padrão, também em evento antigo (sem o campo) ou com valor estranho', () => {
+    expect(createProject('x').settings.levelMusic).toBe(true)
+    expect(sanitizeProject({ id: 'p1', name: 'Antigo', settings: { masterVolume: 0.8 } })?.settings.levelMusic).toBe(true)
+    expect(sanitizeSettings({ levelMusic: 'sim' }).levelMusic).toBe(true)
+    expect(sanitizeSettings({ levelMusic: false }).levelMusic).toBe(false)
+    expect(normalizeSettings({ ...createProject('x').settings, levelMusic: false }).levelMusic).toBe(false)
+  })
+
+  it('volume medido vindo de fora: forma e faixas conferidas; o resto vira "não medido"', () => {
+    expect(sanitizeLoudness({ status: 'measured', lufs: -9.8, peak: -0.3 })).toEqual({ status: 'measured', lufs: -9.8, peak: -0.3 })
+    expect(sanitizeLoudness({ status: 'tooLong', extra: 1 })).toEqual({ status: 'tooLong' })
+    expect(sanitizeLoudness({ status: 'silent' })).toEqual({ status: 'silent' })
+    expect(sanitizeLoudness(undefined)).toBeNull() // registro antigo, sem o campo
+    expect(sanitizeLoudness({ status: 'measured', lufs: 'alto', peak: -1 })).toBeNull()
+    expect(sanitizeLoudness({ status: 'measured', lufs: -80, peak: -1 })).toBeNull() // abaixo do gate: impossível
+    expect(sanitizeLoudness({ status: 'measured', lufs: -10, peak: Number.NaN })).toBeNull()
+    expect(sanitizeLoudness({ status: 'measured', lufs: -10 })).toBeNull()
+    expect(sanitizeLoudness({ status: 'medindo' })).toBeNull()
+    expect(sanitizeLoudness([1, 2])).toBeNull()
   })
 })

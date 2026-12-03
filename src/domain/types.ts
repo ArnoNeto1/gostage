@@ -73,6 +73,8 @@ export interface ProjectSettings {
   manualFadeOut: number
   /** Crossfade entre o fim e o Trim In quando uma cue está em loop. */
   loopCrossfade: number
+  /** Nivelar o volume das músicas: cada faixa do roteiro recebe um ganho para chegar ao mesmo volume. */
+  levelMusic: boolean
 }
 
 /** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */
@@ -95,6 +97,17 @@ export interface ProjectSummary {
   padCount: number
 }
 
+/**
+ * Volume medido de um áudio (ITU-R BS.1770-4 / EBU R128), usado por "Nivelar o volume das músicas":
+ * - 'measured': loudness integrada (LUFS) e pico de amostra (dBFS);
+ * - 'silent': nada passou do gate (silêncio ou menos de 0,4 s) — toca sem ajuste;
+ * - 'tooLong': não medido, longo demais para decodificar inteiro — toca sem ajuste.
+ */
+export type AssetLoudness =
+  | { status: 'measured'; lufs: number; peak: number }
+  | { status: 'silent' }
+  | { status: 'tooLong' }
+
 /** Metadados de um arquivo de áudio importado (sem o conteúdo). */
 export interface AssetMeta {
   id: string
@@ -105,6 +118,8 @@ export interface AssetMeta {
   /** Duração em segundos (0 = desconhecida). */
   duration: number
   createdAt: number
+  /** Volume medido; `null` = ainda não medido (a fila de medição cuida dele). */
+  loudness: AssetLoudness | null
 }
 
 /** Registro completo no IndexedDB. Assets são imutáveis: arquivo novo = id novo. */

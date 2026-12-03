@@ -28,6 +28,7 @@ function record(id: string, projectId: string, bytes: number[]): AssetRecord {
     size: bytes.length,
     duration: 3,
     createdAt: 1,
+    loudness: null,
     blob: new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }),
   }
 }
@@ -91,7 +92,26 @@ describe('formato do backup', () => {
       ],
     })
     expect(parsed.ok && parsed.manifest.assets).toEqual([
-      { id: 'c', name: 'c.mp3', mimeType: 'audio/mpeg', size: 0, duration: 0, path: 'audio/c.mp3' },
+      { id: 'c', name: 'c.mp3', mimeType: 'audio/mpeg', size: 0, duration: 0, loudness: null, path: 'audio/c.mp3' },
+    ])
+  })
+
+  it('volume medido vai no manifesto; cópia antiga (sem o campo) ou valor estranho volta como "não medido"', () => {
+    const good = JSON.parse(JSON.stringify(buildManifest(createProject('X'), [])))
+    const parsed = parseManifest({
+      ...good,
+      assets: [
+        { id: 'a', name: 'a.mp3', path: 'audio/a.mp3', loudness: { status: 'measured', lufs: -14.2, peak: -1.1 } },
+        { id: 'b', name: 'b.mp3', path: 'audio/b.mp3' },
+        { id: 'c', name: 'c.mp3', path: 'audio/c.mp3', loudness: { status: 'measured', lufs: 'alto', peak: 0 } },
+        { id: 'd', name: 'd.mp3', path: 'audio/d.mp3', loudness: { status: 'tooLong' } },
+      ],
+    })
+    expect(parsed.ok && parsed.manifest.assets.map((a) => a.loudness)).toEqual([
+      { status: 'measured', lufs: -14.2, peak: -1.1 },
+      null,
+      null,
+      { status: 'tooLong' },
     ])
   })
 
@@ -148,6 +168,24 @@ describe('exportar e importar .stagecue.zip', () => {
 
     expect((await listProjects()).map((p) => p.name).sort()).toEqual(['Formatura 2026', 'Formatura 2026 (2)'])
     expect(await getProjectAssets(project.id)).toHaveLength(3)
+  })
+
+  it('ida e volta: o volume medido viaja com o áudio (importar não mede de novo) e o ajuste do evento também', async () => {
+    const project = createProject('Formatura')
+    project.settings.levelMusic = false
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }), createCue({ name: 'Hino', assetId: 'a2' }))
+    await saveProject(project)
+    await putAsset({ ...record('a1', project.id, [1, 2]), loudness: { status: 'measured', lufs: -9.8, peak: -0.3 } })
+    await putAsset(record('a2', project.id, [3])) // ainda não medido
+
+    const result = await importProjectZip(await exportProjectZip(project.id))
+
+    const imported = await getProject(result.project.id)
+    const assets = await getProjectAssets(result.project.id)
+    const audioOf = (index: number) => assets.find((a) => a.id === imported?.cues[index].assetId)
+    expect(audioOf(0)?.loudness).toEqual({ status: 'measured', lufs: -9.8, peak: -0.3 })
+    expect(audioOf(1)?.loudness).toBeNull()
+    expect(imported?.settings.levelMusic).toBe(false)
   })
 
   it('áudio ausente no zip: a cue fica sem áudio e o resto do evento entra', async () => {

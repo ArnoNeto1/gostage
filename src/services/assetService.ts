@@ -75,6 +75,8 @@ export async function importAudioFile(file: File): Promise<AssetMeta> {
     size: file.size,
     duration,
     createdAt: Date.now(),
+    // Medido depois, em segundo plano (fila de medição): a importação não espera por isso.
+    loudness: null,
     blob: file,
   }
   await putAsset(record)

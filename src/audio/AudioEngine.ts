@@ -1,11 +1,12 @@
 import { DEFAULT_SETTINGS } from '../domain/defaults'
 import type { Cue, Pad, ProjectSettings } from '../domain/types'
 import { AssetRegistry } from './AssetRegistry'
-import { DECODE_CONCURRENCY, FADER_RAMP, PAD_LONG_WARNING_SECONDS, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
+import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
+import { decodePadAudio } from './padDecode'
 import { PadPlayer } from './PadPlayer'
 import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
@@ -127,6 +128,11 @@ export class AudioEngine {
   applySettings(next: ProjectSettings): void {
     const prev = this.settings
     this.settings = { ...next }
+    // "Nivelar o volume das músicas" mudou: o que toca (roteiro e prévia) vai ao ganho novo em rampa.
+    if (this.registry.setLeveling(next.levelMusic)) {
+      this.cues?.refreshLeveling()
+      this.preview.refreshLeveling()
+    }
     const ctx = this.ctx
     const chain = this.chain
     if (!ctx || !chain) return
@@ -329,22 +335,11 @@ export class AudioEngine {
   }
 
   private async decodePads(ids: string[]): Promise<void> {
-    const ctx = this.ctx
-    if (!ctx) return
-    await this.registry.decodeAll(
-      ctx,
-      ids,
-      DECODE_CONCURRENCY,
-      (id, buffer) => {
-        if (buffer.duration > PAD_LONG_WARNING_SECONDS) {
-          const mb = Math.round((buffer.length * buffer.numberOfChannels * 4) / (1024 * 1024))
-          const seconds = Math.round(buffer.duration)
-          this.notice('warning', 'pad', `Áudio de efeito longo (${seconds} s ≈ ${mb} MB de RAM). Prefira o roteiro.`, id)
-        }
-        this.queueNotify()
-      },
-      (id, err) => this.notice('error', 'pad', `Não foi possível decodificar um áudio de efeito: ${errorMessage(err)}`, id),
-    )
+    if (!this.ctx) return
+    await decodePadAudio(this.ctx, this.registry, ids, {
+      notice: (level, message, id) => this.notice(level, 'pad', message, id),
+      onDecoded: () => this.queueNotify(),
+    })
   }
 
   // ------------------------------------------------------------------ master

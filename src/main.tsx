@@ -9,6 +9,7 @@ import { installHotkeys } from './app/hotkeys'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
 import { startAutosave } from './persistence/autosave'
+import { startLoudnessQueue } from './services/loudnessQueue'
 import { restoreLastSession } from './services/projectService'
 import { loadMachinePreferences } from './services/session'
 import { connectEngineToStores } from './store/engineBridge'
@@ -21,6 +22,8 @@ connectEngineToStores()
 startAutosave()
 controller.startSelectionSync()
 controller.startAutoFollow()
+// Mede o volume das faixas em segundo plano (só no modo edição, com tudo em silêncio).
+startLoudnessQueue()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()

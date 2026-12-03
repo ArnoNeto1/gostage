@@ -1,6 +1,8 @@
-import type { AssetMeta, AssetRecord } from '../domain/types'
+import type { AssetLoudness, AssetMeta, AssetRecord } from '../domain/types'
+import { sanitizeLoudness } from '../domain/validation'
 import { getDb } from './db'
 
+/** Metadados de um registro do banco. A medição de volume é conferida (registro antigo não tem). */
 export function toAssetMeta(record: AssetRecord): AssetMeta {
   return {
     id: record.id,
@@ -10,6 +12,7 @@ export function toAssetMeta(record: AssetRecord): AssetMeta {
     size: record.size,
     duration: record.duration,
     createdAt: record.createdAt,
+    loudness: sanitizeLoudness(record.loudness),
   }
 }
 
@@ -21,6 +24,19 @@ export async function putAsset(record: AssetRecord): Promise<void> {
 export async function getAsset(id: string): Promise<AssetRecord | undefined> {
   const db = await getDb()
   return db.get('assets', id)
+}
+
+/**
+ * Grava o volume medido junto com o áudio (o arquivo em si nunca muda). `false` se o áudio não
+ * existe mais (apagado na limpeza, por exemplo).
+ */
+export async function saveAssetLoudness(id: string, loudness: AssetLoudness): Promise<boolean> {
+  const db = await getDb()
+  const tx = db.transaction('assets', 'readwrite')
+  const record = await tx.store.get(id)
+  if (record) await tx.store.put({ ...record, loudness })
+  await tx.done
+  return record !== undefined
 }
 
 /**

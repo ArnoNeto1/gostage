@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   fadeAllDuration: 3,
   manualFadeOut: 2.5,
   loopCrossfade: 1,
+  levelMusic: true,
 }
 
 export function padHotkey(slot: number): string {

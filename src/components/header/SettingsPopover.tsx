@@ -12,7 +12,7 @@ import { SwitchField } from '../common/fields'
 
 /**
  * Ajustes de operação: saída de áudio, fone da prévia e passador de slides (desta máquina) e
- * comportamento do ducking e dos fades (do evento).
+ * nivelamento das músicas, ducking e fades (do evento).
  */
 export function SettingsPopover() {
   const [open, setOpen] = useState(false)
@@ -148,6 +148,15 @@ function SettingsPanel() {
           description="PageDown toca a próxima faixa; PageUp volta a seleção."
           checked={presenterRemote}
           onChange={(on) => void setPresenterRemote(on)}
+        />
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <SwitchField
+          label="Nivelar o volume das músicas"
+          description="Mede cada faixa do roteiro e deixa todas no mesmo volume, mesmo vindas de fontes diferentes. Os efeitos não mudam."
+          checked={settings.levelMusic}
+          onChange={(levelMusic) => update({ levelMusic })}
         />
       </div>
 

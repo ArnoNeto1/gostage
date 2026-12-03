@@ -1,12 +1,13 @@
 import { ArrowRightLeft, Headphones, Layers, Square, Trash, TrendingDown, TriangleExclamationPoint } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
-import { PREVIEW_PREFIX, playRegion, previewOptionId } from '../../audio/decisions'
+import { PREVIEW_PREFIX, levelingGainDb, playRegion, previewOptionId } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
-import type { Cue, TagId, TransitionMode } from '../../domain/types'
+import type { AssetLoudness, Cue, TagId, TransitionMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
 import { importAudioFile } from '../../services/assetService'
+import { useLoudnessQueue } from '../../services/loudnessQueue'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -127,6 +128,7 @@ export function CueEditor() {
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(volume) => update({ volume })}
           />
+          <LevelingNote assetId={cue.assetId} />
           <div className="grid grid-cols-2 gap-4">
             <SliderField
               label="Entrada gradual"
@@ -196,6 +198,40 @@ export function CueEditor() {
         </div>
       </div>
     </Modal>
+  )
+}
+
+/** dB com uma casa, vírgula e sinal de verdade: "−6,2", "+3,0", "0,0". */
+function formatDb(value: number, showPlus: boolean): string {
+  const rounded = Math.round(value * 10) / 10
+  const text = Math.abs(rounded).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  if (rounded < 0) return `−${text}`
+  return showPlus && rounded > 0 ? `+${text}` : text
+}
+
+function levelingText(enabled: boolean, loudness: AssetLoudness | null, failed: boolean): string {
+  if (!enabled) return 'Nivelamento desligado'
+  if (loudness === null) return failed ? 'Volume não medido (não foi possível ler o áudio)' : 'Medindo o volume…'
+  switch (loudness.status) {
+    case 'tooLong':
+      return 'Volume não medido (arquivo longo demais)'
+    case 'silent':
+      return 'Volume não medido (silencioso ou curto demais)'
+    case 'measured':
+      return `Volume medido: ${formatDb(loudness.lufs, false)} LUFS. Ajuste automático: ${formatDb(levelingGainDb(loudness), true)} dB.`
+  }
+}
+
+/** "Nivelar o volume das músicas": o volume medido deste áudio e o ajuste que a faixa recebe ao tocar. */
+function LevelingNote({ assetId }: { assetId: string | null }) {
+  const enabled = useProjectStore((s) => s.project?.settings.levelMusic ?? true)
+  const loudness = useProjectStore((s) => (assetId ? s.assets[assetId]?.loudness : undefined))
+  const failed = useLoudnessQueue((s) => (assetId ? s.failed[assetId] === true : false))
+  if (!assetId || loudness === undefined) return null
+  return (
+    <p role="status" className="-mt-2 text-xs text-faint">
+      {levelingText(enabled, loudness, failed)}
+    </p>
   )
 }
 

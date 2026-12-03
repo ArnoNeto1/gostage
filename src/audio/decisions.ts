@@ -1,4 +1,5 @@
-import type { Cue, PadMode, TransitionMode } from '../domain/types'
+import type { AssetLoudness, Cue, PadMode, TransitionMode } from '../domain/types'
+import { LEVELING } from './constants'
 import type { PreviewRoute } from './types'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
@@ -166,6 +167,21 @@ export function followCrossfade(seconds: number, regionLength: number, remaining
   if (!(seconds > 0) || !(regionLength > 0) || !Number.isFinite(regionLength) || !Number.isFinite(remaining)) return null
   const lead = Math.min(seconds, regionLength / 2)
   return remaining <= lead ? Math.max(0, remaining) : null
+}
+
+/**
+ * "Nivelar o volume das músicas": ajuste (dB) que leva a faixa ao alvo (−16 LUFS), limitado a
+ * ±12 dB. O teto pelo pico (como no ReplayGain) só limita o REFORÇO: uma faixa baixa sobe até o
+ * pico encostar em −1 dBFS, mas nunca desce por causa do pico (isso a deixaria ainda mais baixa
+ * que as outras; excessos ficam com o limitador do Geral). Faixa alta desce inteira até o alvo.
+ * Áudio não medido, silencioso ou longo demais = 0 dB (toca como está).
+ */
+export function levelingGainDb(loudness: AssetLoudness | null | undefined): number {
+  if (loudness?.status !== 'measured') return 0
+  const toTarget = LEVELING.targetLufs - loudness.lufs
+  const wanted = toTarget > 0 ? Math.min(toTarget, Math.max(0, LEVELING.peakCeilingDb - loudness.peak)) : toTarget
+  if (!Number.isFinite(wanted)) return 0
+  return Math.min(LEVELING.maxGainDb, Math.max(-LEVELING.maxGainDb, wanted))
 }
 
 /**

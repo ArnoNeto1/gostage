@@ -20,6 +20,7 @@ function record(id: string, projectId: string, createdAt: number): AssetRecord {
     size: 1,
     duration: 1,
     createdAt,
+    loudness: null,
     blob: new Blob([new Uint8Array([1])], { type: 'audio/mpeg' }),
   }
 }

@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
 import type {
+  AssetLoudness,
   Cue,
   DuckMode,
   Pad,
@@ -68,6 +69,10 @@ export const LIMITS = {
   fadeAll: [0.5, 15],
   manualFadeOut: [0.5, 15],
   loopCrossfade: [0, 5],
+  /** Loudness medida (LUFS): abaixo de −70 nada passa do gate; acima de +20 é dado estranho. */
+  loudness: [-70, 20],
+  /** Pico de amostra medido (dBFS); arquivos em ponto flutuante podem passar de 0. */
+  peak: [-120, 40],
 } as const satisfies Record<string, Range>
 
 /** Menor região tocável entre Trim In e Trim Out (s). */
@@ -129,6 +134,8 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
     fadeAllDuration: clampTo(s.fadeAllDuration, LIMITS.fadeAll),
     manualFadeOut: clampTo(s.manualFadeOut, LIMITS.manualFadeOut),
     loopCrossfade: clampTo(s.loopCrossfade, LIMITS.loopCrossfade),
+    // Ligado por padrão: só um `false` explícito desliga.
+    levelMusic: s.levelMusic !== false,
   }
 }
 
@@ -223,7 +230,32 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     fadeAllDuration: readNum(o, 'fadeAllDuration', d.fadeAllDuration),
     manualFadeOut: readNum(o, 'manualFadeOut', d.manualFadeOut),
     loopCrossfade: readNum(o, 'loopCrossfade', d.loopCrossfade),
+    // Evento antigo (sem o campo) também nivela.
+    levelMusic: readBool(o, 'levelMusic', d.levelMusic),
   })
+}
+
+const inRange = (v: unknown, [min, max]: Range): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
+
+/**
+ * Medição de volume vinda de fora (registro antigo no banco, backup): forma e faixas conferidas.
+ * Qualquer coisa estranha vira `null` ("não medido") e o áudio é medido de novo.
+ */
+export function sanitizeLoudness(raw: unknown): AssetLoudness | null {
+  if (!isObj(raw)) return null
+  switch (raw.status) {
+    case 'measured':
+      return inRange(raw.lufs, LIMITS.loudness) && inRange(raw.peak, LIMITS.peak)
+        ? { status: 'measured', lufs: raw.lufs, peak: raw.peak }
+        : null
+    case 'silent':
+      return { status: 'silent' }
+    case 'tooLong':
+      return { status: 'tooLong' }
+    default:
+      return null
+  }
 }
 
 /**

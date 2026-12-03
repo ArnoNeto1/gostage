@@ -2,7 +2,7 @@ import { deleteDB } from 'idb'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { AssetRecord } from '../src/domain/types'
-import { getAsset, getProjectAssets, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
+import { getAsset, getProjectAssets, putAsset, saveAssetLoudness, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb, getDb, getKv, setKv } from '../src/persistence/db'
 import { deleteProject, getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
 
@@ -15,6 +15,7 @@ function asset(id: string, projectId: string, bytes: number[] = [1, 2, 3]): Asse
     size: bytes.length,
     duration: 1.5,
     createdAt: 1,
+    loudness: null,
     blob: new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }),
   }
 }
@@ -58,6 +59,20 @@ describe('áudios (Blobs) no IndexedDB', () => {
     expect(stored && toAssetMeta(stored)).toMatchObject({ id: 'a1', projectId: 'p1', size: 4, duration: 1.5 })
     const bytes = new Uint8Array(await (stored as AssetRecord).blob.arrayBuffer())
     expect([...bytes]).toEqual([9, 8, 7, 6])
+  })
+
+  it('volume medido fica gravado com o áudio; registro antigo (sem o campo) abre como "não medido"', async () => {
+    const antigo: Partial<AssetRecord> = asset('a1', 'p1', [4, 5, 6])
+    delete antigo.loudness
+    await putAsset(antigo as AssetRecord)
+    const stored = await getAsset('a1')
+    expect(stored && toAssetMeta(stored).loudness).toBeNull()
+
+    expect(await saveAssetLoudness('a1', { status: 'measured', lufs: -12.5, peak: -0.4 })).toBe(true)
+    const updated = await getAsset('a1')
+    expect(updated && toAssetMeta(updated).loudness).toEqual({ status: 'measured', lufs: -12.5, peak: -0.4 })
+    expect([...new Uint8Array(await (updated as AssetRecord).blob.arrayBuffer())]).toEqual([4, 5, 6]) // o arquivo não muda
+    expect(await saveAssetLoudness('sumiu', { status: 'tooLong' })).toBe(false)
   })
 
   it('apagar o projeto apaga os áudios dele (e só os dele)', async () => {

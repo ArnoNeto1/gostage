@@ -28,6 +28,16 @@ export const PAD_LONG_WARNING_SECONDS = 60
 /** Decodificações simultâneas de pads ao abrir um evento. */
 export const DECODE_CONCURRENCY = 2
 
+/**
+ * "Nivelar o volume das músicas": alvo de loudness das faixas do roteiro, limite do ajuste (±dB),
+ * teto do pico depois do ajuste (dBFS) e rampa ao ligar/desligar com a faixa tocando (s).
+ */
+export const LEVELING = { targetLufs: -16, maxGainDb: 12, peakCeilingDb: -1, rampSeconds: 1 } as const
+/** Áudio mais longo que isto não é medido: decodificado inteiro, ocuparia RAM demais (s). */
+export const MEASURE_MAX_SECONDS = 15 * 60
+/** Arquivo maior que isto também não (o arquivo e o áudio decodificado ficam juntos na RAM). */
+export const MEASURE_MAX_BYTES = 300 * 1024 * 1024
+
 export const METER_FFT_SIZE = 2048
 /** Pico linear (pós-proteção) a partir do qual o medidor acende CLIP: o clipper de segurança está agindo. */
 export const CLIP_THRESHOLD = 0.95

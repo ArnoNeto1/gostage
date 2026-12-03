@@ -189,6 +189,11 @@ export class PreviewOutput {
     return this.phones?.player.activeCount() ?? 0
   }
 
+  /** "Nivelar o volume das músicas" mudou: a prévia no fone acompanha, em rampa. */
+  refreshLeveling(): void {
+    this.phones?.player.refreshLeveling()
+  }
+
   /** Descarte do motor (HMR/testes): fecha o fone na hora. */
   dispose(): void {
     this.disposed = true

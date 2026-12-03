@@ -78,6 +78,7 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
       mimeType: entry.mimeType,
       size: data.byteLength,
       duration: entry.duration,
+      loudness: entry.loudness,
       createdAt: now,
       blob: new Blob([data], { type: entry.mimeType }),
     })

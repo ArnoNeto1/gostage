@@ -104,7 +104,7 @@ export class CuePlayer {
     if (standby && standby.key === standbyKey(cue) && !standby.channel.isDisposed) {
       this.standby = null
       channel = standby.channel
-      channel.refresh(cue, this.opts.loopCrossfade())
+      channel.refresh(cue, this.opts.loopCrossfade(), this.opts.registry.levelingGain(channel.assetId))
     } else {
       channel = this.createChannel(cue)
     }
@@ -142,6 +142,13 @@ export class CuePlayer {
 
   fadeAll(duration: number): void {
     for (const ch of this.channels.values()) ch.fadeOut(duration)
+  }
+
+  /** "Nivelar o volume das músicas" mudou: cada faixa (e a pré-armada) vai ao ganho novo, em rampa. */
+  refreshLeveling(): void {
+    const registry = this.opts.registry
+    for (const ch of this.channels.values()) ch.setLeveling(registry.levelingGain(ch.assetId))
+    this.standby?.channel.setLeveling(registry.levelingGain(this.standby.channel.assetId))
   }
 
   /** Stop (micro-fade 20 ms) em todos. Cada canal isolado: uma falha não impede os outros. */
@@ -195,6 +202,8 @@ export class CuePlayer {
       registry: this.opts.registry,
       cue,
       loopCrossfade: this.opts.loopCrossfade(),
+      // Faixa ainda não medida toca sem ajuste (1); o ganho fica fixo até o nivelamento mudar.
+      leveling: cue.assetId ? this.opts.registry.levelingGain(cue.assetId) : 1,
       hooks: this.hooks,
     })
   }
