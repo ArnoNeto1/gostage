@@ -21,7 +21,7 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 - Mesa com 24 **efeitos** em dois bancos, com teclas de atalho.
 - **Entradas ao vivo**: o microfone do notebook e placas de som USB tocam junto com as músicas, até 8 entradas (canal 1 e canal 2 de cada aparelho), cada uma com volume e medidor. Todas começam cortadas, e **Cortar todas as entradas** corta tudo de uma vez.
 - **Microfone** (abaixa as trilhas enquanto alguém fala), **Abaixar tudo** e **Parar tudo**. Abaixar tudo e Parar tudo valem para as músicas e os efeitos; as entradas seguem como estão.
-- Saída em **Padrão do sistema** fica no aparelho em que o som começou: plugar um microfone ou uma placa USB, que viram a saída padrão do Windows, não leva as músicas embora. O GoStage só avisa. No navegador, isso depende da permissão do microfone (em Ajustes, **Mostrar o nome das saídas**).
+- Saída em **Padrão do sistema** fica no aparelho em que o som começou: plugar um microfone ou uma placa USB, que viram a saída padrão do Windows, não leva as músicas embora. O GoStage só avisa. No navegador, isso depende da permissão do microfone (em Ajustes, **Mostrar o nome das saídas**) e vale a partir da próxima vez que o áudio for ativado.
 - Modo **ao vivo** travado contra mexidas por engano.
 - **Passador de slides** como TOCAR.
 - Medidor de nível, limitador e relógio.
