@@ -39,7 +39,8 @@ function findManifest(zip: JSZip): { entry: JSZip.JSZipObject; prefix: string } 
 
 /**
  * Importa um backup como evento NOVO (ids novos; nada que já existe é tocado). Tudo é validado
- * antes e gravado numa transação só: ou o evento entra completo, ou nada é gravado.
+ * antes e gravado numa transação só (evento, áudios e volume medido): ou o evento entra completo,
+ * ou nada é gravado.
  */
 export async function importProjectZip(file: Blob, onProgress?: BackupProgress): Promise<ImportResult> {
   if (file.size === 0) throw new BackupError('O arquivo está vazio.')
@@ -78,8 +79,9 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
       mimeType: entry.mimeType,
       size: data.byteLength,
       duration: entry.duration,
+      // O volume medido do manifesto vai para a store da análise (importar não mede de novo). A forma
+      // de onda não vem na cópia: a fila de medição calcula de novo.
       loudness: entry.loudness,
-      // A forma de onda não vem na cópia: a fila de medição calcula de novo.
       waveform: null,
       createdAt: now,
       blob: new Blob([data], { type: entry.mimeType }),

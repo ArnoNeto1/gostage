@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
 import {
   clamp,
   guessAudioMime,
@@ -135,12 +135,27 @@ describe('sanitizeProject (dados vindos do banco ou de um backup)', () => {
 })
 
 describe('nivelar o volume das músicas (campos novos)', () => {
-  it('ajuste ligado por padrão, também em evento antigo (sem o campo) ou com valor estranho', () => {
+  it('evento novo nasce nivelando e continua assim ao ser relido do banco ou de uma cópia', () => {
+    expect(DEFAULT_SETTINGS.levelMusic).toBe(true)
     expect(createProject('x').settings.levelMusic).toBe(true)
-    expect(sanitizeProject({ id: 'p1', name: 'Antigo', settings: { masterVolume: 0.8 } })?.settings.levelMusic).toBe(true)
-    expect(sanitizeSettings({ levelMusic: 'sim' }).levelMusic).toBe(true)
+    expect(sanitizeProject(structuredClone(createProject('Novo')))?.settings.levelMusic).toBe(true)
+    expect(sanitizeSettings({ levelMusic: true }).levelMusic).toBe(true)
+  })
+
+  it('evento da 0.2.0 (sem o campo) ou valor estranho abre DESLIGADO: o equilíbrio do ensaio não muda sozinho', () => {
+    expect(sanitizeProject({ id: 'p1', name: 'Antigo', settings: { masterVolume: 0.8 } })?.settings.levelMusic).toBe(false)
+    expect(sanitizeProject({ id: 'p2', name: 'Sem ajustes' })?.settings.levelMusic).toBe(false)
+    expect(sanitizeSettings(undefined).levelMusic).toBe(false)
+    expect(sanitizeSettings({ levelMusic: 'sim' }).levelMusic).toBe(false)
+    expect(sanitizeSettings({ levelMusic: 1 }).levelMusic).toBe(false)
+    expect(sanitizeSettings({ levelMusic: null }).levelMusic).toBe(false)
     expect(sanitizeSettings({ levelMusic: false }).levelMusic).toBe(false)
-    expect(normalizeSettings({ ...createProject('x').settings, levelMusic: false }).levelMusic).toBe(false)
+  })
+
+  it('ligar e desligar no app continua valendo', () => {
+    const settings = createProject('x').settings
+    expect(normalizeSettings({ ...settings, levelMusic: false }).levelMusic).toBe(false)
+    expect(normalizeSettings({ ...settings, levelMusic: true }).levelMusic).toBe(true)
   })
 
   it('volume medido vindo de fora: forma e faixas conferidas; o resto vira "não medido"', () => {

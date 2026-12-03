@@ -40,7 +40,7 @@ export function useCueWaveform(assetId: string | null): WaveformStatus {
 
   if (!assetId || !known) return { kind: 'none' }
   if (ready) return ready
-  if (tooLong) return { kind: 'waiting', message: 'Forma de onda indisponível: arquivo longo demais' }
+  if (tooLong) return { kind: 'waiting', message: 'Forma de onda indisponível: arquivo longo demais ou sem duração conhecida' }
   if (failed) return { kind: 'waiting', message: UNREADABLE }
   // A fila só trabalha em silêncio (nunca atrapalha o que está tocando).
   return { kind: 'waiting', message: sounding ? 'A forma de onda aparece quando o som parar' : DRAWING }

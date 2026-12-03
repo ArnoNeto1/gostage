@@ -239,7 +239,7 @@ function levelingText(enabled: boolean, loudness: AssetLoudness | null, failed: 
   if (loudness === null) return failed ? 'Volume não medido (não foi possível ler o áudio)' : 'Medindo o volume…'
   switch (loudness.status) {
     case 'tooLong':
-      return 'Volume não medido (arquivo longo demais)'
+      return 'Volume não medido (arquivo longo demais ou sem duração conhecida)'
     case 'silent':
       return 'Volume não medido (silencioso ou curto demais)'
     case 'measured':

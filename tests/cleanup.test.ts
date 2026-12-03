@@ -2,7 +2,7 @@ import { deleteDB } from 'idb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
-import type { AssetRecord } from '../src/domain/types'
+import type { AssetLoudness, AssetRecord } from '../src/domain/types'
 import { getProjectAssets, putAsset } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb, getDb, setKv } from '../src/persistence/db'
 import { listProjects, saveProject } from '../src/persistence/projectRepo'
@@ -25,6 +25,8 @@ function record(id: string, projectId: string, createdAt: number): AssetRecord {
   }
 }
 
+const MEASURED: AssetLoudness = { status: 'measured', lufs: -14, peak: -1 }
+
 afterEach(async () => {
   vi.restoreAllMocks()
   await closeDb()
@@ -32,15 +34,15 @@ afterEach(async () => {
 })
 
 describe('limpeza de áudios sem uso', () => {
-  it('ao abrir o evento, áudio que nenhuma cue ou pad usa sai do banco; recém-importado espera', async () => {
+  it('ao abrir o evento, áudio que nenhuma cue ou pad usa sai do banco (com a análise dele); recém-importado espera', async () => {
     const project = createProject('Formatura')
     project.cues.push(createCue({ name: 'Entrada', assetId: 'da-cue' }))
     project.pads.push(createPad('A', 0, { name: 'Sino', assetId: 'do-pad' }))
     await saveProject(project)
     const old = Date.now() - 10 * 60_000
-    await putAsset(record('da-cue', project.id, old))
+    await putAsset({ ...record('da-cue', project.id, old), loudness: MEASURED })
     await putAsset(record('do-pad', project.id, old))
-    await putAsset(record('sobra', project.id, old))
+    await putAsset({ ...record('sobra', project.id, old), loudness: MEASURED })
     await putAsset(record('recente', project.id, Date.now()))
 
     expect(await openProject(project.id)).toBe(true)
@@ -48,6 +50,22 @@ describe('limpeza de áudios sem uso', () => {
     const stored = (await getProjectAssets(project.id)).map((a) => a.id).sort()
     expect(stored).toEqual(['da-cue', 'do-pad', 'recente'])
     expect(Object.keys(useProjectStore.getState().assets).sort()).toEqual(['da-cue', 'do-pad'])
+    expect(await (await getDb()).getAllKeys('analysis')).toEqual(['da-cue'])
+  })
+
+  it('ao abrir o evento, cada áudio chega com a análise da store própria (sem medir de novo)', async () => {
+    const waveform = { duration: 1, peak: new Uint8Array(400).fill(120), rms: new Uint8Array(400).fill(80) }
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Hino', assetId: 'hino' }), createCue({ name: 'Entrada', assetId: 'entrada' }))
+    await saveProject(project)
+    await putAsset({ ...record('hino', project.id, 1), loudness: MEASURED, waveform })
+    await putAsset(record('entrada', project.id, 1))
+
+    expect(await openProject(project.id)).toBe(true)
+
+    const { assets } = useProjectStore.getState()
+    expect(assets.hino).toMatchObject({ loudness: MEASURED, waveform })
+    expect(assets.entrada).toMatchObject({ loudness: null, waveform: null })
   })
 })
 

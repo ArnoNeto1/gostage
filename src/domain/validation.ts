@@ -138,8 +138,8 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
     fadeAllDuration: clampTo(s.fadeAllDuration, LIMITS.fadeAll),
     manualFadeOut: clampTo(s.manualFadeOut, LIMITS.manualFadeOut),
     loopCrossfade: clampTo(s.loopCrossfade, LIMITS.loopCrossfade),
-    // Ligado por padrão: só um `false` explícito desliga.
-    levelMusic: s.levelMusic !== false,
+    // Só um `true` explícito liga: nada de nivelar (mudar volumes do show) sem o operador pedir.
+    levelMusic: s.levelMusic === true,
   }
 }
 
@@ -234,8 +234,10 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     fadeAllDuration: readNum(o, 'fadeAllDuration', d.fadeAllDuration),
     manualFadeOut: readNum(o, 'manualFadeOut', d.manualFadeOut),
     loopCrossfade: readNum(o, 'loopCrossfade', d.loopCrossfade),
-    // Evento antigo (sem o campo) também nivela.
-    levelMusic: readBool(o, 'levelMusic', d.levelMusic),
+    // Evento da 0.2.0 (sem o campo) ou valor estranho: desligado. Ligar mudaria até ±12 dB o volume
+    // das músicas (os efeitos não), e o equilíbrio acertado no ensaio mudaria sem o operador mexer.
+    // Só evento novo (createProject) nasce ligado.
+    levelMusic: readBool(o, 'levelMusic', false),
   })
 }
 
