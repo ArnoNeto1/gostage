@@ -1,7 +1,7 @@
 {
   "name": "stagecue",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "StageCue — controle profissional de sonoplastia ao vivo, 100% local e offline",
   "type": "module",
   "scripts": {
