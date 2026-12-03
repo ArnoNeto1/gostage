@@ -1,61 +1,84 @@
-import JSZip from 'jszip'
 import type { AssetRecord, Project } from '../domain/types'
 import { getProjectAssets, toAssetMeta } from '../persistence/assetRepo'
 import { flushAutosave } from '../persistence/autosave'
 import { getProject } from '../persistence/projectRepo'
+import { crc32, crc32OfBlob } from './crc32'
 import { BackupError, MANIFEST_PATH, MAX_BACKUP_BYTES, assetPath, buildManifest, referencedAssetIds } from './format'
+import { writeToWritable, zipLayout, zipSize, type WritableLike, type ZipEntry, type ZipPart } from './zipWriter'
 
 export type BackupProgress = (message: string) => void
 
-/** Monta o .stagecue.zip: manifesto comprimido + áudios sem recompressão (MP3/M4A já vêm comprimidos). */
-export async function buildBackupZip(
-  project: Project,
-  records: readonly AssetRecord[],
-  onProgress?: BackupProgress,
-): Promise<Blob> {
-  const zip = new JSZip()
-  const manifest = buildManifest(project, records.map(toAssetMeta))
-  zip.file(MANIFEST_PATH, JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' })
-  for (const [index, record] of records.entries()) {
-    onProgress?.(`Lendo áudio ${index + 1} de ${records.length}…`)
-    zip.file(assetPath(record), await record.blob.arrayBuffer(), {
-      binary: true,
-      compression: 'STORE',
-      date: new Date(record.createdAt),
-    })
-  }
-  let lastPercent = -1
-  return zip.generateAsync({ type: 'blob', mimeType: 'application/zip' }, (meta) => {
-    const percent = Math.floor(meta.percent)
-    if (percent === lastPercent) return
-    lastPercent = percent
-    onProgress?.(`Montando a cópia… ${percent}%`)
-  })
+/** Backup pronto para gravar: as partes do .zip (os áudios entram como os próprios Blobs, sem cópia). */
+export interface BackupBundle {
+  /** O evento como foi copiado (lido do banco depois de gravar o que estava pendente). */
+  project: Project
+  parts: ZipPart[]
+  /** Tamanho exato do arquivo (bytes). */
+  size: number
 }
 
-/** Backup de um evento salvo: grava o que estiver pendente e leva só os áudios que o evento usa. */
-export async function exportProjectZip(projectId: string, onProgress?: BackupProgress): Promise<Blob> {
+export interface PrepareOptions {
+  onProgress?: BackupProgress
+  /** Interrompe a conferência dos áudios (a cópia automática para quando o som começa). */
+  signal?: AbortSignal
+  now?: Date
+}
+
+/** CRC de cada áudio já conferido nesta sessão: o arquivo de um áudio nunca muda (arquivo novo = id novo). */
+const crcCache = new Map<string, { size: number; crc: number }>()
+
+async function assetCrc(record: AssetRecord, signal?: AbortSignal): Promise<number> {
+  const cached = crcCache.get(record.id)
+  if (cached && cached.size === record.blob.size) return cached.crc
+  const crc = await crc32OfBlob(record.blob, signal)
+  crcCache.set(record.id, { size: record.blob.size, crc })
+  return crc
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * Prepara o backup de um evento salvo: grava o que estiver pendente, lê o evento do banco e leva só
+ * os áudios que ele usa. Confere o tamanho ANTES de ler qualquer áudio e calcula o CRC de cada um
+ * lendo em fluxo (em cache). Mesmo conteúdo e nomes de sempre: `stagecue.json` + `audio/<id><ext>`.
+ * `null` = o evento não existe mais.
+ */
+export async function prepareBackup(projectId: string, options: PrepareOptions = {}): Promise<BackupBundle | null> {
+  const { onProgress, signal, now = new Date() } = options
   await flushAutosave()
   const project = await getProject(projectId)
-  if (!project) throw new BackupError('Evento não encontrado.')
+  if (!project) return null
   const used = referencedAssetIds(project)
   const records = (await getProjectAssets(projectId)).filter((record) => used.has(record.id))
-  const total = records.reduce((sum, record) => sum + record.blob.size, 0)
-  if (total > MAX_BACKUP_BYTES) {
-    throw new BackupError('Os áudios deste evento passam de 2 GB: a cópia de segurança ficaria grande demais para montar.')
+  const manifest = encoder.encode(JSON.stringify(buildManifest(project, records.map(toAssetMeta), now), null, 2))
+
+  const size = zipSize([
+    { name: MANIFEST_PATH, size: manifest.byteLength },
+    ...records.map((record) => ({ name: assetPath(record), size: record.blob.size })),
+  ])
+  if (size > MAX_BACKUP_BYTES) {
+    throw new BackupError('Os áudios deste evento passam de 2 GB: a cópia de segurança ficaria grande demais para importar depois.')
   }
-  return buildBackupZip(project, records, onProgress)
+
+  const entries: ZipEntry[] = [{ name: MANIFEST_PATH, data: manifest, crc: crc32(manifest), date: now }]
+  for (const [index, record] of records.entries()) {
+    onProgress?.(`Conferindo áudio ${index + 1} de ${records.length}…`)
+    entries.push({ name: assetPath(record), data: record.blob, crc: await assetCrc(record, signal), date: new Date(record.createdAt) })
+  }
+  const layout = zipLayout(entries)
+  return { project, parts: layout.parts, size: layout.size }
+}
+
+/** O .zip inteiro como um Blob (as partes referenciam os Blobs dos áudios: nada é copiado). */
+export async function exportProjectZip(projectId: string, onProgress?: BackupProgress): Promise<Blob> {
+  const bundle = await prepareBackup(projectId, { onProgress })
+  if (!bundle) throw new BackupError('Evento não encontrado.')
+  return new Blob(bundle.parts, { type: 'application/zip' })
 }
 
 // ---------------------------------------------------------------------------
-// Onde salvar
+// Onde salvar (exportação manual)
 // ---------------------------------------------------------------------------
-
-interface WritableLike {
-  write(data: Blob): Promise<void>
-  close(): Promise<void>
-  abort(reason?: unknown): Promise<void>
-}
 
 interface SaveHandleLike {
   name: string
@@ -68,9 +91,12 @@ type SaveFilePicker = (options: {
 }) => Promise<SaveHandleLike>
 
 export interface SaveTarget {
-  /** Para a mensagem final ("Backup salvo: ..."). */
+  /** Para a mensagem final ("Cópia salva: ..."). */
   readonly description: string
-  save(blob: Blob): Promise<void>
+  /** Nome do arquivo gravado (vai para o registro da última cópia). */
+  readonly fileName: string
+  /** Grava o backup. `onProgress` recebe a fração gravada (0–1). */
+  save(bundle: BackupBundle, onProgress?: (fraction: number) => void): Promise<void>
 }
 
 /**
@@ -86,7 +112,14 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
         suggestedName: fileName,
         types: [{ description: 'Cópia de segurança do StageCue', accept: { 'application/zip': ['.zip'] } }],
       })
-      return { description: handle.name, save: (blob) => writeToHandle(handle, blob) }
+      return {
+        description: handle.name,
+        fileName: handle.name,
+        save: async (bundle, onProgress) =>
+          writeToWritable(await handle.createWritable(), bundle.parts, {
+            onProgress: (written, total) => onProgress?.(total > 0 ? written / total : 1),
+          }),
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return null
       // Seletor indisponível neste momento: segue com o download comum.
@@ -94,18 +127,8 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
   }
   return {
     description: `${fileName} (pasta de downloads)`,
-    save: async (blob) => downloadBlob(blob, fileName),
-  }
-}
-
-async function writeToHandle(handle: SaveHandleLike, blob: Blob): Promise<void> {
-  const writable = await handle.createWritable()
-  try {
-    await writable.write(blob)
-    await writable.close()
-  } catch (err) {
-    await writable.abort().catch(() => undefined)
-    throw err
+    fileName,
+    save: async (bundle) => downloadBlob(new Blob(bundle.parts, { type: 'application/zip' }), fileName),
   }
 }
 

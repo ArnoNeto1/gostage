@@ -11,7 +11,7 @@ export const BACKUP_FORMAT = 'stagecue-backup'
 export const BACKUP_VERSION = 1
 export const BACKUP_EXTENSION = '.stagecue.zip'
 export const MANIFEST_PATH = 'stagecue.json'
-/** Teto do arquivo de backup: o .zip é montado e lido inteiro na memória. */
+/** Teto do arquivo de backup: ao importar, o .zip é lido inteiro na memória (JSZip). Sem ZIP64. */
 export const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024
 const MAX_ASSETS = 2000
 

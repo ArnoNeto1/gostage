@@ -2,6 +2,7 @@ import { FolderOpen } from 'lucide-react'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 import { ActivationOverlay } from './ActivationOverlay'
+import { ChecklistDialog } from './checklist/ChecklistDialog'
 import { TextButton } from './common/buttons'
 import { CueEditor } from './cues/CueEditor'
 import { CueListPanel } from './cues/CueListPanel'
@@ -47,6 +48,7 @@ export function AppShell() {
       <EventsDialog />
       <ShortcutsDialog />
       <PrintDialog />
+      <ChecklistDialog />
       <Toasts />
       <ActivationOverlay />
     </div>

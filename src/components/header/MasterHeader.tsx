@@ -1,11 +1,14 @@
-import { FolderOpen, HardDrive, Keyboard, Monitor, MonitorOff, Save, Speaker, Volume2 } from 'lucide-react'
+import { FolderOpen, FolderX, HardDrive, Keyboard, Monitor, MonitorOff, Save, Speaker, Volume2 } from 'lucide-react'
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
+import { autoCopyProblem } from '../../backup/autoCopyRules'
 import { formatClock } from '../../lib/time'
+import { openAutoBackupSection, useAutoBackup } from '../../services/autoBackup'
 import { wakeLock } from '../../services/wakeLock'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { ChecklistButton } from '../checklist/ChecklistDialog'
 import { IconButton } from '../common/buttons'
 import { ModeSwitch } from './ModeSwitch'
 import { SettingsPopover } from './SettingsPopover'
@@ -32,7 +35,8 @@ export function MasterHeader() {
       <div className="flex flex-wrap items-center gap-3 px-4 pt-2 pb-3">
         <ModeSwitch />
         <TransportControls />
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <ChecklistButton />
           <IconButton label="Atalhos e travas de segurança (F1)" onClick={() => useUiStore.getState().openDialog('shortcuts')}>
             <Keyboard size={18} aria-hidden />
           </IconButton>
@@ -229,6 +233,25 @@ function StatusStrip() {
           Armazenamento não garantido
         </Status>
       )}
+      <AutoBackupStatus />
     </div>
+  )
+}
+
+/** Cópia automática ligada mas falhando ou sem permissão: aviso discreto que abre a seção dela em Eventos. */
+function AutoBackupStatus() {
+  const problem = useAutoBackup((s) => autoCopyProblem(s.access, s.error))
+  const live = useUiStore((s) => s.mode === 'live')
+  if (!problem || live) return null
+  return (
+    <Status
+      tone="warn"
+      label="Cópia automática com problema"
+      title={`${problem} Clique para ver.`}
+      icon={<FolderX size={16} aria-hidden />}
+      onClick={openAutoBackupSection}
+    >
+      Cópia automática com problema
+    </Status>
   )
 }

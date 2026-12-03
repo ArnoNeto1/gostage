@@ -9,6 +9,7 @@ import { installHotkeys } from './app/hotkeys'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
 import { startAutosave } from './persistence/autosave'
+import { startAutoBackup } from './services/autoBackup'
 import { startLoudnessQueue } from './services/loudnessQueue'
 import { restoreLastSession } from './services/projectService'
 import { loadMachinePreferences } from './services/session'
@@ -24,6 +25,8 @@ controller.startSelectionSync()
 controller.startAutoFollow()
 // Mede o volume das faixas em segundo plano (só no modo edição, com tudo em silêncio).
 startLoudnessQueue()
+// Cópia de segurança automática na pasta escolhida (só no modo edição, com tudo em silêncio).
+startAutoBackup()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()

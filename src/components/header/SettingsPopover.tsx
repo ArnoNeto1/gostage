@@ -1,5 +1,5 @@
 import { SlidersHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
 import type { DuckMode } from '../../domain/types'
@@ -12,10 +12,12 @@ import { SwitchField } from '../common/fields'
 
 /**
  * Ajustes de operação: saída de áudio, fone da prévia e passador de slides (desta máquina) e
- * nivelamento das músicas, ducking e fades (do evento).
+ * nivelamento das músicas, ducking e fades (do evento). Aberto/fechado fica no uiStore: a checagem
+ * antes do evento também abre os ajustes.
  */
 export function SettingsPopover() {
-  const [open, setOpen] = useState(false)
+  const open = useUiStore((s) => s.settingsOpen)
+  const setOpen = useUiStore((s) => s.setSettingsOpen)
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function SettingsPopover() {
       document.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('keydown', onKey)
     }
-  }, [open])
+  }, [open, setOpen])
 
   return (
     <div ref={rootRef} className="relative">
@@ -41,7 +43,7 @@ export function SettingsPopover() {
         aria-expanded={open}
         aria-label="Ajustes de áudio"
         title="Ajustes de áudio"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
         className={`rounded-lg border p-2 transition-colors ${
           open ? 'border-select bg-select/15 text-ink' : 'border-line text-dim hover:border-line-strong hover:text-ink'
         }`}

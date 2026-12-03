@@ -1,12 +1,13 @@
 import { Download, FolderOpen, LoaderCircle, Plus, Sparkles, Trash, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import * as controller from '../../app/controller'
-import { chooseSaveTarget, exportProjectZip } from '../../backup/exportZip'
-import { backupFileName, uniqueName } from '../../backup/format'
+import { chooseSaveTarget, prepareBackup } from '../../backup/exportZip'
+import { BackupError, backupFileName, uniqueName } from '../../backup/format'
 import { importProjectZip } from '../../backup/importZip'
 import { createDemoEvent } from '../../demo/demoProject'
 import type { ProjectSummary } from '../../domain/types'
 import { flushAutosave } from '../../persistence/autosave'
+import { recordBackup } from '../../services/autoBackup'
 import {
   createAndOpenProject,
   deleteProjectById,
@@ -20,6 +21,7 @@ import { useUiStore, type ToastLevel } from '../../store/uiStore'
 import { ConfirmButton, TextButton } from '../common/buttons'
 import { textInputClass } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { AutoBackupSection } from './AutoBackupSection'
 
 type Progress = (message: string) => void
 
@@ -83,9 +85,23 @@ function EventsDialogBody() {
     const target = await chooseSaveTarget(backupFileName(summary.name))
     if (!target) return
     await run('Preparando a cópia de segurança…', async (progress) => {
-      const blob = await exportProjectZip(summary.id, progress)
+      const bundle = await prepareBackup(summary.id, { onProgress: progress })
+      if (!bundle) throw new BackupError('Evento não encontrado.')
+      let lastPercent = -1
       progress('Salvando o arquivo…')
-      await target.save(blob)
+      await target.save(bundle, (fraction) => {
+        const percent = Math.floor(fraction * 100)
+        if (percent === lastPercent) return
+        lastPercent = percent
+        progress(`Salvando o arquivo… ${percent}%`)
+      })
+      // A checagem antes do evento e a cópia automática contam esta cópia.
+      void recordBackup(summary.id, {
+        at: Date.now(),
+        fileName: target.fileName,
+        projectUpdatedAt: bundle.project.updatedAt,
+        kind: 'manual',
+      })
       toast('info', `Cópia salva: ${target.description}`)
     })
   }
@@ -238,6 +254,8 @@ function EventsDialogBody() {
             )
           })}
         </ul>
+
+        <AutoBackupSection />
       </div>
     </Modal>
   )

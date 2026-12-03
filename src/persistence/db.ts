@@ -55,8 +55,17 @@ export async function closeDb(): Promise<void> {
  * `presenterRemote`: passador de slides ligado nesta máquina (boolean; ausente = desligado).
  * `previewDeviceId`: fone da prévia do editor (string; '' ou ausente = mesmas caixas do evento).
  * `previewVolume`: volume da prévia no fone (número 0–1; ausente = 100%).
+ * `backupFolder`: pasta da cópia automática (FileSystemDirectoryHandle; ausente ou `null` = desligada).
+ * `backupLog`: última cópia de cada evento, por id (validada ao ler: backup/autoCopyRules.ts).
  */
-export type KvKey = 'lastProjectId' | 'outputDeviceId' | 'presenterRemote' | 'previewDeviceId' | 'previewVolume'
+export type KvKey =
+  | 'lastProjectId'
+  | 'outputDeviceId'
+  | 'presenterRemote'
+  | 'previewDeviceId'
+  | 'previewVolume'
+  | 'backupFolder'
+  | 'backupLog'
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()

@@ -1,0 +1,254 @@
+import { describe, expect, it } from 'vitest'
+import { buildChecklist, checklistSummary, listNames, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
+
+const NOW = new Date(2026, 11, 3, 18, 0).getTime()
+const GB = 1024 ** 3
+
+/** Tudo certo: notebook na tomada, mesa escolhida, fone, roteiro carregado, cópia em dia. */
+function ready(): ChecklistInput {
+  return {
+    now: NOW,
+    audio: { ready: true, contextState: 'running' },
+    output: { supported: true, deviceId: 'mesa', missing: false, label: 'Mesa de som (USB)' },
+    preview: { deviceId: 'fone', missing: false, sharesEventOutput: false, label: 'Fone do operador' },
+    cues: [
+      { id: 'c1', name: 'Entrada', hasAudio: true, seconds: 90, measured: true },
+      { id: 'c2', name: 'Hino', hasAudio: true, seconds: 210.5, measured: true },
+    ],
+    pads: [{ id: 'p1', name: 'Aplausos', state: 'ready' }],
+    levelMusic: true,
+    storage: { desktop: false, persisted: true, freeBytes: 50 * GB },
+    backup: {
+      last: { at: new Date(2026, 11, 3, 17, 0).getTime(), fileName: 'x.zip', projectUpdatedAt: 100, kind: 'auto' },
+      updatedAt: 100,
+      access: 'granted',
+      copying: false,
+    },
+    battery: { charging: true, level: 0.87 },
+    wake: 'active',
+    masterVolume: 1,
+  }
+}
+
+function item(input: ChecklistInput, id: CheckId): CheckItem {
+  const found = buildChecklist(input).find((entry) => entry.id === id)
+  if (!found) throw new Error(`item ${id} não apareceu`)
+  return found
+}
+
+const with_ = <K extends keyof ChecklistInput>(key: K, value: ChecklistInput[K]): ChecklistInput => ({ ...ready(), [key]: value })
+
+describe('checagem antes do evento', () => {
+  it('tudo certo: os 11 itens em ✓, na ordem, e o rodapé diz "Tudo pronto"', () => {
+    const items = buildChecklist(ready())
+    expect(items.map((entry) => entry.id)).toEqual([
+      'audio',
+      'output',
+      'preview',
+      'script',
+      'pads',
+      'leveling',
+      'storage',
+      'backup',
+      'battery',
+      'screen',
+      'master',
+    ])
+    expect(items.every((entry) => entry.tone === 'ok')).toBe(true)
+    expect(checklistSummary(items)).toEqual({ attention: 0, text: 'Tudo pronto' })
+  })
+
+  it('áudio: ✓ ativo; ✗ não ativado (ação: ativar); ✗ pausado pelo sistema (ação: retomar)', () => {
+    expect(item(ready(), 'audio').tone).toBe('ok')
+    expect(item(with_('audio', { ready: false, contextState: 'inactive' }), 'audio')).toMatchObject({
+      tone: 'bad',
+      action: { run: { kind: 'activateAudio' } },
+    })
+    expect(item(with_('audio', { ready: true, contextState: 'suspended' }), 'audio')).toMatchObject({
+      tone: 'bad',
+      action: { run: { kind: 'resumeAudio' } },
+    })
+  })
+
+  it('saída do evento: ✓ na escolhida; ⚠ na padrão do sistema; ✗ a escolhida sumiu', () => {
+    const out = ready().output
+    expect(item(ready(), 'output')).toMatchObject({ tone: 'ok', text: 'O som sai em "Mesa de som (USB)".' })
+    expect(item(with_('output', { ...out, deviceId: '', label: null }), 'output')).toMatchObject({
+      tone: 'warn',
+      text: expect.stringContaining('Confira se é a mesa de som'),
+      action: { run: { kind: 'openSettings' } },
+    })
+    expect(item(with_('output', { ...out, missing: true }), 'output')).toMatchObject({
+      tone: 'bad',
+      text: expect.stringContaining('sumiu'),
+      action: { run: { kind: 'openSettings' } },
+    })
+    expect(item(with_('output', { ...out, supported: false }), 'output')).toMatchObject({ tone: 'warn' })
+  })
+
+  it('fone da prévia: ✓ no fone; ⚠ sem fone; ✗ mesma saída do evento; ⚠ o fone sumiu', () => {
+    const preview = ready().preview
+    expect(item(ready(), 'preview').tone).toBe('ok')
+    expect(item(with_('preview', { ...preview, deviceId: '', label: null }), 'preview')).toMatchObject({
+      tone: 'warn',
+      text: expect.stringContaining('a prévia sai nas caixas do evento'),
+    })
+    expect(item(with_('preview', { ...preview, sharesEventOutput: true }), 'preview')).toMatchObject({
+      tone: 'bad',
+      text: expect.stringContaining('o público ouviria'),
+    })
+    expect(item(with_('preview', { ...preview, missing: true }), 'preview')).toMatchObject({
+      tone: 'warn',
+      text: expect.stringContaining('sumiu'),
+    })
+  })
+
+  it('roteiro: ✓ com a duração total; ✗ vazio; ✗ faixas sem áudio (até 3 nomes e "mais N")', () => {
+    expect(item(ready(), 'script')).toMatchObject({ tone: 'ok', text: '2 faixas, 5:00 no total.' })
+    expect(item(with_('cues', []), 'script')).toMatchObject({ tone: 'bad', text: 'O roteiro está vazio.' })
+    const cues = ['Entrada', 'Hino', 'Valsa', 'Homenagem', 'Saída'].map((name, i) => ({
+      id: `c${i}`,
+      name,
+      hasAudio: false,
+      seconds: 0,
+      measured: false,
+    }))
+    const broken = item(with_('cues', [...ready().cues, ...cues]), 'script')
+    expect(broken).toMatchObject({
+      tone: 'bad',
+      text: '5 faixas sem áudio: "Entrada", "Hino", "Valsa" e mais 2.',
+      action: { label: 'Abrir a faixa', run: { kind: 'openCue', cueId: 'c0' } },
+    })
+    expect(broken.detail).toContain('7 faixas, 5:00 no total.')
+  })
+
+  it('efeitos: ✓ prontos; ⚠ carregando; ✗ falha de leitura ou sem áudio (ação: abrir o efeito)', () => {
+    expect(item(ready(), 'pads')).toMatchObject({ tone: 'ok', text: 'O efeito está pronto.' })
+    expect(item(with_('pads', []), 'pads')).toMatchObject({ tone: 'ok', text: 'Nenhum efeito na mesa.' })
+    expect(
+      item(
+        with_('pads', [
+          { id: 'p1', name: 'Aplausos', state: 'loading' },
+          { id: 'p2', name: 'Sino', state: 'loading' },
+        ]),
+        'pads',
+      ),
+    ).toMatchObject({ tone: 'warn', text: '2 efeitos ainda carregando.' })
+    expect(
+      item({ ...with_('pads', [{ id: 'p1', name: 'Aplausos', state: 'loading' }]), audio: { ready: false, contextState: 'inactive' } }, 'pads')
+        .text,
+    ).toBe('Os efeitos carregam quando o áudio for ativado.')
+    expect(
+      item(
+        with_('pads', [
+          { id: 'p1', name: 'Aplausos', state: 'ready' },
+          { id: 'p2', name: 'Sino', state: 'failed' },
+          { id: 'p3', name: 'Tambor', state: 'missing' },
+        ]),
+        'pads',
+      ),
+    ).toMatchObject({
+      tone: 'bad',
+      text: '2 efeitos não vão tocar: "Sino" e "Tambor".',
+      action: { run: { kind: 'openPad', padId: 'p2' } },
+    })
+  })
+
+  it('nivelar o volume: ✓ tudo medido; ⚠ N faixas sem ajuste até a medição terminar; desligado = informativo', () => {
+    expect(item(ready(), 'leveling').tone).toBe('ok')
+    const cues = ready().cues.map((cue) => ({ ...cue, measured: false }))
+    expect(item(with_('cues', cues), 'leveling')).toMatchObject({
+      tone: 'warn',
+      text: '2 faixas tocam sem ajuste até a medição terminar.',
+    })
+    expect(item(with_('levelMusic', false), 'leveling').tone).toBe('info')
+  })
+
+  it('armazenamento: ✓ garantido; ⚠ não persistente (explica o risco); ⚠ pouco espaço; app de Windows = ✓ com nota', () => {
+    const storage = ready().storage
+    expect(item(ready(), 'storage').tone).toBe('ok')
+    expect(item(with_('storage', { ...storage, persisted: false }), 'storage')).toMatchObject({
+      tone: 'warn',
+      text: expect.stringContaining('pode apagar os áudios'),
+      action: { run: { kind: 'requestStorage' } },
+    })
+    expect(item(with_('storage', { ...storage, freeBytes: 500 * 1024 ** 2 }), 'storage')).toMatchObject({
+      tone: 'warn',
+      text: 'Pouco espaço livre no disco: cerca de 500 MB.',
+    })
+    expect(item(with_('storage', { desktop: true, persisted: false, freeBytes: 20 * GB }), 'storage')).toMatchObject({
+      tone: 'ok',
+      text: 'Os dados ficam na pasta do app de Windows.',
+    })
+    expect(item(with_('storage', { desktop: true, persisted: null, freeBytes: 0.2 * GB }), 'storage').tone).toBe('warn')
+  })
+
+  it('cópia de segurança: ✓ depois da última mudança; ⚠ mudou depois dela; ✗ nunca teve (com a ação certa)', () => {
+    const backup = ready().backup
+    expect(item(ready(), 'backup')).toMatchObject({ tone: 'ok', text: 'Cópia em dia: na pasta hoje às 17:00.' })
+    expect(
+      item(with_('backup', { ...backup, last: backup.last && { ...backup.last, kind: 'manual' } }), 'backup').text,
+    ).toBe('Cópia em dia: exportada hoje às 17:00.')
+    expect(item(with_('backup', { ...backup, updatedAt: 200 }), 'backup')).toMatchObject({
+      tone: 'warn',
+      text: 'Houve mudanças depois da última cópia (hoje às 17:00).',
+      action: { label: 'Fazer cópia agora', run: { kind: 'backupNow' } },
+    })
+    expect(item(with_('backup', { ...backup, last: null }), 'backup')).toMatchObject({ tone: 'bad', action: { run: { kind: 'backupNow' } } })
+    expect(item(with_('backup', { ...backup, last: null, access: 'prompt' }), 'backup').action?.run).toEqual({ kind: 'reauthorizeFolder' })
+    expect(item(with_('backup', { ...backup, last: null, access: 'none' }), 'backup').action).toEqual({
+      label: 'Exportar',
+      run: { kind: 'openEvents' },
+    })
+    expect(item(with_('backup', { ...backup, updatedAt: 200, copying: true }), 'backup')).toMatchObject({
+      tone: 'warn',
+      text: 'Fazendo a cópia agora…',
+    })
+  })
+
+  it('bateria: ✓ na tomada; ⚠ fora da tomada com a porcentagem; sem suporte, o item some', () => {
+    expect(item(ready(), 'battery')).toMatchObject({ tone: 'ok', text: 'Na tomada (bateria em 87%).' })
+    expect(item(with_('battery', { charging: false, level: 0.64 }), 'battery')).toMatchObject({
+      tone: 'warn',
+      text: 'Fora da tomada: bateria em 64%.',
+    })
+    expect(buildChecklist(with_('battery', null)).some((entry) => entry.id === 'battery')).toBe(false)
+  })
+
+  it('tela: ✓ acesa; ⚠ pode apagar (ação: manter acesa); sem suporte, só a orientação', () => {
+    expect(item(ready(), 'screen').tone).toBe('ok')
+    expect(item(with_('wake', 'released'), 'screen')).toMatchObject({
+      tone: 'warn',
+      text: 'A tela pode apagar durante o evento.',
+      action: { run: { kind: 'keepScreenOn' } },
+    })
+    const unsupported = item(with_('wake', 'unsupported'), 'screen')
+    expect(unsupported.tone).toBe('warn')
+    expect(unsupported.action).toBeUndefined()
+  })
+
+  it('volume Geral: ✗ no zero; ✓ com o valor em dB', () => {
+    expect(item(with_('masterVolume', 0), 'master')).toMatchObject({ tone: 'bad', text: expect.stringContaining('no zero') })
+    expect(item(with_('masterVolume', 0.5), 'master')).toMatchObject({ tone: 'ok', text: 'Volume Geral em -6,0 dB.' })
+  })
+
+  it('rodapé conta atenção e problema; o informativo não conta', () => {
+    const items = buildChecklist({
+      ...ready(),
+      levelMusic: false,
+      output: { ...ready().output, deviceId: '', label: null },
+      masterVolume: 0,
+    })
+    expect(checklistSummary(items)).toEqual({ attention: 2, text: '2 pontos de atenção' })
+    expect(checklistSummary(buildChecklist(with_('masterVolume', 0))).text).toBe('1 ponto de atenção')
+  })
+
+  it('lista de nomes: aspas, "e" no fim e "e mais N"', () => {
+    expect(listNames(['A'])).toBe('"A"')
+    expect(listNames(['A', 'B'])).toBe('"A" e "B"')
+    expect(listNames(['A', 'B', 'C'])).toBe('"A", "B" e "C"')
+    expect(listNames(['A', 'B', 'C', 'D', 'E'])).toBe('"A", "B", "C" e mais 2')
+    expect(listNames(['  '])).toBe('"sem nome"')
+    expect(listNames(['x'.repeat(60)])).toBe(`"${'x'.repeat(39)}…"`)
+  })
+})

@@ -4,8 +4,11 @@ import type { StorageStatus } from '../persistence/storage'
 
 export type OperationMode = 'edit' | 'live'
 export type ToastLevel = 'error' | 'warning' | 'info'
-/** Janelas de apoio: gestão de eventos/backup, guia de atalhos e roteiro para imprimir. */
-export type DialogId = 'events' | 'shortcuts' | 'print'
+/** Janelas de apoio: gestão de eventos/backup, guia de atalhos, roteiro para imprimir e checagem antes do evento. */
+export type DialogId = 'events' | 'shortcuts' | 'print' | 'checklist'
+
+/** Só abrem no modo edição (e fecham ao entrar no ao vivo). */
+const EDIT_ONLY_DIALOGS: ReadonlySet<DialogId> = new Set(['events', 'checklist'])
 
 export interface Toast {
   id: number
@@ -30,9 +33,11 @@ interface UiState {
   toasts: Toast[]
   /** Passador de slides (preferência desta máquina): PageDown = TOCAR, PageUp = faixa anterior. */
   presenterRemote: boolean
+  /** Ajustes de áudio (popover do cabeçalho) abertos: a checagem antes do evento também os abre. */
+  settingsOpen: boolean
 
   setMode(mode: OperationMode): void
-  /** A gestão de eventos só abre no modo edição. */
+  /** A gestão de eventos e a checagem antes do evento só abrem no modo edição. */
   openDialog(dialog: DialogId): void
   closeDialog(): void
   selectCue(id: string | null): void
@@ -43,6 +48,7 @@ interface UiState {
   setPadBank(bank: PadBank): void
   setStorage(status: StorageStatus): void
   setPresenterRemote(on: boolean): void
+  setSettingsOpen(open: boolean): void
   pushToast(level: ToastLevel, message: string): void
   dismissToast(id: number): void
 }
@@ -57,16 +63,22 @@ export const useUiStore = create<UiState>()((set, get) => ({
   storage: null,
   toasts: [],
   presenterRemote: false,
+  settingsOpen: false,
 
-  // Entrar no ao vivo fecha os editores e a gestão de eventos: nada de edição com o evento rolando.
+  // Entrar no ao vivo fecha os editores, a gestão de eventos e a checagem: nada de edição com o evento rolando.
   setMode: (mode) =>
     set((s) =>
       mode === 'live'
-        ? { mode, editingCueId: null, editingPadId: null, dialog: s.dialog === 'events' ? null : s.dialog }
+        ? {
+            mode,
+            editingCueId: null,
+            editingPadId: null,
+            dialog: s.dialog !== null && EDIT_ONLY_DIALOGS.has(s.dialog) ? null : s.dialog,
+          }
         : { mode },
     ),
   openDialog: (dialog) => {
-    if (dialog === 'events' && get().mode !== 'edit') return
+    if (EDIT_ONLY_DIALOGS.has(dialog) && get().mode !== 'edit') return
     set({ dialog, editingCueId: null, editingPadId: null })
   },
   closeDialog: () => set({ dialog: null }),
@@ -84,6 +96,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setPadBank: (padBank) => set({ padBank }),
   setStorage: (storage) => set({ storage }),
   setPresenterRemote: (presenterRemote) => set({ presenterRemote }),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   pushToast: (level, message) =>
     set((s) => {
       // O mesmo aviso repetido não empilha.
