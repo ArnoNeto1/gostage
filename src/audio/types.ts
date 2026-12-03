@@ -146,6 +146,7 @@ export interface EngineSnapshot {
   armedCueId: string | null
   output: OutputState
   preview: PreviewState
+  inputs: InputMixerState
   lastNotice: EngineNotice | null
 }
 

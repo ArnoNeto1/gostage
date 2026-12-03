@@ -4,6 +4,7 @@ import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
+import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
 import { decodePadAudio } from './padDecode'
@@ -69,6 +70,11 @@ export class AudioEngine {
     onChange: () => this.queueNotify(),
     notice: (...args) => this.notice(...args),
   })
+  /** Mesa de entradas ao vivo (microfone, violão): soma no inputBus; PANIC e fade não mexem nela. */
+  readonly inputs = new InputMixer({
+    notice: (level, message) => this.notice(level, 'input', message),
+    onChange: () => this.queueNotify(),
+  })
   private snapshot: EngineSnapshot = this.buildSnapshot()
 
   private constructor() {}
@@ -111,6 +117,8 @@ export class AudioEngine {
     this.watchdog = setInterval(() => this.cues?.tick(ctx.currentTime), WATCHDOG_MS)
     await ctx.resume()
     await this.outputs.attach()
+    // Sem await: pedido de permissão aberto nunca segura a ativação das músicas e dos efeitos.
+    void this.inputs.attach(ctx, chain.inputBus)
     void this.decodePads(this.registry.padAssetIds())
     this.queueNotify()
   }
@@ -170,6 +178,7 @@ export class AudioEngine {
     this.pads = null
     this.preview.dispose()
     this.outputs.detach()
+    this.inputs.detach()
     const ctx = this.ctx
     if (ctx) {
       ctx.removeEventListener('statechange', this.onStateChange)
@@ -478,6 +487,7 @@ export class AudioEngine {
       armedCueId: this.cues?.armedCueId ?? null,
       output: this.outputs.snapshot,
       preview: this.preview.snapshot,
+      inputs: this.inputs.snapshot,
       lastNotice: this.lastNotice,
     }
   }

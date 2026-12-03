@@ -94,7 +94,7 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-white/85">
-            <Hint>Corta todo o som agora</Hint>
+            <Hint>Para músicas e efeitos agora</Hint>
             <Kbd>Shift + Esc</Kbd>
           </span>
         </span>

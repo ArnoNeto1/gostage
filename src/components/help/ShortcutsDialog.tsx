@@ -33,7 +33,7 @@ export function ShortcutsDialog() {
               ? 'Microfone: segure para abaixar a música durante a fala; soltou, ela volta'
               : 'Microfone: abaixa a música para a fala; aperte de novo para voltar'}
           </Row>
-          <Row keys={['Shift', 'Esc']}>Parar tudo: corta todo o som na hora</Row>
+          <Row keys={['Shift', 'Esc']}>Parar tudo: para músicas e efeitos na hora</Row>
         </Group>
         <Group title="Efeitos do banco à mostra">
           <Row keys={['1', '…', '9', '0', 'Q', 'W']}>Os 12 efeitos, na ordem da grade</Row>
