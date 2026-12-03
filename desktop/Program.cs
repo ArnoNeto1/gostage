@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace StageCue.Desktop;
 
 internal static class Program
@@ -5,16 +8,21 @@ internal static class Program
     private const string InstanceName = @"Local\StageCue.Desktop";
     private const string ActivateName = @"Local\StageCue.Desktop.Activate";
 
+    /// <summary>Só para testes: outra pasta de dados, para nunca tocar nos eventos reais desta máquina.</summary>
+    private const string DataDirVariable = "STAGECUE_DATA_DIR";
+
     [STAThread]
     private static void Main()
     {
-        // Uma janela só: dois StageCue abertos seriam dois motores de áudio no mesmo evento.
-        using var instance = new Mutex(initiallyOwned: true, InstanceName, out var first);
+        // Uma janela só: dois StageCue abertos seriam dois motores de áudio no mesmo evento. Com outra
+        // pasta de dados (teste), a "janela única" é a daquela pasta.
+        var suffix = TestDataFolder() is { } test ? "." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(test.ToUpperInvariant())))[..16] : "";
+        using var instance = new Mutex(initiallyOwned: true, InstanceName + suffix, out var first);
         if (!first)
         {
             try
             {
-                using var wakeUp = EventWaitHandle.OpenExisting(ActivateName);
+                using var wakeUp = EventWaitHandle.OpenExisting(ActivateName + suffix);
                 wakeUp.Set();
             }
             catch (WaitHandleCannotBeOpenedException)
@@ -24,12 +32,27 @@ internal static class Program
             return;
         }
 
-        using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateName);
+        using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateName + suffix);
         ApplicationConfiguration.Initialize();
         var form = new MainForm();
         var listener = new Thread(() => WaitForSecondLaunch(activate, form)) { IsBackground = true, Name = "StageCue: segunda abertura" };
         listener.Start();
         Application.Run(form);
+    }
+
+    /// <summary>Pasta do WebView2 (eventos e áudios guardados): %LOCALAPPDATA%\StageCue\WebView2.</summary>
+    public static string DataFolder() =>
+        TestDataFolder() ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
+
+    /// <summary>
+    /// Pasta de teste em STAGECUE_DATA_DIR (caminho completo), ou <c>null</c>. Caminho inválido impede a
+    /// abertura (exceção): um teste nunca cai na pasta real por engano.
+    /// </summary>
+    private static string? TestDataFolder()
+    {
+        var value = Environment.GetEnvironmentVariable(DataDirVariable);
+        return string.IsNullOrWhiteSpace(value) ? null : Path.GetFullPath(value);
     }
 
     /// <summary>Alguém abriu o StageCue de novo: traz a janela que já está aberta para a frente.</summary>

@@ -17,6 +17,7 @@
     <Company>StageCue</Company>
     <Description>Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares</Description>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+    <OnnxRuntimeVersion>1.32.0</OnnxRuntimeVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,6 +27,15 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <!-- Separação de voz e instrumental por IA, 100% offline (pasta Separation\): roda o modelo
+         ia\UVR-MDX-NET-Inst_HQ_4.onnx na CPU. Licença MIT (AVISOS-DE-TERCEIROS.txt). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="$(OnnxRuntimeVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Avisos de licença de terceiros (obrigação das licenças): vão junto do app instalado. -->
+    <None Include="AVISOS-DE-TERCEIROS.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\$(OnnxRuntimeVersion)\ThirdPartyNotices.txt" Link="licencas\onnxruntime\ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(NuGetPackageRoot)' != ''" />
   </ItemGroup>
 
   <!-- O pacote do WebView2 também referencia a versão WPF (sem condição). Num app WinForms ela só
@@ -33,6 +43,15 @@
   <Target Name="RemoverWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>
       <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- O pacote do ONNX Runtime também traz bibliotecas .lib (para programas em C++; uma delas com
+       21 MB), que um app .NET nunca usa: ficam fora da pasta do app e do instalador. -->
+  <Target Name="RemoverLibsDoOnnxRuntime" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.lib'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.lib'" />
     </ItemGroup>
   </Target>
 

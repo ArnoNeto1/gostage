@@ -13,6 +13,7 @@ import { NowPlaying } from './monitor/NowPlaying'
 import { PadBoard } from './pads/PadBoard'
 import { PadEditor } from './pads/PadEditor'
 import { PrintDialog } from './print/PrintDialog'
+import { StemSeparationDialog } from './separation/StemSeparationDialog'
 import { Toasts } from './Toasts'
 
 /** Console de operação: barra master no topo, roteiro à esquerda, "Tocando agora" e pads à direita. */
@@ -49,6 +50,7 @@ export function AppShell() {
       <ShortcutsDialog />
       <PrintDialog />
       <ChecklistDialog />
+      <StemSeparationDialog />
       <Toasts />
       <ActivationOverlay />
     </div>

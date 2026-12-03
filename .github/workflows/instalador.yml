@@ -49,6 +49,15 @@ jobs:
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
 
+      # Modelo da separação de voz (~59 MB): o script baixa da URL oficial do UVR e confere o SHA-256;
+      # o cache evita baixar de novo a cada execução. As DLLs do Visual C++ vêm do Visual Studio da
+      # imagem windows-latest (pasta VC\Redist, achada pelo vswhere).
+      - name: Cache do modelo da separação de voz
+        uses: actions/cache@v6
+        with:
+          path: .cache/ia
+          key: modelo-UVR-MDX-NET-Inst_HQ_4-3c4b5b9b05090fdf
+
       - name: Gerar o instalador (Windows PowerShell 5.1)
         shell: cmd
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop\Gerar-Instalador.ps1 -Output "%RUNNER_TEMP%\instalador"

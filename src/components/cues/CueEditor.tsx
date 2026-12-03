@@ -21,6 +21,7 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { SeparateVoiceButton } from '../separation/SeparateVoiceButton'
 import { TrimSection } from '../waveform/TrimSection'
 import { useCueWaveform } from '../waveform/useWaveformStatus'
 
@@ -119,6 +120,7 @@ export function CueEditor() {
                 }
               }}
             />
+            <SeparateVoiceButton cue={cue} />
           </div>
         </div>
         <CueTrim cue={cue} update={update} />
