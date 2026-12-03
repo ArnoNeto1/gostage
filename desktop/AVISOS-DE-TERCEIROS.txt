@@ -1,0 +1,115 @@
+﻿StageCue - avisos de terceiros
+==============================
+
+O StageCue para Windows inclui os componentes de terceiros abaixo, cada um com a
+licença dele. Os textos das licenças ficam em inglês, como os autores publicaram.
+
+
+1. Modelo de separação de voz UVR-MDX-NET-Inst_HQ_4 (pasta ia\)
+-----------------------------------------------------------------
+
+Modelo UVR-MDX-NET-Inst_HQ_4, da equipe do Ultimate Vocal Remover (UVR), licença MIT.
+https://github.com/Anjok07/ultimatevocalremovergui
+
+O arquivo do modelo vem da distribuição oficial do UVR
+(https://github.com/TRvlvr/model_repo, release "all_public_uvr_models"), sem
+modificação. A forma de usá-lo (STFT fora do modelo, trechos com sobreposição e
+soma ponderada, compensação) segue o código do UVR e os parâmetros publicados por
+ele em model_data_new.json.
+
+MIT License
+
+Copyright (c) 2022 Anjok07, Aufr33
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+2. ONNX Runtime 1.32.0 (onnxruntime.dll, onnxruntime_providers_shared.dll,
+   Microsoft.ML.OnnxRuntime.dll)
+---------------------------------------------------------------------------
+
+https://github.com/microsoft/onnxruntime
+
+Os avisos dos componentes que o próprio ONNX Runtime inclui estão em
+licencas\onnxruntime\ThirdPartyNotices.txt.
+
+MIT License
+
+Copyright (c) Microsoft Corporation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+3. System.Numerics.Tensors 9.0.0 (System.Numerics.Tensors.dll), usado pelo
+   ONNX Runtime para .NET
+---------------------------------------------------------------------------
+
+https://github.com/dotnet/runtime
+
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+4. Microsoft Visual C++ Runtime (msvcp140.dll, msvcp140_1.dll, vcruntime140.dll,
+   vcruntime140_1.dll)
+---------------------------------------------------------------------------------
+
+Nota de redistribuição: estas DLLs fazem parte do Microsoft Visual C++
+Redistributable para Visual Studio 2015-2022 e são "Distributable Code" segundo os
+termos de licença do Microsoft Visual Studio. Vão sem modificação, na pasta do
+StageCue, junto do onnxruntime.dll que precisa delas, porque o StageCue instala só
+para o usuário atual, sem pedir administrador (o pacote vc_redist exigiria).
+Copyright (c) Microsoft Corporation. Todos os direitos reservados.

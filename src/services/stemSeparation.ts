@@ -1,0 +1,318 @@
+import { create } from 'zustand'
+import { AudioEngine } from '../audio/AudioEngine'
+import { encodeWav } from '../audio/wav'
+import type { AssetMeta, Cue } from '../domain/types'
+import { newId } from '../lib/ids'
+import { getAsset } from '../persistence/assetRepo'
+import { usePlaybackStore } from '../store/playbackStore'
+import { useProjectStore } from '../store/projectStore'
+import { useUiStore } from '../store/uiStore'
+import { AssetImportError, importGeneratedAudio } from './assetService'
+import { HostSilentError, desktopSeparationHost, openJobChannel, type JobChannel, type SeparationHost } from './separationHost'
+import {
+  SEPARATION_SAMPLE_RATE,
+  bufferBytes,
+  cancelMessage,
+  inputReadyMessage,
+  planeView,
+  separationBlock,
+  startMessage,
+  tooManyFrames,
+} from './separationProtocol'
+import { buildStemCues, insertStemCues, separationEditLabel } from './stemCues'
+import { decodeForSeparation, type StereoSource } from './stemDecode'
+
+export type SeparationPhase = 'idle' | 'confirm' | 'decoding' | 'loading' | 'separating' | 'saving' | 'error'
+
+export interface SeparationState {
+  phase: SeparationPhase
+  cueId: string | null
+  cueName: string
+  /** Trechos prontos e total, pelo progresso do app. */
+  done: number
+  total: number
+  /** Quando o app começou o primeiro trecho (ms): base do tempo estimado. */
+  startedAt: number | null
+  /** Frase do erro (fase 'error'). */
+  error: string | null
+}
+
+const IDLE: SeparationState = { phase: 'idle', cueId: null, cueName: '', done: 0, total: 0, startedAt: null, error: null }
+
+/** Situação da separação de voz, para a janela dela, o botão do editor e o aviso de fechar o app. */
+export const useStemSeparation = create<SeparationState>()(() => IDLE)
+
+const RUNNING: ReadonlySet<SeparationPhase> = new Set(['decoding', 'loading', 'separating', 'saving'])
+
+/** Separação em andamento: fechar o app pergunta antes. */
+export const isSeparating = (): boolean => RUNNING.has(useStemSeparation.getState().phase)
+
+/** Sem nenhuma notícia do app (nem progresso) por mais que isto, a separação é dada como perdida (ms). */
+const HOST_TIMEOUT_MS = 3 * 60_000
+
+const TOO_LONG = 'Não dá para separar faixas com mais de 15 minutos.'
+
+/** O que a separação usa de fora (os testes trocam). */
+export interface SeparationDeps {
+  host: SeparationHost | null
+  decode(blob: Blob, signal: AbortSignal): Promise<StereoSource>
+  readBlob(assetId: string): Promise<Blob | null>
+  importAudio(blob: Blob, name: string): Promise<AssetMeta>
+  hostTimeoutMs: number
+}
+
+const defaultDeps = (): SeparationDeps => ({
+  host: desktopSeparationHost(),
+  decode: decodeForSeparation,
+  readBlob: async (assetId) => (await getAsset(assetId))?.blob ?? null,
+  importAudio: importGeneratedAudio,
+  hostTimeoutMs: HOST_TIMEOUT_MS,
+})
+
+/** Parada pelo operador (`reason` = null) ou pela regra (som, ao vivo, evento trocado). */
+class SeparationCanceled extends Error {
+  readonly reason: string | null
+
+  constructor(reason: string | null) {
+    super(reason ?? 'separação cancelada')
+    this.name = 'SeparationCanceled'
+    this.reason = reason
+  }
+}
+
+/** Falha com uma frase pronta para o operador. */
+class SeparationFailure extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'SeparationFailure'
+  }
+}
+
+let job: AbortController | null = null
+
+const set = (patch: Partial<SeparationState>): void => useStemSeparation.setState(patch)
+
+/** Por que a faixa não pode ser separada agora (as mesmas regras do botão); `null` = pode. */
+function blockFor(cue: Cue | undefined, host: SeparationHost | null): string | null {
+  if (!cue) return 'A faixa não está mais no roteiro.'
+  const meta = cue.assetId ? useProjectStore.getState().assets[cue.assetId] : undefined
+  return separationBlock({
+    desktop: host !== null,
+    mode: useUiStore.getState().mode,
+    playing: AudioEngine.get().getActiveCount() > 0,
+    running: job !== null,
+    hasAudio: meta !== undefined,
+    duration: meta?.duration ?? 0,
+  })
+}
+
+/** "Separar voz…" no editor: fecha o editor (e a prévia) e abre a janela da separação, ainda sem começar. */
+export function openSeparation(cueId: string): void {
+  if (useStemSeparation.getState().phase !== 'idle') return
+  const cue = useProjectStore.getState().project?.cues.find((item) => item.id === cueId)
+  if (!cue) return
+  AudioEngine.get().stopPreview()
+  useUiStore.getState().closeEditor()
+  useStemSeparation.setState({ ...IDLE, phase: 'confirm', cueId, cueName: cue.name })
+}
+
+/** Fecha a janela. Com a separação em andamento, não: ela só para pelo Cancelar. */
+export function closeSeparation(): void {
+  if (!isSeparating()) useStemSeparation.setState(IDLE)
+}
+
+/** Cancelar (operador) ou parar pela regra, com o motivo que vira aviso. */
+export function cancelSeparation(reason: string | null = null): void {
+  job?.abort(new SeparationCanceled(reason))
+}
+
+/**
+ * "Separar": decodifica o áudio da faixa a 44,1 kHz, entrega ao app, acompanha o progresso e cria as
+ * duas faixas novas logo depois da original (um passo de Desfazer). Só no modo edição, com tudo em
+ * silêncio: entrar no ao vivo, tocar algo ou trocar de evento cancela na hora. Erros viram uma frase
+ * na janela; nada trava.
+ */
+export async function startSeparation(overrides: Partial<SeparationDeps> = {}): Promise<void> {
+  const state = useStemSeparation.getState()
+  if (state.phase !== 'confirm' || job) return
+  const deps = { ...defaultDeps(), ...overrides }
+  const cue = useProjectStore.getState().project?.cues.find((item) => item.id === state.cueId)
+  const block = blockFor(cue, deps.host)
+  if (block || !cue || !deps.host) {
+    set({ phase: 'error', error: block ?? 'Não foi possível separar esta faixa.' })
+    return
+  }
+  const controller = new AbortController()
+  job = controller
+  const stopWatching = watchActivity((reason) => controller.abort(new SeparationCanceled(reason)))
+  try {
+    await separate(cue, deps.host, deps, controller.signal)
+  } finally {
+    stopWatching()
+    if (job === controller) job = null
+  }
+}
+
+async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps, signal: AbortSignal): Promise<void> {
+  const id = newId()
+  const projectId = useProjectStore.getState().project?.id
+  const channel = openJobChannel(host, id)
+  let buffer: ArrayBuffer | null = null
+  let requested = false
+  const release = (): void => {
+    if (!buffer) return
+    const shared = buffer
+    buffer = null
+    try {
+      host.release(shared)
+    } catch (err) {
+      console.warn('[StageCue] separação: não foi possível soltar o buffer', err)
+    }
+  }
+  try {
+    set({ phase: 'decoding', error: null, done: 0, total: 0, startedAt: null })
+    const blob = source.assetId ? await deps.readBlob(source.assetId) : null
+    if (!blob) throw new SeparationFailure('O áudio desta faixa não foi encontrado.')
+    signal.throwIfAborted()
+    let stereo: StereoSource | null = await decode(deps, blob, signal)
+    const frames = stereo.frames
+    if (frames < 1) throw new SeparationFailure('O áudio desta faixa está vazio.')
+    if (tooManyFrames(frames)) throw new SeparationFailure(TOO_LONG)
+
+    requested = true
+    host.post(startMessage(id, frames))
+    const offer = await channel.next(signal, deps.hostTimeoutMs)
+    if (offer.kind === 'error') throw new SeparationFailure(offer.message)
+    if (offer.kind !== 'buffer') throw new SeparationFailure('O app não aceitou o pedido de separação.')
+    const shared = offer.buffer
+    buffer = shared
+    if (offer.frames !== frames || shared.byteLength < bufferBytes(frames)) {
+      throw new SeparationFailure('O app entregou um espaço de tamanho errado para o áudio.')
+    }
+    stereo.copyTo(planeView(shared, frames, 0), planeView(shared, frames, 1))
+    stereo = null // o áudio decodificado já está no buffer compartilhado: sai da memória
+    signal.throwIfAborted()
+    host.post(inputReadyMessage(id))
+    set({ phase: 'loading' })
+    await follow(channel, signal, deps.hostTimeoutMs)
+
+    set({ phase: 'saving' })
+    const instrumental = encodeWav(stemAudio(shared, frames, 0))
+    const vocal = encodeWav(stemAudio(shared, frames, 2))
+    release()
+    signal.throwIfAborted()
+    if (useProjectStore.getState().project?.id !== projectId) throw new SeparationCanceled('o evento foi trocado')
+    const base = fileBase(source)
+    const instrumentalMeta = await deps.importAudio(instrumental, `${base} (instrumental).wav`)
+    signal.throwIfAborted()
+    const vocalMeta = await deps.importAudio(vocal, `${base} (voz).wav`)
+    signal.throwIfAborted()
+    const cues = buildStemCues(source, instrumentalMeta.id, vocalMeta.id)
+    if (!insertStemCues(source.id, cues, separationEditLabel(source))) throw new SeparationCanceled('o evento foi fechado')
+    useStemSeparation.setState(IDLE)
+    useUiStore
+      .getState()
+      .pushToast('info', `Separação pronta: “${cues[0].name}” e “${cues[1].name}” entraram no roteiro, logo depois da original.`)
+  } catch (err) {
+    if (requested) {
+      try {
+        host.post(cancelMessage(id)) // o app para (ou ignora, se já terminou)
+      } catch {
+        // App fechando: não há o que parar.
+      }
+    }
+    const canceled = signal.aborted ? signal.reason : err
+    if (canceled instanceof SeparationCanceled) {
+      useStemSeparation.setState(IDLE)
+      if (canceled.reason) useUiStore.getState().pushToast('warning', `Separação cancelada: ${canceled.reason}.`)
+      return
+    }
+    console.warn('[StageCue] separação de voz', err)
+    set({ phase: 'error', error: describe(err) })
+  } finally {
+    release()
+    channel.close()
+  }
+}
+
+async function decode(deps: SeparationDeps, blob: Blob, signal: AbortSignal): Promise<StereoSource> {
+  try {
+    return await deps.decode(blob, signal)
+  } catch (err) {
+    if (signal.aborted) throw signal.reason
+    throw new SeparationFailure('Não foi possível ler o áudio desta faixa.', { cause: err })
+  }
+}
+
+/** Progresso do app até o fim. */
+async function follow(channel: JobChannel, signal: AbortSignal, timeoutMs: number): Promise<void> {
+  for (;;) {
+    const event = await channel.next(signal, timeoutMs)
+    switch (event.kind) {
+      case 'progress':
+        useStemSeparation.setState((s) => ({
+          phase: 'separating',
+          done: event.done,
+          total: event.total,
+          startedAt: s.startedAt ?? Date.now(),
+        }))
+        break
+      case 'done':
+        return
+      case 'canceled':
+        throw new SeparationCanceled('o app interrompeu a separação')
+      case 'error':
+        throw new SeparationFailure(event.message)
+      case 'buffer':
+        break // o canal já solta buffers repetidos
+    }
+  }
+}
+
+/** Os dois planos de um áudio separado no formato que o encodeWav lê, sem copiar o buffer. */
+function stemAudio(buffer: ArrayBuffer, frames: number, firstPlane: 0 | 2): AudioBuffer {
+  const channels = [planeView(buffer, frames, firstPlane), planeView(buffer, frames, firstPlane + 1)]
+  const pcm: Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'> = {
+    numberOfChannels: 2,
+    length: frames,
+    sampleRate: SEPARATION_SAMPLE_RATE,
+    getChannelData: (channel) => channels[channel],
+  }
+  return pcm as AudioBuffer // o encodeWav só lê estes quatro campos
+}
+
+/** Nome dos arquivos novos: o do áudio original, sem a extensão. */
+function fileBase(source: Cue): string {
+  const meta = source.assetId ? useProjectStore.getState().assets[source.assetId] : undefined
+  const name = (meta?.name ?? source.name).replace(/\.[^./\\]{1,8}$/, '').trim()
+  return (name || 'Faixa').slice(0, 150)
+}
+
+function describe(err: unknown): string {
+  if (err instanceof SeparationFailure) return err.message
+  if (err instanceof HostSilentError) return 'O app parou de responder à separação. Tente de novo.'
+  if (err instanceof AssetImportError) return `As faixas separadas não foram gravadas: ${err.message}`
+  return `A separação falhou: ${err instanceof Error ? err.message : String(err)}`
+}
+
+/** Som começou, o ao vivo entrou ou o evento foi trocado: a separação para na hora. */
+function watchActivity(stop: (reason: string) => void): () => void {
+  const check = (): void => {
+    if (useUiStore.getState().mode !== 'edit') stop('o modo ao vivo entrou')
+    else if (AudioEngine.get().getActiveCount() > 0) stop('começou a tocar um som')
+  }
+  const offUi = useUiStore.subscribe((state, prev) => {
+    if (state.mode !== prev.mode) check()
+  })
+  const offPlayback = usePlaybackStore.subscribe((state, prev) => {
+    if (state.engine.activeCount !== prev.engine.activeCount) check()
+  })
+  const offProject = useProjectStore.subscribe((state, prev) => {
+    if (state.project?.id !== prev.project?.id) stop('o evento foi trocado')
+  })
+  return () => {
+    offUi()
+    offPlayback()
+    offProject()
+  }
+}

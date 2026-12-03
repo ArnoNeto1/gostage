@@ -5,7 +5,11 @@
   1. Interface no modo desktop (npm run build:desktop -> dist-desktop).
   2. App de Windows (WebView2) publicado self-contained para win-x64: nenhum computador
      precisa ter o .NET instalado.
-  3. Inno Setup 6 empacota tudo num instalador em português.
+  3. Separação de voz por IA: o modelo UVR-MDX-NET-Inst_HQ_4 (baixado uma vez da URL oficial
+     para .cache\ia, fora do git, e conferido pelo SHA-256) vai para ia\, e as DLLs do Visual C++
+     que o onnxruntime.dll usa vão junto dele (o instalador é por usuário, sem administrador).
+     As DLLs vêm da pasta Redist de um Visual Studio ou Build Tools com C++ (achado pelo vswhere).
+  4. Inno Setup 6 empacota tudo num instalador em português.
   A versão vem do package.json. Roda no Windows PowerShell 5.1 e no PowerShell 7.
 .EXAMPLE
   powershell -NoProfile -ExecutionPolicy Bypass -File desktop\Gerar-Instalador.ps1
@@ -15,10 +19,58 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue' # sem a barra de progresso, o download no PowerShell 5.1 é bem mais rápido
 $root = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content (Join-Path $root 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
 if (-not $version) { throw 'package.json sem "version".' }
 Write-Host "StageCue $version"
+
+# Modelo da separação de voz: URL oficial do UVR e SHA-256 do arquivo conferido (59.074.342 bytes).
+$modelName = 'UVR-MDX-NET-Inst_HQ_4.onnx'
+$modelUrl = 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx'
+$modelSha256 = '3C4B5B9B05090FDF238F38BA5046813982D50E2A652E9CB3324EA79720C3C9C8'
+# DLLs do Visual C++ que o onnxruntime.dll importa (msvcp140, msvcp140_1, vcruntime140, vcruntime140_1).
+$vcRuntime = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+
+function Test-Sha256([string]$Path, [string]$Expected) {
+  (Test-Path $Path) -and ((Get-FileHash $Path -Algorithm SHA256).Hash -eq $Expected)
+}
+
+# Baixa o modelo para o cache (pasta .cache\ia, ignorada pelo git) só se ainda não estiver lá, inteiro.
+function Get-SeparationModel {
+  $cache = Join-Path $root '.cache\ia'
+  $model = Join-Path $cache $modelName
+  if (Test-Sha256 $model $modelSha256) { return $model }
+  New-Item -ItemType Directory -Force $cache | Out-Null
+  $partial = "$model.baixando"
+  Write-Host "Baixando o modelo da separação de voz ($modelName, ~59 MB)..."
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  Invoke-WebRequest -Uri $modelUrl -OutFile $partial -UseBasicParsing
+  $hash = (Get-FileHash $partial -Algorithm SHA256).Hash
+  if ($hash -ne $modelSha256) {
+    Remove-Item $partial -Force
+    throw "O modelo baixado não confere (SHA-256 $hash, esperado $modelSha256)."
+  }
+  Move-Item $partial $model -Force
+  return $model
+}
+
+# Pasta Microsoft.VC14x.CRT (x64) mais nova de um Visual Studio ou Build Tools instalado.
+function Find-VcRuntime {
+  $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+  if (-not (Test-Path $vswhere)) { throw 'vswhere.exe não encontrado: instale o Visual Studio ou o Build Tools com C++ (traz as DLLs do Visual C++).' }
+  $folders = foreach ($install in (& $vswhere -products * -property installationPath)) {
+    Get-ChildItem (Join-Path $install 'VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT') -Directory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Parent.Parent.Name -match '^\d+(\.\d+)+$' -and (Test-Path (Join-Path $_.FullName 'vcruntime140_1.dll')) }
+  }
+  $newest = $folders | Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
+  if (-not $newest) { throw 'DLLs do Visual C++ (pasta VC\Redist) não encontradas: instale o Visual Studio ou o Build Tools com C++.' }
+  return $newest.FullName
+}
+
+$model = Get-SeparationModel
+$crt = Find-VcRuntime
+Write-Host "Visual C++: $crt"
 
 Push-Location $root
 try {
@@ -33,6 +85,15 @@ if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 & dotnet publish (Join-Path $PSScriptRoot 'StageCue.Desktop.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$version" -o $app
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou (código $LASTEXITCODE)." }
 if (-not (Test-Path (Join-Path $app 'web\index.html'))) { throw 'A interface (web\index.html) não entrou no app.' }
+
+# Separação de voz: o modelo em ia\ e as DLLs do Visual C++ junto do onnxruntime.dll.
+if (-not (Test-Path (Join-Path $app 'onnxruntime.dll'))) { throw 'O onnxruntime.dll não entrou no app.' }
+if (-not (Test-Path (Join-Path $app 'AVISOS-DE-TERCEIROS.txt'))) { throw 'Os avisos de terceiros não entraram no app.' }
+$ia = Join-Path $app 'ia'
+New-Item -ItemType Directory -Force $ia | Out-Null
+Copy-Item $model $ia
+if (-not (Test-Sha256 (Join-Path $ia $modelName) $modelSha256)) { throw 'O modelo copiado para ia\ não confere.' }
+foreach ($dll in $vcRuntime) { Copy-Item (Join-Path $crt $dll) $app }
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path $iscc)) { throw "Inno Setup 6 não encontrado ($iscc)." }

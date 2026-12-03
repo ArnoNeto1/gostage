@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using StageCue.Desktop.Separation;
 
 namespace StageCue.Desktop;
 
@@ -27,8 +28,9 @@ internal sealed class MainForm : Form
         "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "undo", "redo", "emoji",
     };
 
-    private sealed record CloseState(bool Playing, bool Live);
+    private sealed record CloseState(bool Playing, bool Live, bool Separating);
 
+    private readonly SeparationBridge _separation;
     private WebView2 _web;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
@@ -43,6 +45,7 @@ internal sealed class MainForm : Form
         WindowState = FormWindowState.Maximized;
         _web = CreateWebView();
         Controls.Add(_web);
+        _separation = new SeparationBridge(this, () => _web.CoreWebView2);
     }
 
     [DllImport("kernel32.dll")]
@@ -67,6 +70,8 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _separation.CancelAll();
+        _separation.WaitForStop(TimeSpan.FromSeconds(2));
         SetThreadExecutionState(EsContinuous);
         base.OnFormClosed(e);
     }
@@ -75,8 +80,7 @@ internal sealed class MainForm : Form
     {
         try
         {
-            var dataFolder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
+            var dataFolder = Program.DataFolder();
             // Menus e mensagens do próprio motor (WebView2) em português.
             var options = new CoreWebView2EnvironmentOptions { Language = "pt-BR" };
             var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder, options);
@@ -117,6 +121,7 @@ internal sealed class MainForm : Form
         core.NavigationStarting += (_, e) =>
         {
             if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
+            else _separation.CancelAll(); // a página vai ser trocada: ninguém espera mais a separação
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += OnPermissionRequested;
@@ -156,8 +161,15 @@ internal sealed class MainForm : Form
             using var message = JsonDocument.Parse(e.WebMessageAsJson);
             var root = message.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return;
-            if (!root.TryGetProperty("type", out var type) || type.GetString() != "stagecue:close-state") return;
-            _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live")));
+            if (!root.TryGetProperty("type", out var typeValue) || typeValue.ValueKind != JsonValueKind.String) return;
+            var type = typeValue.GetString() ?? "";
+            if (type.StartsWith(SeparationBridge.Prefix, StringComparison.Ordinal))
+            {
+                if (sender is CoreWebView2 core) _separation.Handle(core, root, type);
+                return;
+            }
+            if (type != "stagecue:close-state") return;
+            _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live"), IsTrue(root, "separating")));
         }
         catch (JsonException)
         {
@@ -170,6 +182,11 @@ internal sealed class MainForm : Form
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
+        if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
+            or CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            _separation.CancelAll(); // a página que pediu a separação não existe mais
+        }
         switch (e.ProcessFailedKind)
         {
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
@@ -193,8 +210,9 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>
-    /// Fechar a janela: a página grava o que estiver pendente e diz se há som tocando ou modo ao vivo;
-    /// nesses casos o operador confirma antes. Sem resposta em 3 s (página travada), fecha.
+    /// Fechar a janela: a página grava o que estiver pendente e diz se há som tocando, modo ao vivo ou
+    /// separação de voz em andamento; nesses casos o operador confirma antes. Sem resposta em 3 s
+    /// (página travada), fecha — mas uma separação rodando aqui ainda pede confirmação.
     /// </summary>
     protected override async void OnFormClosing(FormClosingEventArgs e)
     {
@@ -213,11 +231,14 @@ internal sealed class MainForm : Form
         _closeAnswer = null;
         var state = finished == answer.Task ? await answer.Task : null;
 
-        if (state is not null && (state.Playing || state.Live))
+        var separating = _separation.Busy || state?.Separating == true;
+        if ((state is not null && (state.Playing || state.Live)) || separating)
         {
-            var text = state.Playing
+            var text = state?.Playing == true
                 ? "Tem som tocando. Fechar o StageCue agora corta o som.\n\nFechar mesmo assim?"
-                : "O StageCue está no modo ao vivo.\n\nFechar mesmo assim?";
+                : state?.Live == true
+                    ? "O StageCue está no modo ao vivo.\n\nFechar mesmo assim?"
+                    : "A separação de voz está em andamento. Fechar agora cancela a separação.\n\nFechar mesmo assim?";
             var choice = MessageBox.Show(this, text, "StageCue", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
             if (choice != DialogResult.Yes) return;

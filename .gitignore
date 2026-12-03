@@ -21,3 +21,6 @@ npm-debug.log*
 .idea
 .DS_Store
 Thumbs.db
+
+# Cache do modelo da separação de voz (baixado por desktop/Gerar-Instalador.ps1)
+.cache
