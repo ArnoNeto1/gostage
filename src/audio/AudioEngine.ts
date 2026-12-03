@@ -4,6 +4,7 @@ import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
+import { buildEngineSnapshot } from './engineSnapshot'
 import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
@@ -11,7 +12,7 @@ import { decodePadAudio } from './padDecode'
 import { PadPlayer } from './PadPlayer'
 import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
-import type { ChannelTiming, EngineContextState, EngineNotice, EngineSnapshot, MeterReading, PreviewPart } from './types'
+import type { ChannelTiming, EngineNotice, EngineSnapshot, MeterReading, PreviewPart } from './types'
 
 type Listener = (snapshot: EngineSnapshot) => void
 
@@ -472,24 +473,8 @@ export class AudioEngine {
   }
 
   private buildSnapshot(): EngineSnapshot {
-    const ctx = this.ctx
-    return {
-      ready: ctx !== null && ctx.state !== 'closed',
-      contextState: ctx ? (ctx.state as EngineContextState) : 'inactive',
-      sampleRate: ctx?.sampleRate ?? 0,
-      baseLatency: ctx?.baseLatency ?? 0,
-      outputLatency: ctx?.outputLatency ?? 0,
-      // A prévia no fone entra junto: o editor usa a lista para "Parar prévia" e "Marcar aqui".
-      channels: [...(this.cues?.infos() ?? []), ...this.preview.infos()],
-      padVoices: this.pads?.voiceCounts() ?? {},
-      activeCount: this.getActiveCount(),
-      duckActive: this.duckActive,
-      armedCueId: this.cues?.armedCueId ?? null,
-      output: this.outputs.snapshot,
-      preview: this.preview.snapshot,
-      inputs: this.inputs.snapshot,
-      lastNotice: this.lastNotice,
-    }
+    const { ctx, cues, pads, preview, outputs, inputs, duckActive, lastNotice } = this
+    return buildEngineSnapshot({ ctx, cues, pads, preview, outputs, inputs, duckActive, lastNotice, activeCount: this.getActiveCount() })
   }
 }
 
