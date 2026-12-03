@@ -1,0 +1,97 @@
+import { newId } from '../lib/ids'
+import type { Cue, Pad, PadBank, PadColor, Project, ProjectSettings, TagId } from './types'
+
+export const SCHEMA_VERSION = 1 as const
+
+export const PADS_PER_BANK = 12
+export const PAD_BANKS: readonly PadBank[] = ['A', 'B']
+/** Teclas de atalho por slot do banco ativo. */
+export const PAD_HOTKEYS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W']
+
+export const TAGS: Readonly<Record<TagId, { label: string; color: string }>> = {
+  entrada: { label: 'Entrada', color: '#3B82F6' },
+  hino: { label: 'Hino', color: '#EAB308' },
+  fundo: { label: 'Fundo', color: '#14B8A6' },
+  homenagem: { label: 'Homenagem', color: '#A855F7' },
+  encerramento: { label: 'Encerramento', color: '#F97316' },
+  vinheta: { label: 'Vinheta', color: '#EC4899' },
+  outro: { label: 'Outro', color: '#64748B' },
+}
+export const TAG_IDS = Object.keys(TAGS) as TagId[]
+
+export const PAD_COLORS: Readonly<Record<PadColor, string>> = {
+  slate: '#475569',
+  blue: '#2563EB',
+  green: '#16A34A',
+  amber: '#D97706',
+  red: '#DC2626',
+  violet: '#7C3AED',
+  cyan: '#0891B2',
+  pink: '#DB2777',
+}
+export const PAD_COLOR_IDS = Object.keys(PAD_COLORS) as PadColor[]
+
+export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
+  masterVolume: 1,
+  duckLevel: 0.18,
+  duckAttack: 0.6,
+  duckRelease: 1.0,
+  duckMode: 'toggle',
+  fadeAllDuration: 3,
+  manualFadeOut: 2.5,
+  loopCrossfade: 1,
+}
+
+export function padHotkey(slot: number): string {
+  return PAD_HOTKEYS[slot] ?? ''
+}
+
+export function createCue(partial: Partial<Cue> = {}): Cue {
+  return {
+    id: newId(),
+    assetId: null,
+    name: 'Nova cue',
+    note: '',
+    tag: 'outro',
+    volume: 1,
+    trimIn: 0,
+    trimOut: null,
+    fadeIn: 0,
+    fadeOut: 2,
+    loop: false,
+    transition: 'overlap',
+    crossfadeDuration: 3,
+    ...partial,
+  }
+}
+
+export function createPad(bank: PadBank, slot: number, partial: Partial<Pad> = {}): Pad {
+  return {
+    id: newId(),
+    bank,
+    slot,
+    assetId: null,
+    name: `Pad ${bank}${padHotkey(slot)}`,
+    color: 'blue',
+    volume: 1,
+    mode: 'overlap',
+    loop: false,
+    fadeIn: 0,
+    fadeOut: 0.5,
+    ...partial,
+  }
+}
+
+export function createProject(name: string): Project {
+  const now = Date.now()
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id: newId(),
+    name: name.trim() || 'Evento sem nome',
+    createdAt: now,
+    updatedAt: now,
+    cues: [],
+    pads: [],
+    settings: { ...DEFAULT_SETTINGS },
+  }
+}

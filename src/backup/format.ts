@@ -1,0 +1,194 @@
+import { SCHEMA_VERSION } from '../domain/defaults'
+import type { AssetMeta, Project } from '../domain/types'
+import { fileExtension, guessAudioMime, sanitizeProject } from '../domain/validation'
+import { newId } from '../lib/ids'
+
+// Formato do backup .stagecue.zip (funções puras, testadas em tests/backup.test.ts):
+//   stagecue.json        manifesto: evento (roteiro, pads, ajustes) + lista de áudios
+//   audio/<id><ext>      cada arquivo de áudio, do jeito que foi importado
+
+export const BACKUP_FORMAT = 'stagecue-backup'
+export const BACKUP_VERSION = 1
+export const BACKUP_EXTENSION = '.stagecue.zip'
+export const MANIFEST_PATH = 'stagecue.json'
+/** Teto do arquivo de backup: o .zip é montado e lido inteiro na memória. */
+export const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024
+const MAX_ASSETS = 2000
+
+/** Falha de backup com mensagem pronta para o operador. */
+export class BackupError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'BackupError'
+  }
+}
+
+export interface BackupAssetEntry {
+  id: string
+  name: string
+  mimeType: string
+  size: number
+  duration: number
+  /** Caminho do arquivo dentro do zip. */
+  path: string
+}
+
+export interface BackupManifest {
+  format: typeof BACKUP_FORMAT
+  version: number
+  app: 'StageCue'
+  exportedAt: string
+  project: Project
+  assets: BackupAssetEntry[]
+}
+
+export type ManifestResult = { ok: true; manifest: BackupManifest } | { ok: false; error: string }
+
+/** Áudios que o evento usa de fato (cues e pads). */
+export function referencedAssetIds(project: Project): Set<string> {
+  const ids = new Set<string>()
+  for (const cue of project.cues) if (cue.assetId) ids.add(cue.assetId)
+  for (const pad of project.pads) if (pad.assetId) ids.add(pad.assetId)
+  return ids
+}
+
+export function assetPath(asset: { id: string; name: string }): string {
+  return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
+}
+
+export function buildManifest(project: Project, assets: readonly AssetMeta[], now: Date = new Date()): BackupManifest {
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    app: 'StageCue',
+    exportedAt: now.toISOString(),
+    project,
+    assets: assets.map((a) => ({
+      id: a.id,
+      name: a.name,
+      mimeType: a.mimeType,
+      size: a.size,
+      duration: a.duration,
+      path: assetPath(a),
+    })),
+  }
+}
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+const positiveOrZero = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
+
+/** Só aceita tipo de áudio: ele vira o tipo do Blob entregue ao <audio> (nada de text/html vindo de fora). */
+function audioMime(raw: unknown, name: string): string {
+  return typeof raw === 'string' && /^audio\/[a-z0-9.+-]{1,60}$/i.test(raw) ? raw : guessAudioMime(name)
+}
+
+function sanitizeEntry(raw: unknown): BackupAssetEntry | null {
+  if (!isObj(raw)) return null
+  const { id, name, path } = raw
+  if (typeof id !== 'string' || !id || id.length > 100) return null
+  if (typeof name !== 'string' || !name.trim()) return null
+  // Só arquivos soltos dentro de audio/ (sem subpastas e sem "..").
+  if (typeof path !== 'string' || !/^audio\/[^/\\]{1,200}$/.test(path) || path.includes('..')) return null
+  const cleanName = name.trim().slice(0, 255)
+  return {
+    id,
+    name: cleanName,
+    mimeType: audioMime(raw.mimeType, cleanName),
+    size: positiveOrZero(raw.size),
+    duration: positiveOrZero(raw.duration),
+    path,
+  }
+}
+
+const NOT_A_BACKUP = 'Este arquivo não é um backup do StageCue.'
+const TOO_NEW = 'Este backup foi feito por uma versão mais nova do StageCue. Atualize o app para importá-lo.'
+
+/** Valida o manifesto lido do zip. Mensagens de erro já prontas para o operador. */
+export function parseManifest(raw: unknown): ManifestResult {
+  if (!isObj(raw) || raw.format !== BACKUP_FORMAT) return { ok: false, error: NOT_A_BACKUP }
+  const version = raw.version
+  if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
+  if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
+
+  const rawProject = raw.project
+  if (isObj(rawProject) && typeof rawProject.schemaVersion === 'number' && rawProject.schemaVersion > SCHEMA_VERSION) {
+    return { ok: false, error: TOO_NEW }
+  }
+  const project = sanitizeProject(rawProject)
+  if (!project) return { ok: false, error: 'O evento dentro do backup está danificado.' }
+
+  const list = Array.isArray(raw.assets) ? raw.assets : []
+  if (list.length > MAX_ASSETS) return { ok: false, error: 'O backup tem áudios demais para um evento.' }
+  const seen = new Set<string>()
+  const assets: BackupAssetEntry[] = []
+  for (const item of list) {
+    const entry = sanitizeEntry(item)
+    if (!entry || seen.has(entry.id)) continue
+    seen.add(entry.id)
+    assets.push(entry)
+  }
+
+  return {
+    ok: true,
+    manifest: {
+      format: BACKUP_FORMAT,
+      version,
+      app: 'StageCue',
+      exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt.slice(0, 40) : '',
+      project,
+      assets,
+    },
+  }
+}
+
+/** "Formatura" já existe? Vira "Formatura (2)", "Formatura (3)"... */
+export function uniqueName(name: string, existing: readonly string[]): string {
+  if (!existing.includes(name)) return name
+  for (let i = 2; ; i++) {
+    const candidate = `${name} (${i})`
+    if (!existing.includes(candidate)) return candidate
+  }
+}
+
+/**
+ * Prepara o evento importado com ids novos (evento, cues, pads e áudios): importar duas
+ * vezes o mesmo backup cria dois eventos e nunca sobrescreve o que já existe.
+ */
+export function remapForImport(
+  project: Project,
+  assets: readonly BackupAssetEntry[],
+  existingNames: readonly string[],
+  now: number = Date.now(),
+): { project: Project; assetIdMap: Map<string, string> } {
+  const assetIdMap = new Map(assets.map((a) => [a.id, newId()] as const))
+  const mapAsset = (id: string | null): string | null => (id ? (assetIdMap.get(id) ?? null) : null)
+  return {
+    project: {
+      ...project,
+      id: newId(),
+      name: uniqueName(project.name, existingNames),
+      createdAt: now,
+      updatedAt: now,
+      cues: project.cues.map((c) => ({ ...c, id: newId(), assetId: mapAsset(c.assetId) })),
+      pads: project.pads.map((p) => ({ ...p, id: newId(), assetId: mapAsset(p.assetId) })),
+    },
+    assetIdMap,
+  }
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0')
+
+/** "Formatura São José" → "formatura-sao-jose-2026-12-02.stagecue.zip" */
+export function backupFileName(projectName: string, date: Date = new Date()): string {
+  const slug =
+    projectName
+      .normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(/[^a-zA-Z0-9]+/g, '-')
+      .toLowerCase()
+      .slice(0, 60)
+      .replace(/^-+|-+$/g, '') || 'evento'
+  const day = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+  return `${slug}-${day}${BACKUP_EXTENSION}`
+}

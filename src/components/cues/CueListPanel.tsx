@@ -1,0 +1,194 @@
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { ListMusic, Plus, RotateCcw } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { hasFiles } from '../../app/dropGuard'
+import { addCuesFromFiles } from '../../app/importActions'
+import { playRegion } from '../../audio/decisions'
+import type { Cue } from '../../domain/types'
+import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
+import { formatDuration } from '../../lib/time'
+import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
+import { TextButton } from '../common/buttons'
+import { CueRow } from './CueRow'
+import { GoButton } from './GoButton'
+
+const EMPTY_CUES: Cue[] = []
+
+/** Painel esquerdo: GO + roteiro em sequência (arrastável e aceitando arquivos do PC no modo edição). */
+export function CueListPanel() {
+  const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
+  const assets = useProjectStore((s) => s.assets)
+  const live = useUiStore((s) => s.mode === 'live')
+  const selectedId = useUiStore((s) => s.selectedCueId)
+  const listRef = useRef<HTMLOListElement>(null)
+  const dragDepth = useRef(0)
+  const [dropping, setDropping] = useState(false)
+  const [progress, setProgress] = useState<string | null>(null)
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
+  const ids = useMemo(() => cues.map((c) => c.id), [cues])
+
+  const totalSeconds = useMemo(
+    () =>
+      cues.reduce((sum, cue) => {
+        const duration = cue.assetId ? (assets[cue.assetId]?.duration ?? 0) : 0
+        const { length } = playRegion(duration, cue.trimIn, cue.trimOut)
+        return Number.isFinite(length) ? sum + length : sum
+      }, 0),
+    [cues, assets],
+  )
+
+  // A próxima cue fica sempre à vista: ao avançar com GO, a lista rola até ela.
+  useEffect(() => {
+    if (!selectedId) return
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-cue-id="${selectedId}"]`)
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedId])
+
+  // Entrou no ao vivo no meio de um arraste: some com o aviso de soltar.
+  useEffect(() => {
+    if (live) {
+      dragDepth.current = 0
+      setDropping(false)
+    }
+  }, [live])
+
+  const onDragEnd = ({ active, over }: DragEndEvent): void => {
+    if (!over || active.id === over.id) return
+    const from = ids.indexOf(String(active.id))
+    const to = ids.indexOf(String(over.id))
+    if (from >= 0 && to >= 0) useProjectStore.getState().moveCue(from, to)
+  }
+
+  const importFiles = (files: File[]): void => {
+    if (files.length > 0 && progress === null) void addCuesFromFiles(files, setProgress)
+  }
+
+  // Arquivos do PC soltos no roteiro viram cues no fim da lista (só no modo edição).
+  const fileDrop = live
+    ? {}
+    : {
+        onDragEnter: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          dragDepth.current += 1
+          setDropping(true)
+        },
+        onDragOver: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+        },
+        onDragLeave: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          dragDepth.current = Math.max(0, dragDepth.current - 1)
+          if (dragDepth.current === 0) setDropping(false)
+        },
+        onDrop: (event: DragEvent) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          dragDepth.current = 0
+          setDropping(false)
+          importFiles(Array.from(event.dataTransfer.files))
+        },
+      }
+
+  return (
+    <section
+      aria-label="Roteiro do evento"
+      className="relative flex min-h-0 flex-col rounded-xl border border-line bg-panel"
+      {...fileDrop}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
+        <h2 className="font-display text-2xl font-semibold">Roteiro do evento</h2>
+        <span className="text-sm text-dim">
+          {cues.length === 1 ? '1 cue' : `${cues.length} cues`}, {formatDuration(totalSeconds)} no total
+        </span>
+        {!live && (
+          <div className="ml-auto flex items-center gap-2">
+            <ResetPlayedButton />
+            <AddAudioButton progress={progress} onFiles={importFiles} />
+          </div>
+        )}
+      </div>
+      <div className="px-3 pt-3">
+        <GoButton />
+      </div>
+      {cues.length === 0 ? (
+        <EmptyState live={live} progress={progress} onFiles={importFiles} />
+      ) : (
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            <ol ref={listRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+              {cues.map((cue, index) => (
+                <CueRow key={cue.id} cue={cue} index={index} selected={cue.id === selectedId} live={live} />
+              ))}
+            </ol>
+          </SortableContext>
+        </DndContext>
+      )}
+      {dropping && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-go bg-base/85">
+          <p className="font-display text-2xl font-semibold text-go">Solte para adicionar ao fim do roteiro</p>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function AddAudioButton({ progress, onFiles }: { progress: string | null; onFiles: (files: File[]) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <TextButton
+        tone="go"
+        disabled={progress !== null}
+        icon={<Plus size={16} aria-hidden />}
+        onClick={() => inputRef.current?.click()}
+      >
+        {progress ?? 'Adicionar áudios'}
+      </TextButton>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={AUDIO_ACCEPT_ATTR}
+        multiple
+        hidden
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          onFiles(files)
+        }}
+      />
+    </>
+  )
+}
+
+function ResetPlayedButton() {
+  const any = usePlaybackStore((s) => Object.keys(s.played).length > 0)
+  if (!any) return null
+  return (
+    <TextButton
+      icon={<RotateCcw size={15} aria-hidden />}
+      title="Apaga as marcas de já tocada (por exemplo, depois do ensaio)"
+      onClick={() => usePlaybackStore.getState().resetPlayed()}
+    >
+      Limpar marcas
+    </TextButton>
+  )
+}
+
+function EmptyState({ live, progress, onFiles }: { live: boolean; progress: string | null; onFiles: (files: File[]) => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+      <ListMusic size={40} className="text-faint" aria-hidden />
+      <p className="max-w-sm text-dim">
+        {live
+          ? 'O roteiro está vazio. Volte ao modo edição para adicionar os áudios do evento.'
+          : 'O roteiro está vazio. Adicione os áudios na ordem em que vão tocar, ou arraste os arquivos do computador para cá.'}
+      </p>
+      {!live && <AddAudioButton progress={progress} onFiles={onFiles} />}
+    </div>
+  )
+}

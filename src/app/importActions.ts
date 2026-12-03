@@ -1,0 +1,53 @@
+import { AudioEngine } from '../audio/AudioEngine'
+import type { PadBank } from '../domain/types'
+import { importAudioFile, importPadAudio } from '../services/assetService'
+import { useProjectStore } from '../store/projectStore'
+import { useUiStore } from '../store/uiStore'
+
+// Importação de arquivos do PC (botões e arrastar-e-soltar usam as mesmas ações).
+
+const stripExtension = (name: string): string => name.replace(/\.[^.]+$/, '')
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/**
+ * Importa arquivos como cues no fim do roteiro, na ordem recebida. Um arquivo ruim
+ * vira aviso e não interrompe os outros. `onProgress(null)` ao terminar.
+ */
+export async function addCuesFromFiles(files: readonly File[], onProgress?: (text: string | null) => void): Promise<number> {
+  const projectId = useProjectStore.getState().project?.id
+  let added = 0
+  for (const [i, file] of files.entries()) {
+    // Outro evento foi aberto no meio da fila: o resto dos arquivos não entra nele.
+    if (useProjectStore.getState().project?.id !== projectId) break
+    onProgress?.(files.length > 1 ? `Importando ${i + 1} de ${files.length}` : 'Importando')
+    try {
+      const meta = await importAudioFile(file)
+      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name) })
+      added++
+    } catch (err) {
+      useUiStore.getState().pushToast('error', errorText(err))
+    }
+  }
+  onProgress?.(null)
+  return added
+}
+
+/** Coloca um arquivo num slot de pad (cria o pad ou troca o áudio dele). */
+export async function assignPadFromFile(bank: PadBank, slot: number, file: File): Promise<boolean> {
+  try {
+    const meta = await importPadAudio(file)
+    const store = useProjectStore.getState()
+    const existing = store.project?.pads.find((p) => p.bank === bank && p.slot === slot)
+    store.setPad(bank, slot, existing ? { assetId: meta.id } : { assetId: meta.id, name: stripExtension(file.name).slice(0, 40) })
+    return true
+  } catch (err) {
+    useUiStore.getState().pushToast('error', errorText(err))
+    return false
+  }
+}
+
+/** Esvazia um slot: para as vozes do pad e tira o pad do evento. */
+export function clearPad(padId: string): void {
+  AudioEngine.get().releasePad(padId)
+  useProjectStore.getState().removePad(padId)
+}

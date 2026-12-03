@@ -1,0 +1,19 @@
+# Dependências e build
+node_modules
+dist
+*.tsbuildinfo
+
+# Logs
+*.log
+npm-debug.log*
+
+# Ferramentas locais
+.claude-flow
+.swarm
+
+# Editor / SO
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db

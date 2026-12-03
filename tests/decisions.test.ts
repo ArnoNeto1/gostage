@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest'
+import {
+  autoEndFade,
+  buildPreviewCue,
+  createTriggerGuard,
+  isPreviewId,
+  loopCrossfadeFor,
+  padTriggerAction,
+  planTransition,
+  playRegion,
+} from '../src/audio/decisions'
+import { createCue } from '../src/domain/defaults'
+
+describe('buildPreviewCue (prévia do editor)', () => {
+  const cue = createCue({ id: 'c1', name: 'Hino', loop: true, transition: 'crossfade', trimIn: 10, trimOut: 60 })
+
+  it('início: N segundos a partir do Trim In, sem loop nem transição', () => {
+    const preview = buildPreviewCue(cue, 'start', 6, 100)
+    expect(preview).toMatchObject({ trimIn: 10, trimOut: 16, loop: false, transition: 'overlap', name: 'Prévia: Hino' })
+    expect(isPreviewId(preview.id)).toBe(true)
+    expect(isPreviewId(cue.id)).toBe(false)
+  })
+
+  it('final: os últimos N segundos até o Trim Out (ou até o fim do arquivo)', () => {
+    expect(buildPreviewCue(cue, 'end', 6, 100)).toMatchObject({ trimIn: 54, trimOut: 60 })
+    expect(buildPreviewCue({ ...cue, trimOut: null }, 'end', 6, 100)).toMatchObject({ trimIn: 94, trimOut: 100 })
+  })
+
+  it('trecho mais curto que a prévia: toca o trecho inteiro', () => {
+    const short = { ...cue, trimIn: 10, trimOut: 12 }
+    expect(buildPreviewCue(short, 'start', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
+    expect(buildPreviewCue(short, 'end', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
+  })
+})
+
+describe('padTriggerAction', () => {
+  it('overlap sempre dispara uma voz nova (polifonia real)', () => {
+    expect(padTriggerAction('overlap', 0)).toBe('start')
+    expect(padTriggerAction('overlap', 5)).toBe('start')
+  })
+
+  it('retrigger recomeça do zero se já estiver tocando', () => {
+    expect(padTriggerAction('retrigger', 0)).toBe('start')
+    expect(padTriggerAction('retrigger', 2)).toBe('restart')
+  })
+
+  it('toggle liga e desliga', () => {
+    expect(padTriggerAction('toggle', 0)).toBe('start')
+    expect(padTriggerAction('toggle', 1)).toBe('stop')
+  })
+})
+
+describe('planTransition', () => {
+  const base = { fadeIn: 1.5, crossfadeDuration: 4 }
+
+  it('sobrepor não mexe nas outras cues', () => {
+    expect(planTransition({ ...base, transition: 'overlap' })).toEqual({ fadeIn: 1.5, others: { kind: 'none' } })
+  })
+
+  it('fade out anterior: cada cue sai com o próprio fade-out padrão', () => {
+    expect(planTransition({ ...base, transition: 'fadeOutOthers' })).toEqual({
+      fadeIn: 1.5,
+      others: { kind: 'ownFadeOut' },
+    })
+  })
+
+  it('crossfade: mesma duração na entrada e na saída', () => {
+    expect(planTransition({ ...base, transition: 'crossfade' })).toEqual({
+      fadeIn: 4,
+      others: { kind: 'fixed', duration: 4 },
+    })
+  })
+})
+
+describe('playRegion', () => {
+  it('sem trim = arquivo inteiro', () => {
+    expect(playRegion(100, 0, null)).toEqual({ start: 0, end: 100, length: 100 })
+  })
+
+  it('respeita Trim In / Trim Out', () => {
+    expect(playRegion(100, 10, 50)).toEqual({ start: 10, end: 50, length: 40 })
+  })
+
+  it('ignora Trim Out antes do Trim In', () => {
+    expect(playRegion(100, 10, 5)).toEqual({ start: 10, end: 100, length: 90 })
+  })
+
+  it('Trim Out além do arquivo é limitado à duração', () => {
+    expect(playRegion(100, 0, 500).end).toBe(100)
+  })
+
+  it('Trim In além do fim volta para o início', () => {
+    expect(playRegion(100, 150, null).start).toBe(0)
+  })
+
+  it('duração desconhecida: fim = Trim Out ou infinito', () => {
+    expect(playRegion(0, 5, 30)).toEqual({ start: 5, end: 30, length: 25 })
+    expect(playRegion(Number.NaN, 5, null).end).toBe(Number.POSITIVE_INFINITY)
+  })
+})
+
+describe('loopCrossfadeFor', () => {
+  it('limita a 1/4 da região', () => {
+    expect(loopCrossfadeFor(40, 1)).toBe(1)
+    expect(loopCrossfadeFor(2, 1)).toBe(0.5)
+  })
+
+  it('região inválida ou pedido inválido → 0', () => {
+    expect(loopCrossfadeFor(Number.POSITIVE_INFINITY, 1)).toBe(0)
+    expect(loopCrossfadeFor(0, 1)).toBe(0)
+    expect(loopCrossfadeFor(10, -1)).toBe(0)
+  })
+})
+
+describe('autoEndFade', () => {
+  it('sem Trim Out o arquivo termina natural (sem fade)', () => {
+    expect(autoEndFade(playRegion(100, 0, null), null, 100, 2)).toBe(0)
+  })
+
+  it('Trim Out no fim real do arquivo também não precisa de fade', () => {
+    expect(autoEndFade(playRegion(100, 0, 99.98), 99.98, 100, 2)).toBe(0)
+  })
+
+  it('Trim Out antes do fim usa o fade-out da cue, até metade da região', () => {
+    expect(autoEndFade(playRegion(100, 10, 50), 50, 100, 2)).toBe(2)
+    expect(autoEndFade(playRegion(100, 10, 14), 14, 100, 8)).toBe(2)
+  })
+})
+
+describe('createTriggerGuard (anti-clique-duplo)', () => {
+  it('bloqueia a mesma cue por 400 ms e libera depois', () => {
+    let now = 0
+    const allow = createTriggerGuard(400, () => now)
+    expect(allow('cue-1')).toBe(true)
+    now = 100
+    expect(allow('cue-1')).toBe(false)
+    now = 399
+    expect(allow('cue-1')).toBe(false)
+    now = 400
+    expect(allow('cue-1')).toBe(true)
+  })
+
+  it('cues diferentes são independentes', () => {
+    let now = 0
+    const allow = createTriggerGuard(400, () => now)
+    expect(allow('a')).toBe(true)
+    now = 10
+    expect(allow('b')).toBe(true)
+    expect(allow('a')).toBe(false)
+  })
+
+  it('com muitas cues na sessão, a poda do mapa não solta quem ainda está na janela', () => {
+    let now = 0
+    const allow = createTriggerGuard(400, () => now)
+    for (let i = 0; i < 100; i++) {
+      now = i * 10
+      expect(allow(`cue-${i}`)).toBe(true)
+    }
+    now = 1000
+    expect(allow('cue-99')).toBe(false) // disparada em 990: ainda dentro dos 400 ms
+    expect(allow('cue-0')).toBe(true) // disparada em 0: a janela já passou
+  })
+})

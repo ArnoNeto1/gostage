@@ -1,0 +1,65 @@
+import { X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+
+interface ModalProps {
+  title: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  size?: 'md' | 'lg'
+}
+
+/** Diálogo modal: Esc ou clique fora fecha; o foco entra ao abrir e volta ao fechar. */
+export function Modal({ title, onClose, children, footer, size = 'lg' }: ModalProps) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  useLayoutEffect(() => {
+    closeRef.current = onClose
+  })
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panelRef.current?.focus()
+    const onKey = (event: KeyboardEvent): void => {
+      // Shift+Esc é o PANIC (atalho global) — não fecha o modal.
+      if (event.key === 'Escape' && !event.shiftKey) closeRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      previous?.focus()
+    }
+  }, [])
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-base/80 p-4 sm:p-8"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) closeRef.current()
+      }}
+    >
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`w-full ${size === 'md' ? 'max-w-xl' : 'max-w-3xl'} rounded-xl border border-line-strong bg-panel shadow-2xl shadow-black/50 outline-none`}
+      >
+        <div className="flex items-center justify-between border-b border-line px-5 py-3">
+          <h2 className="font-display text-2xl font-semibold">{title}</h2>
+          <button
+            type="button"
+            onClick={() => closeRef.current()}
+            aria-label="Fechar"
+            className="rounded-md p-1.5 text-dim hover:bg-panel-2 hover:text-ink"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <div className="px-5 py-4">{children}</div>
+        {footer && <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">{footer}</div>}
+      </div>
+    </div>
+  )
+}

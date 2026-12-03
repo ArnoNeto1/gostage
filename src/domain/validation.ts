@@ -1,0 +1,256 @@
+import { DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
+import type {
+  Cue,
+  DuckMode,
+  Pad,
+  PadBank,
+  PadMode,
+  Project,
+  ProjectSettings,
+  TransitionMode,
+} from './types'
+
+// ---------------------------------------------------------------------------
+// Arquivos de áudio
+// ---------------------------------------------------------------------------
+
+export const ACCEPTED_EXTENSIONS: readonly string[] = [
+  '.mp3', '.wav', '.ogg', '.oga', '.m4a', '.aac', '.flac', '.opus', '.webm',
+]
+/** Valor pronto para `<input type="file" accept>`. */
+export const AUDIO_ACCEPT_ATTR = ['audio/*', ...ACCEPTED_EXTENSIONS].join(',')
+/** Limite de sanidade por arquivo (1 GB). */
+export const MAX_AUDIO_FILE_BYTES = 1024 * 1024 * 1024
+
+const MIME_BY_EXT: Readonly<Record<string, string>> = {
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.webm': 'audio/webm',
+}
+
+export function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot >= 0 ? name.slice(dot).toLowerCase() : ''
+}
+
+export function isAcceptedAudioFile(file: { name: string; type: string }): boolean {
+  if (ACCEPTED_EXTENSIONS.includes(fileExtension(file.name))) return true
+  return file.type.startsWith('audio/')
+}
+
+export function guessAudioMime(name: string): string {
+  return MIME_BY_EXT[fileExtension(name)] ?? 'application/octet-stream'
+}
+
+// ---------------------------------------------------------------------------
+// Limites e normalização
+// ---------------------------------------------------------------------------
+
+type Range = readonly [min: number, max: number]
+
+export const LIMITS = {
+  cueVolume: [0, 1.5],
+  fadeIn: [0, 5],
+  fadeOut: [0.5, 8],
+  crossfade: [0.5, 10],
+  padVolume: [0, 1.5],
+  padFade: [0, 8],
+  masterVolume: [0, 1],
+  duckLevel: [0, 1],
+  duckTime: [0.05, 5],
+  fadeAll: [0.5, 15],
+  manualFadeOut: [0.5, 15],
+  loopCrossfade: [0, 5],
+} as const satisfies Record<string, Range>
+
+/** Menor região tocável entre Trim In e Trim Out (s). */
+export const MIN_REGION = 0.1
+
+export const TRANSITIONS: readonly TransitionMode[] = ['overlap', 'fadeOutOthers', 'crossfade']
+export const PAD_MODES: readonly PadMode[] = ['overlap', 'retrigger', 'toggle']
+export const DUCK_MODES: readonly DuckMode[] = ['toggle', 'push']
+const BANKS: readonly PadBank[] = ['A', 'B']
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, value))
+}
+
+const clampTo = (value: number, [min, max]: Range): number => clamp(value, min, max)
+
+export function normalizeCue(cue: Cue): Cue {
+  const trimIn = Math.max(0, Number.isFinite(cue.trimIn) ? cue.trimIn : 0)
+  let trimOut = cue.trimOut
+  if (trimOut !== null && (!Number.isFinite(trimOut) || trimOut < trimIn + MIN_REGION)) trimOut = null
+  return {
+    ...cue,
+    name: cue.name.slice(0, 200),
+    note: cue.note.slice(0, 2000),
+    volume: clampTo(cue.volume, LIMITS.cueVolume),
+    trimIn,
+    trimOut,
+    fadeIn: clampTo(cue.fadeIn, LIMITS.fadeIn),
+    fadeOut: clampTo(cue.fadeOut, LIMITS.fadeOut),
+    crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
+  }
+}
+
+export function normalizePad(pad: Pad): Pad {
+  return {
+    ...pad,
+    name: pad.name.slice(0, 60),
+    slot: Math.round(clamp(pad.slot, 0, PADS_PER_BANK - 1)),
+    volume: clampTo(pad.volume, LIMITS.padVolume),
+    fadeIn: clampTo(pad.fadeIn, LIMITS.padFade),
+    fadeOut: clampTo(pad.fadeOut, LIMITS.padFade),
+  }
+}
+
+export function normalizeSettings(s: ProjectSettings): ProjectSettings {
+  return {
+    ...s,
+    masterVolume: clampTo(s.masterVolume, LIMITS.masterVolume),
+    duckLevel: clampTo(s.duckLevel, LIMITS.duckLevel),
+    duckAttack: clampTo(s.duckAttack, LIMITS.duckTime),
+    duckRelease: clampTo(s.duckRelease, LIMITS.duckTime),
+    fadeAllDuration: clampTo(s.fadeAllDuration, LIMITS.fadeAll),
+    manualFadeOut: clampTo(s.manualFadeOut, LIMITS.manualFadeOut),
+    loopCrossfade: clampTo(s.loopCrossfade, LIMITS.loopCrossfade),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sanitização de dados externos (IndexedDB, arquivos .stagecue.zip)
+// ---------------------------------------------------------------------------
+
+type Obj = Record<string, unknown>
+
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function readStr(o: Obj, key: string, fallback: string, max: number): string {
+  const v = o[key]
+  return typeof v === 'string' ? v.slice(0, max) : fallback
+}
+
+function readNum(o: Obj, key: string, fallback: number): number {
+  const v = o[key]
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback
+}
+
+function readBool(o: Obj, key: string, fallback: boolean): boolean {
+  const v = o[key]
+  return typeof v === 'boolean' ? v : fallback
+}
+
+function readOneOf<T extends string>(o: Obj, key: string, allowed: readonly T[], fallback: T): T {
+  const v = o[key]
+  return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : fallback
+}
+
+export function sanitizeCue(raw: unknown): Cue | null {
+  if (!isObj(raw)) return null
+  const base = createCue()
+  const trimOut = raw.trimOut
+  return normalizeCue({
+    id: readStr(raw, 'id', '', 100) || base.id,
+    assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
+    name: readStr(raw, 'name', '', 200).trim() || 'Sem nome',
+    note: readStr(raw, 'note', '', 2000),
+    tag: readOneOf(raw, 'tag', TAG_IDS, 'outro'),
+    volume: readNum(raw, 'volume', base.volume),
+    trimIn: readNum(raw, 'trimIn', 0),
+    trimOut: typeof trimOut === 'number' && Number.isFinite(trimOut) ? trimOut : null,
+    fadeIn: readNum(raw, 'fadeIn', base.fadeIn),
+    fadeOut: readNum(raw, 'fadeOut', base.fadeOut),
+    loop: readBool(raw, 'loop', false),
+    transition: readOneOf(raw, 'transition', TRANSITIONS, 'overlap'),
+    crossfadeDuration: readNum(raw, 'crossfadeDuration', base.crossfadeDuration),
+  })
+}
+
+export function sanitizePad(raw: unknown): Pad | null {
+  if (!isObj(raw)) return null
+  const slot = raw.slot
+  if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0 || slot >= PADS_PER_BANK) return null
+  const bank = readOneOf(raw, 'bank', BANKS, 'A')
+  const base = createPad(bank, slot)
+  return normalizePad({
+    ...base,
+    id: readStr(raw, 'id', '', 100) || base.id,
+    assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
+    name: readStr(raw, 'name', '', 60).trim() || base.name,
+    color: readOneOf(raw, 'color', PAD_COLOR_IDS, base.color),
+    volume: readNum(raw, 'volume', base.volume),
+    mode: readOneOf(raw, 'mode', PAD_MODES, base.mode),
+    loop: readBool(raw, 'loop', false),
+    fadeIn: readNum(raw, 'fadeIn', base.fadeIn),
+    fadeOut: readNum(raw, 'fadeOut', base.fadeOut),
+  })
+}
+
+export function sanitizeSettings(raw: unknown): ProjectSettings {
+  const o = isObj(raw) ? raw : {}
+  const d = DEFAULT_SETTINGS
+  return normalizeSettings({
+    masterVolume: readNum(o, 'masterVolume', d.masterVolume),
+    duckLevel: readNum(o, 'duckLevel', d.duckLevel),
+    duckAttack: readNum(o, 'duckAttack', d.duckAttack),
+    duckRelease: readNum(o, 'duckRelease', d.duckRelease),
+    duckMode: readOneOf(o, 'duckMode', DUCK_MODES, d.duckMode),
+    fadeAllDuration: readNum(o, 'fadeAllDuration', d.fadeAllDuration),
+    manualFadeOut: readNum(o, 'manualFadeOut', d.manualFadeOut),
+    loopCrossfade: readNum(o, 'loopCrossfade', d.loopCrossfade),
+  })
+}
+
+/**
+ * Valida um projeto vindo de fora (banco ou backup). Campos inválidos recebem padrões;
+ * retorna `null` se não for um projeto reconhecível ou se for de uma versão mais nova.
+ */
+export function sanitizeProject(raw: unknown): Project | null {
+  if (!isObj(raw)) return null
+  const version = raw.schemaVersion
+  if (version !== undefined && version !== SCHEMA_VERSION) return null
+  const id = readStr(raw, 'id', '', 100)
+  if (!id) return null
+
+  const cueIds = new Set<string>()
+  const cues: Cue[] = []
+  for (const item of Array.isArray(raw.cues) ? raw.cues : []) {
+    const cue = sanitizeCue(item)
+    if (!cue || cueIds.has(cue.id)) continue
+    cueIds.add(cue.id)
+    cues.push(cue)
+  }
+
+  const padIds = new Set<string>()
+  const padSlots = new Set<string>()
+  const pads: Pad[] = []
+  for (const item of Array.isArray(raw.pads) ? raw.pads : []) {
+    const pad = sanitizePad(item)
+    if (!pad) continue
+    const slotKey = `${pad.bank}:${pad.slot}`
+    if (padIds.has(pad.id) || padSlots.has(slotKey)) continue
+    padIds.add(pad.id)
+    padSlots.add(slotKey)
+    pads.push(pad)
+  }
+
+  const now = Date.now()
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    id,
+    name: readStr(raw, 'name', '', 200).trim() || 'Evento sem nome',
+    createdAt: readNum(raw, 'createdAt', now),
+    updatedAt: readNum(raw, 'updatedAt', now),
+    cues,
+    pads,
+    settings: sanitizeSettings(raw.settings),
+  }
+}

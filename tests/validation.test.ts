@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { createCue, createProject } from '../src/domain/defaults'
+import {
+  clamp,
+  guessAudioMime,
+  isAcceptedAudioFile,
+  normalizeCue,
+  normalizeSettings,
+  sanitizeProject,
+} from '../src/domain/validation'
+
+describe('arquivos de áudio', () => {
+  it('aceita pelas extensões conhecidas (maiúsculas também) ou pelo MIME audio/*', () => {
+    expect(isAcceptedAudioFile({ name: 'Hino.MP3', type: '' })).toBe(true)
+    expect(isAcceptedAudioFile({ name: 'entrada.m4a', type: '' })).toBe(true)
+    expect(isAcceptedAudioFile({ name: 'sem-extensao', type: 'audio/x-custom' })).toBe(true)
+    expect(isAcceptedAudioFile({ name: 'roteiro.pdf', type: 'application/pdf' })).toBe(false)
+  })
+
+  it('deduz o MIME pela extensão', () => {
+    expect(guessAudioMime('a.m4a')).toBe('audio/mp4')
+    expect(guessAudioMime('b.MP3')).toBe('audio/mpeg')
+    expect(guessAudioMime('c.xyz')).toBe('application/octet-stream')
+  })
+})
+
+describe('normalização', () => {
+  it('clamp trata NaN como o mínimo', () => {
+    expect(clamp(5, 0, 1)).toBe(1)
+    expect(clamp(-1, 0, 1)).toBe(0)
+    expect(clamp(Number.NaN, 0.5, 8)).toBe(0.5)
+  })
+
+  it('cue: limites de volume (0–150%) e fades (in 0–5 s, out 0,5–8 s)', () => {
+    const cue = normalizeCue(createCue({ volume: 3, fadeIn: 9, fadeOut: 0 }))
+    expect(cue.volume).toBe(1.5)
+    expect(cue.fadeIn).toBe(5)
+    expect(cue.fadeOut).toBe(0.5)
+  })
+
+  it('cue: Trim Out inválido (≤ Trim In) vira "até o fim"; Trim In negativo vira 0', () => {
+    expect(normalizeCue(createCue({ trimIn: 30, trimOut: 20 })).trimOut).toBeNull()
+    expect(normalizeCue(createCue({ trimIn: 30, trimOut: 30.05 })).trimOut).toBeNull()
+    expect(normalizeCue(createCue({ trimIn: -4 })).trimIn).toBe(0)
+    expect(normalizeCue(createCue({ trimIn: 5, trimOut: 60 })).trimOut).toBe(60)
+  })
+
+  it('settings: ducking entre 0 e 100%', () => {
+    const settings = normalizeSettings({ ...createProject('x').settings, duckLevel: 5, masterVolume: -1 })
+    expect(settings.duckLevel).toBe(1)
+    expect(settings.masterVolume).toBe(0)
+  })
+})
+
+describe('sanitizeProject (dados vindos do banco ou de um backup)', () => {
+  it('rejeita o que não é projeto ou é de versão futura', () => {
+    expect(sanitizeProject(null)).toBeNull()
+    expect(sanitizeProject('texto')).toBeNull()
+    expect(sanitizeProject({ name: 'sem id' })).toBeNull()
+    expect(sanitizeProject({ id: 'p1', schemaVersion: 2 })).toBeNull()
+  })
+
+  it('projeto válido passa intacto', () => {
+    const project = createProject('Formatura 9º Ano')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', trimIn: 4, trimOut: 90, loop: true }))
+    expect(sanitizeProject(structuredClone(project))).toEqual(project)
+  })
+
+  it('campos inválidos recebem padrões; duplicados e pads fora do banco somem', () => {
+    const result = sanitizeProject({
+      id: 'p1',
+      name: '   ',
+      cues: [
+        { id: 'c1', name: 'Hino', tag: 'inexistente', transition: 'teleporte', volume: 'alto', trimOut: 'fim' },
+        { id: 'c1', name: 'duplicada' },
+        42,
+      ],
+      pads: [
+        { id: 'd1', bank: 'A', slot: 0, mode: 'xpto' },
+        { id: 'd2', bank: 'A', slot: 0 },
+        { id: 'd3', bank: 'B', slot: 12 },
+        { id: 'd4', bank: 'Z', slot: 3 },
+      ],
+      settings: { duckLevel: 'muito' },
+    })
+    expect(result).not.toBeNull()
+    expect(result?.name).toBe('Evento sem nome')
+    expect(result?.cues).toHaveLength(1)
+    expect(result?.cues[0]).toMatchObject({ id: 'c1', name: 'Hino', tag: 'outro', transition: 'overlap', volume: 1, trimOut: null })
+    expect(result?.pads.map((p) => p.id)).toEqual(['d1', 'd4'])
+    expect(result?.pads[0].mode).toBe('overlap')
+    expect(result?.pads[1].bank).toBe('A')
+    expect(result?.settings.duckLevel).toBe(0.18)
+  })
+})

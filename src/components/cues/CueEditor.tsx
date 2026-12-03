@@ -1,0 +1,258 @@
+import { ArrowRightLeft, Headphones, Layers, Square, Trash, TrendingDown } from 'lucide-react'
+import { useCallback, useEffect } from 'react'
+import { AudioEngine } from '../../audio/AudioEngine'
+import { PREVIEW_PREFIX, playRegion } from '../../audio/decisions'
+import { TAGS, TAG_IDS } from '../../domain/defaults'
+import type { Cue, TagId, TransitionMode } from '../../domain/types'
+import { LIMITS } from '../../domain/validation'
+import { formatDuration } from '../../lib/time'
+import { importAudioFile } from '../../services/assetService'
+import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
+import { ConfirmButton, TextButton } from '../common/buttons'
+import {
+  AudioFileField,
+  ChoiceCards,
+  Field,
+  SliderField,
+  SwitchField,
+  formatSeconds,
+  textInputClass,
+  type ChoiceOption,
+} from '../common/fields'
+import { Modal } from '../common/Modal'
+import { TimeInput } from '../common/TimeInput'
+
+type Update = (patch: Partial<Cue>) => void
+
+const TRANSITIONS: ReadonlyArray<ChoiceOption<TransitionMode>> = [
+  {
+    value: 'overlap',
+    title: 'Sobrepor (livre)',
+    description: 'Toca junto, sem mexer no que já está tocando.',
+    icon: <Layers size={18} aria-hidden />,
+  },
+  {
+    value: 'fadeOutOthers',
+    title: 'Fade out anterior',
+    description: 'As outras cues do roteiro saem, cada uma com o próprio fade-out.',
+    icon: <TrendingDown size={18} aria-hidden />,
+  },
+  {
+    value: 'crossfade',
+    title: 'Crossfade',
+    description: 'Esta entra enquanto as outras saem, no mesmo tempo.',
+    icon: <ArrowRightLeft size={18} aria-hidden />,
+  },
+]
+
+/** Edição rápida de uma cue (só no modo edição). As mudanças valem na hora e são salvas sozinhas. */
+export function CueEditor() {
+  const editingId = useUiStore((s) => s.editingCueId)
+  const cue = useProjectStore((s) => (editingId ? s.project?.cues.find((c) => c.id === editingId) : undefined))
+  const close = useCallback(() => {
+    AudioEngine.get().stopPreview()
+    useUiStore.getState().closeEditor()
+  }, [])
+
+  // Cue apagada ou evento trocado com o editor aberto: fecha.
+  useEffect(() => {
+    if (editingId && !cue) close()
+  }, [editingId, cue, close])
+
+  if (!cue) return null
+  const update: Update = (patch) => useProjectStore.getState().updateCue(cue.id, patch)
+
+  return (
+    <Modal
+      title="Editar cue"
+      onClose={close}
+      footer={
+        <>
+          <ConfirmButton
+            icon={<Trash size={15} aria-hidden />}
+            label="Excluir cue"
+            confirmLabel="Confirmar exclusão"
+            onConfirm={() => {
+              close()
+              useProjectStore.getState().removeCue(cue.id)
+            }}
+          />
+          <button
+            type="button"
+            onClick={close}
+            className="h-10 rounded-md bg-select px-6 font-display text-lg font-semibold text-white hover:brightness-110"
+          >
+            Pronto
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          <Field label="Nome">
+            <input value={cue.name} onChange={(e) => update({ name: e.target.value })} className={textInputClass} />
+          </Field>
+          <Field label="Nota de deixa" hint="Aparece em destaque na linha da cue durante o evento.">
+            <textarea
+              value={cue.note}
+              rows={3}
+              onChange={(e) => update({ note: e.target.value })}
+              placeholder="Ex.: soltar quando o diretor chamar o 9º ano B e deixar em loop"
+              className={`${textInputClass} resize-y`}
+            />
+          </Field>
+          <TagPicker value={cue.tag} onChange={(tag) => update({ tag })} />
+          <AudioFileField
+            assetId={cue.assetId}
+            onFile={async (file) => {
+              try {
+                update({ assetId: (await importAudioFile(file)).id })
+              } catch (err) {
+                useUiStore.getState().pushToast('error', err instanceof Error ? err.message : String(err))
+              }
+            }}
+          />
+        </div>
+        <div className="flex flex-col gap-4">
+          <TrimSection cue={cue} update={update} />
+          <SliderField
+            label="Volume"
+            hint="Acima de 100% compensa arquivos gravados baixos."
+            value={cue.volume}
+            min={LIMITS.cueVolume[0]}
+            max={LIMITS.cueVolume[1]}
+            step={0.01}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(volume) => update({ volume })}
+          />
+          <div className="grid grid-cols-2 gap-4">
+            <SliderField
+              label="Fade-in"
+              value={cue.fadeIn}
+              min={LIMITS.fadeIn[0]}
+              max={LIMITS.fadeIn[1]}
+              step={0.1}
+              format={formatSeconds}
+              onChange={(fadeIn) => update({ fadeIn })}
+            />
+            <SliderField
+              label="Fade-out"
+              value={cue.fadeOut}
+              min={LIMITS.fadeOut[0]}
+              max={LIMITS.fadeOut[1]}
+              step={0.1}
+              format={formatSeconds}
+              onChange={(fadeOut) => update({ fadeOut })}
+            />
+          </div>
+          <SwitchField
+            label="Loop contínuo"
+            description="Repete sem parar, com emenda suave. Bom para fundo de chamada de alunos."
+            checked={cue.loop}
+            onChange={(loop) => update({ loop })}
+          />
+          <ChoiceCards
+            legend="Ao disparar esta cue"
+            value={cue.transition}
+            options={TRANSITIONS}
+            onChange={(transition) => update({ transition })}
+          />
+          {cue.transition === 'crossfade' && (
+            <SliderField
+              label="Duração do crossfade"
+              value={cue.crossfadeDuration}
+              min={LIMITS.crossfade[0]}
+              max={LIMITS.crossfade[1]}
+              step={0.5}
+              format={formatSeconds}
+              onChange={(crossfadeDuration) => update({ crossfadeDuration })}
+            />
+          )}
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function TagPicker({ value, onChange }: { value: TagId; onChange: (tag: TagId) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-semibold text-dim">Etiqueta</legend>
+      <div role="radiogroup" aria-label="Etiqueta" className="flex flex-wrap gap-1.5">
+        {TAG_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={value === id}
+            onClick={() => onChange(id)}
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors ${
+              value === id ? 'border-ink bg-panel-2 text-ink' : 'border-line text-dim hover:text-ink'
+            }`}
+          >
+            <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: TAGS[id].color }} />
+            {TAGS[id].label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function TrimSection({ cue, update }: { cue: Cue; update: Update }) {
+  const engine = AudioEngine.get()
+  const previewId = `${PREVIEW_PREFIX}${cue.id}`
+  const duration = useProjectStore((s) => (cue.assetId ? (s.assets[cue.assetId]?.duration ?? 0) : 0))
+  const ready = usePlaybackStore((s) => s.engine.ready)
+  const audible = usePlaybackStore((s) => s.engine.channels.some((ch) => ch.cueId === cue.id || ch.cueId === previewId))
+  const previewing = usePlaybackStore((s) => s.engine.channels.some((ch) => ch.cueId === previewId))
+  const region = playRegion(duration, cue.trimIn, cue.trimOut)
+  const canPreview = ready && cue.assetId !== null
+
+  const markHere = (field: 'in' | 'out'): void => {
+    const position = engine.readCuePosition(cue.id)
+    if (position === null) return
+    const rounded = Math.round(position * 10) / 10
+    update(field === 'in' ? { trimIn: rounded } : { trimOut: rounded })
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
+      <legend className="px-1 text-sm font-semibold text-dim">Trecho que toca</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-12 text-sm text-dim">Início</span>
+        <TimeInput ariaLabel="Início do trecho (Trim In)" value={cue.trimIn} onCommit={(v) => update({ trimIn: v ?? 0 })} />
+        <TextButton disabled={!audible} title="Usa o ponto que está tocando agora" onClick={() => markHere('in')}>
+          Marcar aqui
+        </TextButton>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-12 text-sm text-dim">Fim</span>
+        <TimeInput ariaLabel="Fim do trecho (Trim Out)" value={cue.trimOut} placeholder="até o fim" onCommit={(v) => update({ trimOut: v })} />
+        <TextButton disabled={!audible} title="Usa o ponto que está tocando agora" onClick={() => markHere('out')}>
+          Marcar aqui
+        </TextButton>
+      </div>
+      <p className="text-xs text-faint">
+        Toca {Number.isFinite(region.length) ? formatDuration(region.length) : '--:--'} de {formatDuration(duration)}. Digite
+        em minutos e segundos, como 1:23,5.
+      </p>
+      <div className="flex flex-wrap gap-2 pt-1">
+        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'start')}>
+          Ouvir o início
+        </TextButton>
+        <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'end')}>
+          Ouvir o final
+        </TextButton>
+        {previewing && (
+          <TextButton tone="stop" icon={<Square size={13} fill="currentColor" aria-hidden />} onClick={() => engine.stopPreview()}>
+            Parar prévia
+          </TextButton>
+        )}
+      </div>
+      <p className="text-xs text-warn/90">A prévia sai nas mesmas caixas do evento.</p>
+    </fieldset>
+  )
+}

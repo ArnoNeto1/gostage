@@ -1,0 +1,155 @@
+import { AudioEngine } from '../audio/AudioEngine'
+import { CUE_DEBOUNCE_MS } from '../audio/constants'
+import { createTriggerGuard } from '../audio/decisions'
+import type { Cue, Pad } from '../domain/types'
+import { usePlaybackStore } from '../store/playbackStore'
+import { useProjectStore } from '../store/projectStore'
+import { useUiStore } from '../store/uiStore'
+import { padSlotOf, type KeyAction } from './hotkeys'
+
+// Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
+
+const engine = (): AudioEngine => AudioEngine.get()
+const currentCues = (): readonly Cue[] => useProjectStore.getState().project?.cues ?? []
+
+/** GO tem trava própria: dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
+const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
+
+/** Seleciona o alvo do próximo GO e já pré-carrega o áudio dele no motor. */
+export function selectCue(id: string | null): void {
+  const cue = id === null ? null : (currentCues().find((c) => c.id === id) ?? null)
+  useUiStore.getState().selectCue(cue ? cue.id : null)
+  engine().armCue(cue)
+}
+
+export function selectRelative(delta: 1 | -1): void {
+  const list = currentCues()
+  if (list.length === 0) return
+  const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
+  const target = index < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, index + delta))
+  selectCue(list[target].id)
+}
+
+/**
+ * GO: dispara a cue selecionada e avança a seleção para a próxima (`null` no fim do roteiro).
+ * Cue sem áudio é pulada com aviso, para o evento não travar nela.
+ */
+export function go(): boolean {
+  if (!goGuard('go')) return false
+  const list = currentCues()
+  const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
+  if (index < 0) return false
+  const cue = list[index]
+  const nextId = index + 1 < list.length ? list[index + 1].id : null
+  if (!cue.assetId) {
+    engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
+    selectCue(nextId)
+    return false
+  }
+  if (engine().playCue(cue) === null) return false
+  selectCue(nextId)
+  return true
+}
+
+/** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
+export function playNow(cue: Cue): void {
+  engine().playCue(cue)
+}
+
+export const duckToggle = (): void => engine().toggleDuck()
+export const duckPress = (): void => engine().setDuck(true)
+export const duckRelease = (): void => engine().setDuck(false)
+export const fadeAll = (): void => engine().fadeAll()
+export const panic = (): void => engine().panic()
+
+/** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
+export function triggerPad(pad: Pad): void {
+  if (pad.assetId) engine().triggerPad(pad)
+}
+
+/** Atalho 1–9, 0, Q, W: dispara o pad daquele slot no banco que está à mostra. */
+export function triggerPadSlot(slot: number): void {
+  const bank = useUiStore.getState().padBank
+  const pad = useProjectStore.getState().project?.pads.find((p) => p.bank === bank && p.slot === slot)
+  if (pad) triggerPad(pad)
+}
+
+/** Despacha uma ação de teclado já validada pelos atalhos (ver hotkeys.ts). */
+export function dispatchKeyAction(action: KeyAction): void {
+  const slot = padSlotOf(action)
+  if (slot !== null) {
+    triggerPadSlot(slot)
+    return
+  }
+  switch (action) {
+    case 'go':
+      go()
+      break
+    case 'panic':
+      panic()
+      break
+    case 'fadeAll':
+      fadeAll()
+      break
+    case 'duckToggle':
+      duckToggle()
+      break
+    case 'duckPress':
+      duckPress()
+      break
+    case 'duckRelease':
+      duckRelease()
+      break
+    case 'selectNext':
+      selectRelative(1)
+      break
+    case 'selectPrev':
+      selectRelative(-1)
+      break
+    case 'help':
+      useUiStore.getState().openDialog('shortcuts')
+      break
+  }
+}
+
+/**
+ * Mantém a seleção válida e a próxima cue pré-armada:
+ * evento aberto → seleciona a 1ª cue; cue selecionada apagada → a que ocupou o lugar dela;
+ * trim/arquivo da selecionada mudou → re-arma; motor ligou → arma.
+ */
+export function startSelectionSync(): () => void {
+  let lastCues: readonly Cue[] = currentCues()
+
+  const sync = (): void => {
+    const list = currentCues()
+    const selected = useUiStore.getState().selectedCueId
+    if (selected === null) {
+      if (lastCues.length === 0 && list.length > 0) selectCue(list[0].id)
+    } else if (!list.some((c) => c.id === selected)) {
+      const oldIndex = lastCues.findIndex((c) => c.id === selected)
+      const fallback = list.length > 0 ? list[Math.min(Math.max(oldIndex, 0), list.length - 1)] : null
+      selectCue(fallback ? fallback.id : null)
+    } else {
+      selectCue(selected) // armCue ignora se nada relevante mudou
+    }
+    lastCues = list
+  }
+
+  const offProject = useProjectStore.subscribe((state, prev) => {
+    if (state.project?.id !== prev.project?.id) {
+      lastCues = currentCues()
+      selectCue(lastCues.length > 0 ? lastCues[0].id : null)
+      return
+    }
+    if (state.project?.cues !== prev.project?.cues) sync()
+  })
+  const offPlayback = usePlaybackStore.subscribe((state, prev) => {
+    if (state.engine.ready && !prev.engine.ready) selectCue(useUiStore.getState().selectedCueId)
+  })
+  if (lastCues.length > 0 && useUiStore.getState().selectedCueId === null) selectCue(lastCues[0].id)
+
+  return () => {
+    offProject()
+    offPlayback()
+  }
+}

@@ -1,0 +1,202 @@
+import { deleteDB } from 'idb'
+import JSZip from 'jszip'
+import { afterEach, describe, expect, it } from 'vitest'
+import { exportProjectZip } from '../src/backup/exportZip'
+import {
+  MANIFEST_PATH,
+  backupFileName,
+  buildManifest,
+  parseManifest,
+  remapForImport,
+  uniqueName,
+} from '../src/backup/format'
+import { importProjectZip } from '../src/backup/importZip'
+import { createCue, createPad, createProject } from '../src/domain/defaults'
+import type { AssetRecord } from '../src/domain/types'
+import { getProjectAssets, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
+import { DB_NAME, closeDb } from '../src/persistence/db'
+import { getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
+
+const PATTERN = [11, 22, 33, 44, 55, 66, 77, 88]
+
+function record(id: string, projectId: string, bytes: number[]): AssetRecord {
+  return {
+    id,
+    projectId,
+    name: `${id}.mp3`,
+    mimeType: 'audio/mpeg',
+    size: bytes.length,
+    duration: 3,
+    createdAt: 1,
+    blob: new Blob([new Uint8Array(bytes)], { type: 'audio/mpeg' }),
+  }
+}
+
+const bytesOf = async (blob: Blob): Promise<number[]> => [...new Uint8Array(await blob.arrayBuffer())]
+
+function indexOfBytes(haystack: Uint8Array, needle: readonly number[]): number {
+  for (let i = 0; i + needle.length <= haystack.length; i++) {
+    if (needle.every((b, j) => haystack[i + j] === b)) return i
+  }
+  return -1
+}
+
+afterEach(async () => {
+  await closeDb()
+  await deleteDB(DB_NAME)
+})
+
+describe('formato do backup', () => {
+  it('nome do arquivo: sem acentos nem símbolos, com a data do dia', () => {
+    expect(backupFileName('Formatura São José — 9º Ano', new Date(2026, 11, 2))).toBe(
+      'formatura-sao-jose-9-ano-2026-12-02.stagecue.zip',
+    )
+    expect(backupFileName('***', new Date(2026, 0, 5))).toBe('evento-2026-01-05.stagecue.zip')
+  })
+
+  it('nome repetido ganha número', () => {
+    expect(uniqueName('Formatura', ['Ensaio'])).toBe('Formatura')
+    expect(uniqueName('Formatura', ['Formatura', 'Formatura (2)'])).toBe('Formatura (3)')
+  })
+
+  it('manifesto montado e relido fica igual', () => {
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', volume: 1.2 }))
+    const manifest = buildManifest(project, [toAssetMeta(record('a1', project.id, [1]))], new Date(Date.UTC(2026, 11, 2)))
+    expect(parseManifest(JSON.parse(JSON.stringify(manifest)))).toEqual({ ok: true, manifest })
+  })
+
+  it('recusa o que não é backup, versão mais nova e evento danificado', () => {
+    const good = JSON.parse(JSON.stringify(buildManifest(createProject('X'), [])))
+    expect(parseManifest(null)).toEqual({ ok: false, error: expect.stringContaining('não é um backup') })
+    expect(parseManifest({ ...good, format: 'outro' })).toEqual({ ok: false, error: expect.stringContaining('não é um backup') })
+    expect(parseManifest({ ...good, version: 99 })).toEqual({ ok: false, error: expect.stringContaining('mais nova') })
+    expect(parseManifest({ ...good, project: { ...good.project, schemaVersion: 2 } })).toEqual({
+      ok: false,
+      error: expect.stringContaining('mais nova'),
+    })
+    expect(parseManifest({ ...good, project: 'lixo' })).toEqual({ ok: false, error: expect.stringContaining('danificado') })
+  })
+
+  it('caminhos fora de audio/, tipos que não são áudio e ids repetidos não passam', () => {
+    const good = JSON.parse(JSON.stringify(buildManifest(createProject('X'), [])))
+    const parsed = parseManifest({
+      ...good,
+      assets: [
+        { id: 'a', name: 'a.mp3', path: '../../evil.mp3' },
+        { id: 'b', name: 'b.mp3', path: 'audio/sub/b.mp3' },
+        { id: 'b2', name: 'b.mp3', path: 'audio/..' },
+        { id: 'c', name: ' c.mp3 ', path: 'audio/c.mp3', mimeType: 'text/html', size: -5, duration: 'x' },
+        { id: 'c', name: 'dup.mp3', path: 'audio/dup.mp3' },
+      ],
+    })
+    expect(parsed.ok && parsed.manifest.assets).toEqual([
+      { id: 'c', name: 'c.mp3', mimeType: 'audio/mpeg', size: 0, duration: 0, path: 'audio/c.mp3' },
+    ])
+  })
+
+  it('importar troca todos os ids e solta a referência a áudio que não veio', () => {
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }), createCue({ name: 'Sumiu', assetId: 'zz' }))
+    project.pads.push(createPad('A', 0, { name: 'Aplausos', assetId: 'a1' }))
+    const [entry] = buildManifest(project, [toAssetMeta(record('a1', project.id, [1]))]).assets
+
+    const { project: copy, assetIdMap } = remapForImport(project, [entry], ['Formatura'], 5)
+    const newAssetId = assetIdMap.get('a1')
+
+    expect(newAssetId).toBeTruthy()
+    expect(newAssetId).not.toBe('a1')
+    expect(copy.id).not.toBe(project.id)
+    expect(copy).toMatchObject({ name: 'Formatura (2)', createdAt: 5, updatedAt: 5 })
+    expect(copy.cues.map((c) => c.assetId)).toEqual([newAssetId, null])
+    expect(copy.cues[0].id).not.toBe(project.cues[0].id)
+    expect(copy.pads[0]).toMatchObject({ assetId: newAssetId, bank: 'A', slot: 0, name: 'Aplausos' })
+    expect(copy.pads[0].id).not.toBe(project.pads[0].id)
+  })
+})
+
+describe('exportar e importar .stagecue.zip', () => {
+  it('ida e volta: cópia fiel com áudios intactos, ids novos e o original preservado', async () => {
+    const project = createProject('Formatura 2026')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', volume: 1.2, trimIn: 2, loop: true }))
+    project.pads.push(createPad('B', 3, { name: 'Sino', assetId: 'a2', mode: 'retrigger' }))
+    await saveProject(project)
+    await putAsset(record('a1', project.id, [1, 2, 3, 4]))
+    await putAsset(record('a2', project.id, [5, 6]))
+    await putAsset(record('sobra', project.id, [9, 9, 9])) // nenhuma cue usa: fica fora do backup
+
+    const blob = await exportProjectZip(project.id)
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+    const files = Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name)
+    expect(files.sort()).toEqual(['audio/a1.mp3', 'audio/a2.mp3', MANIFEST_PATH])
+
+    const result = await importProjectZip(blob)
+    expect(result).toMatchObject({ audioCount: 2, missingAudio: 0 })
+
+    const imported = await getProject(result.project.id)
+    expect(imported?.name).toBe('Formatura 2026 (2)')
+    expect(imported?.cues[0]).toMatchObject({ name: 'Entrada', volume: 1.2, trimIn: 2, loop: true })
+    expect(imported?.pads[0]).toMatchObject({ name: 'Sino', bank: 'B', slot: 3, mode: 'retrigger' })
+
+    const assets = await getProjectAssets(result.project.id)
+    expect(assets).toHaveLength(2)
+    const cueAudio = assets.find((a) => a.id === imported?.cues[0].assetId)
+    const padAudio = assets.find((a) => a.id === imported?.pads[0].assetId)
+    expect(cueAudio && (await bytesOf(cueAudio.blob))).toEqual([1, 2, 3, 4])
+    expect(padAudio && (await bytesOf(padAudio.blob))).toEqual([5, 6])
+    expect(cueAudio?.mimeType).toBe('audio/mpeg')
+
+    expect((await listProjects()).map((p) => p.name).sort()).toEqual(['Formatura 2026', 'Formatura 2026 (2)'])
+    expect(await getProjectAssets(project.id)).toHaveLength(3)
+  })
+
+  it('áudio ausente no zip: a cue fica sem áudio e o resto do evento entra', async () => {
+    const project = createProject('Ensaio')
+    project.cues.push(createCue({ name: 'A', assetId: 'a1' }), createCue({ name: 'B', assetId: 'a2' }))
+    const metas = [record('a1', project.id, [1, 2]), record('a2', project.id, [3])].map(toAssetMeta)
+    const zip = new JSZip()
+    zip.file(MANIFEST_PATH, JSON.stringify(buildManifest(project, metas)))
+    zip.file('audio/a1.mp3', new Uint8Array([1, 2]))
+
+    const result = await importProjectZip(await zip.generateAsync({ type: 'blob' }))
+
+    expect(result).toMatchObject({ audioCount: 1, missingAudio: 1 })
+    expect(result.project.cues.map((c) => c.assetId === null)).toEqual([false, true])
+  })
+
+  it('aceita o backup descompactado e zipado de novo (tudo dentro de uma pasta)', async () => {
+    const project = createProject('Rezipado')
+    project.cues.push(createCue({ name: 'A', assetId: 'a1' }))
+    const zip = new JSZip()
+    zip.file(`formatura/${MANIFEST_PATH}`, JSON.stringify(buildManifest(project, [toAssetMeta(record('a1', project.id, [7]))])))
+    zip.file('formatura/audio/a1.mp3', new Uint8Array([7]))
+
+    const result = await importProjectZip(await zip.generateAsync({ type: 'blob' }))
+
+    expect(result).toMatchObject({ audioCount: 1, missingAudio: 0 })
+  })
+
+  it('arquivo danificado na cópia é recusado inteiro, sem gravar nada', async () => {
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1' }))
+    await saveProject(project)
+    await putAsset(record('a1', project.id, PATTERN))
+    const bytes = new Uint8Array(await (await exportProjectZip(project.id)).arrayBuffer())
+    const at = indexOfBytes(bytes, PATTERN)
+    expect(at).toBeGreaterThan(0)
+    bytes[at + 3] ^= 0xff
+
+    await expect(importProjectZip(new Blob([bytes]))).rejects.toThrow('corrompido')
+    expect(await listProjects()).toHaveLength(1)
+  })
+
+  it('arquivo que não é backup: mensagem clara e nada gravado', async () => {
+    await expect(importProjectZip(new Blob(['não sou um zip']))).rejects.toThrow('não é um .zip')
+    const other = new JSZip()
+    other.file('fotos/1.txt', 'oi')
+    await expect(importProjectZip(await other.generateAsync({ type: 'blob' }))).rejects.toThrow(
+      'não é um backup do StageCue',
+    )
+    expect(await listProjects()).toEqual([])
+  })
+})

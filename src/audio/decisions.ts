@@ -1,0 +1,132 @@
+import type { Cue, PadMode, TransitionMode } from '../domain/types'
+
+// Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
+
+export type PadAction = 'start' | 'restart' | 'stop'
+
+/** O que um toque no pad faz, dado o modo e quantas vozes dele estão soando. */
+export function padTriggerAction(mode: PadMode, activeVoices: number): PadAction {
+  switch (mode) {
+    case 'overlap':
+      return 'start'
+    case 'retrigger':
+      return activeVoices > 0 ? 'restart' : 'start'
+    case 'toggle':
+      return activeVoices > 0 ? 'stop' : 'start'
+  }
+}
+
+export type OthersFade =
+  | { kind: 'none' }
+  /** Cada cue que já toca sai com o próprio Fade-Out padrão. */
+  | { kind: 'ownFadeOut' }
+  | { kind: 'fixed'; duration: number }
+
+export interface TransitionPlan {
+  /** Fade-in da cue que entra (s). */
+  fadeIn: number
+  /** O que acontece com as cues do roteiro que já estão tocando. */
+  others: OthersFade
+}
+
+/** Plano de disparo de uma cue. Transições só afetam o roteiro (Bus A), nunca os pads. */
+export function planTransition(cue: {
+  transition: TransitionMode
+  fadeIn: number
+  crossfadeDuration: number
+}): TransitionPlan {
+  switch (cue.transition) {
+    case 'overlap':
+      return { fadeIn: cue.fadeIn, others: { kind: 'none' } }
+    case 'fadeOutOthers':
+      return { fadeIn: cue.fadeIn, others: { kind: 'ownFadeOut' } }
+    case 'crossfade':
+      return { fadeIn: cue.crossfadeDuration, others: { kind: 'fixed', duration: cue.crossfadeDuration } }
+  }
+}
+
+export interface PlayRegion {
+  start: number
+  end: number
+  length: number
+}
+
+/**
+ * Região efetiva de reprodução. `duration` ≤ 0 ou NaN = desconhecida (fim = Trim Out ou Infinity).
+ * Trim Out inválido (≤ Trim In) é ignorado; Trim In além do fim do arquivo volta para 0.
+ */
+export function playRegion(duration: number, trimIn: number, trimOut: number | null): PlayRegion {
+  const known = Number.isFinite(duration) && duration > 0
+  const fileEnd = known ? duration : Number.POSITIVE_INFINITY
+  let start = Number.isFinite(trimIn) && trimIn > 0 ? trimIn : 0
+  if (known && start >= fileEnd) start = 0
+  let end = trimOut !== null && Number.isFinite(trimOut) ? Math.min(trimOut, fileEnd) : fileEnd
+  if (!(end > start)) end = fileEnd
+  return { start, end, length: end - start }
+}
+
+/** Crossfade do loop: o valor pedido, limitado a 1/4 da região. */
+export function loopCrossfadeFor(regionLength: number, requested: number): number {
+  if (!Number.isFinite(regionLength) || regionLength <= 0) return 0
+  const wanted = Number.isFinite(requested) && requested > 0 ? requested : 0
+  return Math.min(wanted, regionLength / 4)
+}
+
+/**
+ * Fade automático ao chegar no fim da região. Só existe quando há Trim Out antes do fim real
+ * do arquivo — um arquivo que termina naturalmente não precisa de fade. Limitado à metade da região.
+ */
+export function autoEndFade(region: PlayRegion, trimOut: number | null, duration: number, fadeOut: number): number {
+  if (trimOut === null || !Number.isFinite(region.length)) return 0
+  if (Number.isFinite(duration) && duration > 0 && trimOut >= duration - 0.05) return 0
+  return Math.max(0, Math.min(fadeOut, region.length / 2))
+}
+
+/** Prefixo do id de canais de prévia (não marcam "já tocada" nem aparecem na linha da cue). */
+export const PREVIEW_PREFIX = 'preview:'
+
+export const isPreviewId = (cueId: string): boolean => cueId.startsWith(PREVIEW_PREFIX)
+
+/**
+ * Cue temporária para a prévia do editor: `seconds` a partir do Trim In ('start')
+ * ou o trecho final até o Trim Out ('end'). Sem loop e sem transição.
+ */
+export function buildPreviewCue(cue: Cue, part: 'start' | 'end', seconds: number, duration: number): Cue {
+  const region = playRegion(duration, cue.trimIn, cue.trimOut)
+  const end = Number.isFinite(region.end) ? region.end : region.start + seconds
+  const start = part === 'start' ? region.start : Math.max(region.start, end - seconds)
+  const stop = part === 'start' ? Math.min(end, start + seconds) : end
+  return {
+    ...cue,
+    id: `${PREVIEW_PREFIX}${cue.id}`,
+    name: `Prévia: ${cue.name}`,
+    trimIn: start,
+    trimOut: stop,
+    loop: false,
+    transition: 'overlap',
+    fadeIn: 0,
+    fadeOut: 0.5,
+  }
+}
+
+/**
+ * Guarda anti-clique-duplo. Retorna `true` se o disparo está liberado;
+ * `false` se a mesma chave disparou há menos de `windowMs`.
+ */
+export function createTriggerGuard(
+  windowMs: number,
+  clock: () => number = () => performance.now(),
+): (key: string) => boolean {
+  const last = new Map<string, number>()
+  return (key) => {
+    const t = clock()
+    const prev = last.get(key)
+    if (prev !== undefined && t - prev < windowMs) return false
+    last.set(key, t)
+    // Só importam disparos dentro da janela: poda para o mapa não crescer a sessão inteira.
+    if (last.size > 64) {
+      for (const [k, at] of last) if (t - at >= windowMs) last.delete(k)
+    }
+    return true
+  }
+}

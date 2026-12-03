@@ -1,0 +1,198 @@
+import type { Cue } from '../domain/types'
+import type { AssetRegistry } from './AssetRegistry'
+import { CUE_DEBOUNCE_MS } from './constants'
+import { CueChannel, type ChannelHooks } from './CueChannel'
+import { PREVIEW_PREFIX, createTriggerGuard, planTransition } from './decisions'
+import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
+
+const standbyKey = (cue: Cue): string => `${cue.id}|${cue.assetId ?? ''}|${cue.trimIn}`
+
+export interface CuePlayerOptions {
+  ctx: AudioContext
+  output: AudioNode
+  registry: AssetRegistry
+  /** Crossfade de loop vigente (vem das settings do projeto). */
+  loopCrossfade(): number
+  onChange(): void
+  notice(level: EngineNotice['level'], message: string, refId?: string): void
+}
+
+/**
+ * Bus A — roteiro. Cada disparo vira um CueChannel independente (sobreposição real).
+ * Cuida da pré-armação da próxima cue, das transições e da proteção contra clique duplo.
+ */
+export class CuePlayer {
+  private readonly opts: CuePlayerOptions
+  private readonly channels = new Map<string, CueChannel>()
+  private standby: { key: string; channel: CueChannel } | null = null
+  private readonly guard = createTriggerGuard(CUE_DEBOUNCE_MS)
+  private readonly scratch = createChannelTiming()
+  private readonly hooks: ChannelHooks = {
+    onChange: () => this.opts.onChange(),
+    onEnded: (ch) => this.forget(ch),
+    onError: (ch, message) => {
+      this.forget(ch)
+      this.opts.notice('error', `"${ch.name}": ${message}`, ch.cueId)
+    },
+  }
+
+  constructor(opts: CuePlayerOptions) {
+    this.opts = opts
+  }
+
+  get armedCueId(): string | null {
+    return this.standby?.channel.cueId ?? null
+  }
+
+  get(id: string): CueChannel | undefined {
+    return this.channels.get(id)
+  }
+
+  /** Pré-carrega uma cue (elemento pronto no Trim In, mudo) para o próximo GO sair na hora. `null` desarma. */
+  arm(cue: Cue | null): void {
+    const key = cue?.assetId ? standbyKey(cue) : null
+    if (this.standby && this.standby.key === key) return
+    this.disposeStandby()
+    if (!cue?.assetId || !key || !this.opts.registry.hasBlob(cue.assetId)) {
+      this.opts.onChange()
+      return
+    }
+    const channel = this.createChannel(cue)
+    this.standby = { key, channel }
+    channel.prepare().catch(() => {
+      // Pré-carga falhou: o GO tenta de novo do zero (erro de mídia já foi avisado pelo canal).
+      if (this.standby?.channel === channel) this.disposeStandby()
+    })
+    this.opts.onChange()
+  }
+
+  /**
+   * Dispara uma cue: aplica a transição configurada (só no roteiro, nunca nos pads) e a
+   * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
+   */
+  play(cue: Cue): string | null {
+    if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
+      this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
+      return null
+    }
+    if (!this.guard(cue.id)) return null
+
+    const plan = planTransition(cue)
+    if (plan.others.kind !== 'none') {
+      for (const ch of this.channels.values()) {
+        if (!ch.isActive) continue
+        ch.fadeOut(plan.others.kind === 'fixed' ? plan.others.duration : ch.fadeOutDefault)
+      }
+    }
+
+    let channel: CueChannel
+    const standby = this.standby
+    if (standby && standby.key === standbyKey(cue) && !standby.channel.isDisposed) {
+      this.standby = null
+      channel = standby.channel
+      channel.refresh(cue, this.opts.loopCrossfade())
+    } else {
+      channel = this.createChannel(cue)
+    }
+    this.channels.set(channel.id, channel)
+    void channel.start(plan.fadeIn)
+    this.opts.onChange()
+    return channel.id
+  }
+
+  stopCue(cueId: string): void {
+    this.stopMatching((id) => id === cueId)
+  }
+
+  stopMatching(predicate: (cueId: string) => boolean): void {
+    for (const ch of this.channels.values()) if (predicate(ch.cueId)) ch.stop()
+  }
+
+  /** Posição (s) do disparo mais recente desta cue ou da prévia dela; `null` se não está tocando. */
+  positionOf(cueId: string): number | null {
+    let latest: CueChannel | undefined
+    for (const ch of this.channels.values()) {
+      if (ch.isActive && (ch.cueId === cueId || ch.cueId === `${PREVIEW_PREFIX}${cueId}`)) latest = ch
+    }
+    return latest ? latest.readTiming(this.scratch).position : null
+  }
+
+  /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
+  readTiming(id: string, out: ChannelTiming): boolean {
+    const ch = this.channels.get(id) ?? (this.standby?.channel.id === id ? this.standby.channel : undefined)
+    if (!ch) return false
+    ch.readTiming(out)
+    return true
+  }
+
+  fadeAll(duration: number): void {
+    for (const ch of this.channels.values()) ch.fadeOut(duration)
+  }
+
+  /** Stop (micro-fade 20 ms) em todos. Cada canal isolado: uma falha não impede os outros. */
+  stopAll(): void {
+    // Apagar do Map durante a iteração é seguro em JS (canais que terminam na hora saem do Map).
+    for (const ch of this.channels.values()) {
+      try {
+        ch.stop()
+      } catch (err) {
+        console.error('[StageCue] stop: canal', err)
+      }
+    }
+  }
+
+  tick(now: number): void {
+    for (const ch of this.channels.values()) {
+      try {
+        ch.tick(now)
+      } catch (err) {
+        console.error('[StageCue] watchdog', err)
+      }
+    }
+  }
+
+  activeCount(): number {
+    let n = 0
+    for (const ch of this.channels.values()) if (ch.isActive) n++
+    return n
+  }
+
+  infos(): ChannelInfo[] {
+    return [...this.channels.values()].map((ch) => ch.toInfo())
+  }
+
+  /** Troca de evento: para tudo e desarma. */
+  reset(): void {
+    this.stopAll()
+    this.disposeStandby()
+  }
+
+  dispose(): void {
+    for (const ch of this.channels.values()) ch.dispose()
+    this.channels.clear()
+    this.disposeStandby()
+  }
+
+  private createChannel(cue: Cue): CueChannel {
+    return new CueChannel({
+      ctx: this.opts.ctx,
+      output: this.opts.output,
+      registry: this.opts.registry,
+      cue,
+      loopCrossfade: this.opts.loopCrossfade(),
+      hooks: this.hooks,
+    })
+  }
+
+  private forget(ch: CueChannel): void {
+    this.channels.delete(ch.id)
+    if (this.standby?.channel === ch) this.standby = null
+    this.opts.onChange()
+  }
+
+  private disposeStandby(): void {
+    const standby = this.standby
+    this.standby = null
+    standby?.channel.dispose()
+  }
+}

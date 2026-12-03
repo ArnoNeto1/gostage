@@ -1,0 +1,310 @@
+import { useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
+import { ArrowRightLeft, Check, Copy, GripVertical, Pause, Pencil, Play, Repeat, Square, Trash, TrendingDown } from 'lucide-react'
+import { memo, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { AudioEngine } from '../../audio/AudioEngine'
+import { playRegion } from '../../audio/decisions'
+import { createChannelTiming, type ChannelInfo } from '../../audio/types'
+import { playNow, selectCue } from '../../app/controller'
+import { TAGS } from '../../domain/defaults'
+import type { Cue } from '../../domain/types'
+import { useChannelTimeline } from '../../hooks/useChannelTimeline'
+import { useCueChannels } from '../../hooks/useCueChannels'
+import { formatDuration } from '../../lib/time'
+import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
+import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
+
+type RowStatus = 'ready' | 'next' | 'noAudio' | 'loading' | 'playing' | 'fading' | 'paused' | 'played'
+
+const STATUS_LABEL: Record<RowStatus, string> = {
+  ready: 'Pronta',
+  next: 'Próxima',
+  noAudio: 'Sem áudio',
+  loading: 'Carregando',
+  playing: 'Tocando',
+  fading: 'Em fade',
+  paused: 'Pausada',
+  played: 'Já tocada',
+}
+
+const STATUS_CLASS: Record<RowStatus, string> = {
+  ready: 'text-dim',
+  next: 'text-select',
+  noAudio: 'text-stop',
+  loading: 'text-dim',
+  playing: 'text-go',
+  fading: 'text-warn',
+  paused: 'text-warn',
+  played: 'text-go/70',
+}
+
+function rowStatus(channel: ChannelInfo | null, played: boolean, hasAudio: boolean, selected: boolean): RowStatus {
+  if (channel) {
+    if (channel.status === 'loading') return 'loading'
+    if (channel.status === 'playing') return 'playing'
+    if (channel.status === 'paused') return 'paused'
+    return 'fading'
+  }
+  if (!hasAudio) return 'noAudio'
+  if (selected) return 'next'
+  return played ? 'played' : 'ready'
+}
+
+/** Controles dentro da linha não selecionam a linha (isso mudaria o alvo do GO). */
+const keepRow = (event: MouseEvent): void => event.stopPropagation()
+
+const seconds = (value: number): string => `${value.toLocaleString('pt-BR')} s`
+
+interface CueRowProps {
+  cue: Cue
+  index: number
+  selected: boolean
+  live: boolean
+}
+
+/**
+ * Uma cue do roteiro. Parada, ocupa uma linha (nome, deixa, duração); tocando, ganha
+ * contador regressivo, barra de progresso e os controles do disparo.
+ */
+export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRowProps) {
+  const sortable = useSortable({ id: cue.id, disabled: live })
+  const channels = useCueChannels(cue.id)
+  const channel = channels.length > 0 ? channels[channels.length - 1] : null
+  const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
+  const duration = useProjectStore((s) => (cue.assetId ? (s.assets[cue.assetId]?.duration ?? 0) : 0))
+  const status = rowStatus(channel, played, cue.assetId !== null, selected)
+  const region = playRegion(duration, cue.trimIn, cue.trimOut)
+  const tag = TAGS[cue.tag]
+
+  const countdownRef = useRef<HTMLSpanElement>(null)
+  const fillRef = useRef<HTMLDivElement>(null)
+  const elapsedRef = useRef<HTMLSpanElement>(null)
+  useChannelTimeline(channel?.id ?? null, channel?.loop ?? false, {
+    countdown: countdownRef,
+    fill: fillRef,
+    elapsed: elapsedRef,
+  })
+
+  const frame =
+    status === 'playing'
+      ? 'border-go motion-safe:animate-live'
+      : status === 'fading' || status === 'paused'
+        ? 'border-warn'
+        : selected
+          ? 'border-select'
+          : 'border-line'
+
+  return (
+    <li
+      ref={sortable.setNodeRef}
+      data-cue-id={cue.id}
+      aria-current={selected ? 'step' : undefined}
+      style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
+      onClick={() => selectCue(cue.id)}
+      onDoubleClick={() => {
+        if (!live) useUiStore.getState().openEditor(cue.id)
+      }}
+      className={`group relative flex shrink-0 overflow-hidden rounded-lg border-2 ${frame} ${selected ? 'bg-select/10' : 'bg-panel-2'} ${
+        sortable.isDragging ? 'z-10 opacity-90 shadow-2xl shadow-black/60' : ''
+      }`}
+    >
+      <span aria-hidden className="w-2 shrink-0" style={{ backgroundColor: tag.color }} />
+      <div className="flex min-w-0 flex-1 flex-col gap-2 py-2 pr-3 pl-1.5">
+        <div className="flex items-center gap-2">
+          {!live && (
+            <button
+              type="button"
+              ref={sortable.setActivatorNodeRef}
+              {...sortable.attributes}
+              {...sortable.listeners}
+              onClick={keepRow}
+              aria-label={`Arrastar ${cue.name} para outra posição`}
+              className="cursor-grab touch-none rounded p-0.5 text-faint hover:text-ink active:cursor-grabbing"
+            >
+              <GripVertical size={18} aria-hidden />
+            </button>
+          )}
+          <span className="w-9 shrink-0 text-center font-mono text-xl font-bold tabular-nums text-dim">
+            {String(index + 1).padStart(2, '0')}
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="min-w-0 truncate font-display text-2xl font-semibold leading-tight">{cue.name}</h3>
+              <CueBadges cue={cue} tagLabel={tag.label} tagColor={tag.color} />
+            </div>
+            {cue.note && <p className="mt-0.5 line-clamp-2 text-[15px] leading-snug text-[#f2d9a8]">{cue.note}</p>}
+          </div>
+
+          {!channel && !live && <RowActions cue={cue} selected={selected} />}
+
+          <div className="flex w-[7.5rem] shrink-0 flex-col items-end">
+            <span className={`flex items-center gap-1 text-sm font-semibold ${STATUS_CLASS[status]}`}>
+              {status === 'played' && <Check size={14} aria-hidden />}
+              {STATUS_LABEL[status]}
+              {channels.length > 1 && ` (${channels.length}×)`}
+            </span>
+            {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da duração. */}
+            {channel ? (
+              <span key="countdown" ref={countdownRef} className="countdown font-mono text-3xl leading-tight font-bold tabular-nums" />
+            ) : (
+              <span key="duration" className="font-mono text-2xl leading-tight font-medium tabular-nums text-dim">
+                {Number.isFinite(region.length) ? formatDuration(region.length) : '--:--'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {channel && (
+          <ChannelControls channel={channel} live={live} fillRef={fillRef} elapsedRef={elapsedRef} total={region.length} />
+        )}
+      </div>
+    </li>
+  )
+})
+
+function Badge({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1 rounded bg-base/70 px-1.5 py-0.5 text-dim ring-1 ring-line">
+      {icon}
+      {children}
+    </span>
+  )
+}
+
+function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; tagColor: string }) {
+  const trimmed = cue.trimIn > 0 || cue.trimOut !== null
+  return (
+    <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs font-medium">
+      <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
+        {tagLabel}
+      </span>
+      {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Loop</Badge>}
+      {cue.transition === 'fadeOutOthers' && <Badge icon={<TrendingDown size={12} aria-hidden />}>Fade out anterior</Badge>}
+      {cue.transition === 'crossfade' && (
+        <Badge icon={<ArrowRightLeft size={12} aria-hidden />}>Crossfade {seconds(cue.crossfadeDuration)}</Badge>
+      )}
+      {cue.volume !== 1 && <Badge>{Math.round(cue.volume * 100)}%</Badge>}
+      {trimmed && (
+        <Badge>
+          {formatDuration(cue.trimIn)} a {cue.trimOut === null ? 'fim' : formatDuration(cue.trimOut)}
+        </Badge>
+      )}
+      {cue.fadeIn > 0 && <Badge>Entra em {seconds(cue.fadeIn)}</Badge>}
+    </span>
+  )
+}
+
+/** Modo edição, cue parada: tocar fora da sequência, editar, duplicar, excluir. */
+function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
+  const store = useProjectStore.getState
+  return (
+    <div
+      onClick={keepRow}
+      onDoubleClick={keepRow}
+      className={`flex shrink-0 items-center gap-1 transition-opacity ${
+        selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+      }`}
+    >
+      {cue.assetId && (
+        <IconButton label="Tocar agora, fora da sequência" tone="go" onClick={() => playNow(cue)}>
+          <Play size={16} aria-hidden />
+        </IconButton>
+      )}
+      <IconButton label="Editar cue" onClick={() => useUiStore.getState().openEditor(cue.id)}>
+        <Pencil size={16} aria-hidden />
+      </IconButton>
+      <IconButton label="Duplicar cue" onClick={() => store().duplicateCue(cue.id)}>
+        <Copy size={16} aria-hidden />
+      </IconButton>
+      <ConfirmButton
+        iconOnly
+        icon={<Trash size={15} aria-hidden />}
+        label="Excluir cue"
+        confirmLabel="Excluir?"
+        onConfirm={() => store().removeCue(cue.id)}
+      />
+    </div>
+  )
+}
+
+interface ChannelControlsProps {
+  channel: ChannelInfo
+  live: boolean
+  fillRef: RefObject<HTMLDivElement | null>
+  elapsedRef: RefObject<HTMLSpanElement | null>
+  total: number
+}
+
+/** Controles do disparo em andamento: pausar, fade, parar, loop e volume ao vivo. */
+function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelControlsProps) {
+  const engine = AudioEngine.get()
+  const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
+  const timing = useMemo(() => createChannelTiming(), [])
+  const paused = channel.status === 'paused'
+
+  const onSeek = (event: MouseEvent<HTMLDivElement>): void => {
+    event.stopPropagation()
+    // No ao vivo, buscar exige Alt+clique: um clique perdido na barra não pula a música.
+    if (live && !event.altKey) return
+    if (!engine.readChannelTiming(channel.id, timing) || !Number.isFinite(timing.length)) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+    engine.seekChannel(channel.id, timing.regionStart + fraction * timing.length)
+  }
+
+  return (
+    <div className="flex flex-col gap-2 pl-[3.25rem]" onClick={keepRow} onDoubleClick={keepRow}>
+      <div
+        onClick={onSeek}
+        title={live ? 'Alt + clique para pular para este ponto' : 'Clique para pular para este ponto'}
+        className={`relative h-3 overflow-hidden rounded-full bg-base ring-1 ring-line ${live ? '' : 'cursor-pointer'}`}
+      >
+        <div
+          ref={fillRef}
+          className={`absolute inset-0 origin-left ${channel.status === 'playing' ? 'bg-go' : 'bg-warn'}`}
+          style={{ transform: 'scaleX(0)' }}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <IconButton
+          label={paused ? 'Continuar' : 'Pausar'}
+          onClick={() => (paused ? engine.resumeChannel(channel.id) : engine.pauseChannel(channel.id))}
+        >
+          {paused ? <Play size={18} aria-hidden /> : <Pause size={18} aria-hidden />}
+        </IconButton>
+        <TextButton tone="warn" onClick={() => engine.fadeOutChannel(channel.id)}>
+          Fade {seconds(manualFade)}
+        </TextButton>
+        <IconButton label="Parar" tone="stop" onClick={() => engine.stopChannel(channel.id)}>
+          <Square size={15} fill="currentColor" aria-hidden />
+        </IconButton>
+        <IconButton
+          label={channel.loop ? 'Desligar loop' : 'Ligar loop'}
+          active={channel.loop}
+          onClick={() => engine.setChannelLoop(channel.id, !channel.loop)}
+        >
+          <Repeat size={18} aria-hidden />
+        </IconButton>
+        <label className="ml-1 flex items-center gap-2 text-xs text-dim">
+          <input
+            type="range"
+            min={0}
+            max={1.5}
+            step={0.01}
+            value={channel.volume}
+            aria-label="Volume deste disparo"
+            onChange={(event) => engine.setChannelVolume(channel.id, Number(event.target.value))}
+            className="w-28"
+          />
+          <span className="w-10 font-mono tabular-nums">{Math.round(channel.volume * 100)}%</span>
+        </label>
+        <span className="ml-auto font-mono text-sm tabular-nums text-dim">
+          <span ref={elapsedRef}>0:00</span> / {Number.isFinite(total) ? formatDuration(total) : '--:--'}
+        </span>
+      </div>
+    </div>
+  )
+}

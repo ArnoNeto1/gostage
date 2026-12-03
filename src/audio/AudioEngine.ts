@@ -1,0 +1,474 @@
+import { DEFAULT_SETTINGS } from '../domain/defaults'
+import type { Cue, Pad, ProjectSettings } from '../domain/types'
+import { AssetRegistry } from './AssetRegistry'
+import { DECODE_CONCURRENCY, FADER_RAMP, PAD_LONG_WARNING_SECONDS, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
+import { CuePlayer } from './CuePlayer'
+import { buildPreviewCue, isPreviewId } from './decisions'
+import { createMasterChain, type MasterChain } from './masterChain'
+import { OutputRouter } from './outputDevices'
+import { PadPlayer } from './PadPlayer'
+import { primeParam, rampTo } from './ramp'
+import type { ChannelTiming, EngineContextState, EngineNotice, EngineSnapshot, MeterReading } from './types'
+
+type Listener = (snapshot: EngineSnapshot) => void
+
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/**
+ * Motor de áudio do StageCue — singleton, totalmente fora do ciclo de render do React.
+ * - Bus A (roteiro, CuePlayer): <audio> + MediaElementSource por disparo (memória baixa, seek instantâneo).
+ * - Bus B (pads, PadPlayer): AudioBuffers pré-decodificados (latência mínima, polifonia real).
+ * - Master: ducking só no Bus A, limiter brickwall, medidores L/R.
+ * A UI recebe snapshots só em mudanças de ciclo de vida; medidores e tempos são lidos por frame via getters.
+ */
+export class AudioEngine {
+  private static instance: AudioEngine | null = null
+
+  static get(): AudioEngine {
+    if (!AudioEngine.instance) AudioEngine.instance = new AudioEngine()
+    return AudioEngine.instance
+  }
+
+  /** Para HMR/testes: descarta a instância atual, se houver. */
+  static disposeInstance(): void {
+    AudioEngine.instance?.dispose()
+  }
+
+  readonly registry = new AssetRegistry()
+
+  private ctx: AudioContext | null = null
+  private chain: MasterChain | null = null
+  private cues: CuePlayer | null = null
+  private pads: PadPlayer | null = null
+  private settings: ProjectSettings = { ...DEFAULT_SETTINGS }
+  private duckActive = false
+  private watchdog: ReturnType<typeof setInterval> | null = null
+  private activating: Promise<void> | null = null
+  private readonly listeners = new Set<Listener>()
+  private notifyQueued = false
+  private lastNotice: EngineNotice | null = null
+  private noticeSeq = 0
+  private readonly outputs = new OutputRouter({
+    getContext: () => this.ctx,
+    onChange: () => this.queueNotify(),
+    notice: (level, message) => this.notice(level, 'output', message),
+  })
+  private snapshot: EngineSnapshot = this.buildSnapshot()
+
+  private constructor() {}
+
+  // ------------------------------------------------------------------ ciclo de vida
+
+  get isReady(): boolean {
+    return this.ctx !== null && this.ctx.state !== 'closed'
+  }
+
+  /** Cria/retoma o AudioContext. Chame a partir de um gesto do usuário (política de autoplay). */
+  activate(): Promise<void> {
+    if (this.ctx && this.ctx.state !== 'closed') return this.resume()
+    if (!this.activating) {
+      this.activating = this.doActivate().finally(() => {
+        this.activating = null
+      })
+    }
+    return this.activating
+  }
+
+  private async doActivate(): Promise<void> {
+    const ctx = new AudioContext({ latencyHint: 'interactive' })
+    const chain = createMasterChain(ctx, this.settings.masterVolume)
+    this.ctx = ctx
+    this.chain = chain
+    this.cues = new CuePlayer({
+      ctx,
+      output: chain.musicBus,
+      registry: this.registry,
+      loopCrossfade: () => this.settings.loopCrossfade,
+      onChange: () => this.queueNotify(),
+      notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
+    })
+    this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify())
+    primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
+    ctx.addEventListener('statechange', this.onStateChange)
+    ctx.addEventListener('error', this.onContextError)
+    this.watchdog = setInterval(() => this.cues?.tick(ctx.currentTime), WATCHDOG_MS)
+    await ctx.resume()
+    await this.outputs.attach()
+    void this.decodePads(this.registry.padAssetIds())
+    this.queueNotify()
+  }
+
+  async resume(): Promise<void> {
+    const ctx = this.ctx
+    if (!ctx || ctx.state === 'running' || ctx.state === 'closed') return
+    try {
+      await ctx.resume()
+    } catch (err) {
+      this.notice('error', 'context', `Não foi possível retomar o áudio: ${errorMessage(err)}`)
+    }
+  }
+
+  applySettings(next: ProjectSettings): void {
+    const prev = this.settings
+    this.settings = { ...next }
+    const ctx = this.ctx
+    const chain = this.chain
+    if (!ctx || !chain) return
+    const now = ctx.currentTime
+    if (prev.masterVolume !== next.masterVolume) {
+      rampTo(chain.masterGain.gain, next.masterVolume, FADER_RAMP, now, FADER_RAMP)
+    }
+    if (this.duckActive && prev.duckLevel !== next.duckLevel) {
+      rampTo(chain.duckGain.gain, next.duckLevel, FADER_RAMP * 4, now)
+    }
+  }
+
+  getSettings(): Readonly<ProjectSettings> {
+    return this.settings
+  }
+
+  /** Troca de evento: para tudo e esquece os áudios do evento anterior. */
+  resetForProject(): void {
+    this.cues?.reset()
+    this.pads?.releaseAll()
+    this.registry.clear()
+    this.queueNotify()
+  }
+
+  /** Descarta o motor inteiro (HMR/testes). */
+  dispose(): void {
+    if (this.watchdog !== null) clearInterval(this.watchdog)
+    this.watchdog = null
+    this.cues?.dispose()
+    this.cues = null
+    this.pads?.dispose()
+    this.pads = null
+    this.outputs.detach()
+    const ctx = this.ctx
+    if (ctx) {
+      ctx.removeEventListener('statechange', this.onStateChange)
+      ctx.removeEventListener('error', this.onContextError)
+      void ctx.close().catch(() => undefined)
+    }
+    this.chain?.dispose()
+    this.chain = null
+    this.ctx = null
+    this.registry.clear()
+    this.listeners.clear()
+    if (AudioEngine.instance === this) AudioEngine.instance = null
+  }
+
+  // ------------------------------------------------------------------ Bus A — roteiro
+
+  /** Pré-carrega uma cue para o próximo GO sair na hora (`null` desarma). Requer motor ativo. */
+  armCue(cue: Cue | null): void {
+    this.cues?.arm(cue)
+  }
+
+  /** Dispara uma cue (transição + anti-clique-duplo de 400 ms). Retorna o id do canal ou `null`. */
+  playCue(cue: Cue): string | null {
+    const ctx = this.ctx
+    const cues = this.cues
+    if (!ctx || !cues) {
+      this.notice('error', 'context', 'Ative o áudio antes de disparar', cue.id)
+      return null
+    }
+    if (ctx.state !== 'running') void this.resume()
+    return cues.play(cue)
+  }
+
+  stopCue(cueId: string): void {
+    this.cues?.stopCue(cueId)
+  }
+
+  pauseChannel(id: string): void {
+    this.cues?.get(id)?.pause()
+  }
+
+  resumeChannel(id: string): void {
+    const ch = this.cues?.get(id)
+    if (!ch) return
+    if (this.ctx?.state !== 'running') void this.resume()
+    ch.resume()
+  }
+
+  seekChannel(id: string, position: number): void {
+    this.cues?.get(id)?.seek(position)
+  }
+
+  setChannelVolume(id: string, volume: number): void {
+    this.cues?.get(id)?.setVolume(volume)
+  }
+
+  setChannelLoop(id: string, loop: boolean): void {
+    this.cues?.get(id)?.setLoop(loop)
+  }
+
+  fadeOutChannel(id: string, duration: number = this.settings.manualFadeOut): void {
+    this.cues?.get(id)?.fadeOut(duration)
+  }
+
+  stopChannel(id: string): void {
+    this.cues?.get(id)?.stop()
+  }
+
+  /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
+  readChannelTiming(id: string, out: ChannelTiming): boolean {
+    return this.cues?.readTiming(id, out) ?? false
+  }
+
+  /**
+   * Prévia no editor: `seconds` a partir do Trim In ou o trecho final até o Trim Out.
+   * Não marca "já tocada", não aplica transição e substitui a prévia anterior.
+   */
+  previewCue(cue: Cue, part: 'start' | 'end', seconds: number = PREVIEW_SECONDS): string | null {
+    const ctx = this.ctx
+    const cues = this.cues
+    if (!ctx || !cues) {
+      this.notice('error', 'context', 'Ative o áudio antes de ouvir a prévia', cue.id)
+      return null
+    }
+    if (!cue.assetId) return null
+    this.stopPreview()
+    if (ctx.state !== 'running') void this.resume()
+    return cues.play(buildPreviewCue(cue, part, seconds, this.registry.getDuration(cue.assetId)))
+  }
+
+  stopPreview(): void {
+    this.cues?.stopMatching(isPreviewId)
+  }
+
+  /** Posição atual (s) da cue ou da prévia dela — para "marcar In/Out aqui". `null` se não toca. */
+  readCuePosition(cueId: string): number | null {
+    return this.cues?.positionOf(cueId) ?? null
+  }
+
+  // ------------------------------------------------------------------ Bus B — pads
+
+  /** Marca áudios como de pad e decodifica (agora, ou ao ativar o motor). */
+  preparePads(assetIds: Iterable<string>): void {
+    const ids: string[] = []
+    for (const id of assetIds) {
+      this.registry.markPadAsset(id)
+      ids.push(id)
+    }
+    if (this.ctx) void this.decodePads(ids)
+  }
+
+  isPadReady(assetId: string): boolean {
+    return this.registry.getBuffer(assetId) !== undefined
+  }
+
+  /** Dispara um pad. Nunca dispara "atrasado": se o áudio ainda não está decodificado, recusa e avisa. */
+  triggerPad(pad: Pad): boolean {
+    const ctx = this.ctx
+    const pads = this.pads
+    if (!ctx || !pads) {
+      this.notice('error', 'context', 'Ative o áudio antes de disparar', pad.id)
+      return false
+    }
+    if (!pad.assetId) return false
+    const buffer = this.registry.getBuffer(pad.assetId)
+    if (!buffer) {
+      this.preparePads([pad.assetId])
+      this.notice('warning', 'pad', `"${pad.name}" ainda está carregando`, pad.id)
+      return false
+    }
+    if (ctx.state !== 'running') void this.resume()
+    pads.trigger(pad, buffer)
+    return true
+  }
+
+  stopPad(padId: string): void {
+    this.pads?.stopPad(padId)
+  }
+
+  fadeOutPad(padId: string, duration: number): void {
+    this.pads?.fadePad(padId, duration)
+  }
+
+  setPadVolume(padId: string, volume: number): void {
+    this.pads?.setVolume(padId, volume)
+  }
+
+  releasePad(padId: string): void {
+    this.pads?.releasePad(padId)
+    this.queueNotify()
+  }
+
+  /** Nenhum pad usa mais este áudio (pad trocado ou esvaziado): libera a RAM do AudioBuffer. */
+  releasePadAudio(assetId: string): void {
+    this.registry.dropDecoded(assetId)
+  }
+
+  /** Progresso 0–1 do pad (voz mais recente); −1 se parado. */
+  readPadProgress(padId: string): number {
+    return this.pads?.progress(padId) ?? -1
+  }
+
+  private async decodePads(ids: string[]): Promise<void> {
+    const ctx = this.ctx
+    if (!ctx) return
+    await this.registry.decodeAll(
+      ctx,
+      ids,
+      DECODE_CONCURRENCY,
+      (id, buffer) => {
+        if (buffer.duration > PAD_LONG_WARNING_SECONDS) {
+          const mb = Math.round((buffer.length * buffer.numberOfChannels * 4) / (1024 * 1024))
+          const seconds = Math.round(buffer.duration)
+          this.notice('warning', 'pad', `Áudio de pad longo (${seconds} s ≈ ${mb} MB de RAM). Prefira o roteiro.`, id)
+        }
+        this.queueNotify()
+      },
+      (id, err) => this.notice('error', 'pad', `Não foi possível decodificar um áudio de pad: ${errorMessage(err)}`, id),
+    )
+  }
+
+  // ------------------------------------------------------------------ master
+
+  get isDucked(): boolean {
+    return this.duckActive
+  }
+
+  /** Ducking: abaixa só o Bus de trilhas (pads seguem em 100%). */
+  setDuck(active: boolean): void {
+    if (this.duckActive === active) return
+    this.duckActive = active
+    const ctx = this.ctx
+    const chain = this.chain
+    if (ctx && chain) {
+      const s = this.settings
+      rampTo(chain.duckGain.gain, active ? s.duckLevel : 1, active ? s.duckAttack : s.duckRelease, ctx.currentTime)
+    }
+    this.queueNotify()
+  }
+
+  toggleDuck(): void {
+    this.setDuck(!this.duckActive)
+  }
+
+  /** Fade-out suave em tudo que toca (roteiro + pads). Não mexe no master: a próxima cue sai normal. */
+  fadeAll(duration: number = this.settings.fadeAllDuration): void {
+    this.cues?.fadeAll(duration)
+    this.pads?.fadeAll(duration)
+    this.queueNotify()
+  }
+
+  /** PANIC: para tudo com micro-fade de 20 ms. Barramentos isolados: uma falha não impede o outro. */
+  panic(): void {
+    try {
+      this.cues?.stopAll()
+    } catch (err) {
+      console.error('[StageCue] panic: roteiro', err)
+    }
+    try {
+      this.pads?.stopAll()
+    } catch (err) {
+      console.error('[StageCue] panic: pads', err)
+    }
+    this.queueNotify()
+  }
+
+  /** Canais do roteiro + vozes de pad soando agora. */
+  getActiveCount(): number {
+    return (this.cues?.activeCount() ?? 0) + (this.pads?.voiceCount() ?? 0)
+  }
+
+  /** Medidores pós-limiter, sem alocar. Chame dentro de requestAnimationFrame. */
+  readMeters(out: MeterReading): MeterReading {
+    if (this.chain) return this.chain.readMeters(out)
+    out.rmsL = out.rmsR = out.peakL = out.peakR = out.reductionDb = 0
+    out.clip = false
+    return out
+  }
+
+  // ------------------------------------------------------------------ saída de áudio
+
+  /** Define a saída ('' = padrão). Aplicada já, ou na ativação do motor. */
+  setOutput(deviceId: string): Promise<boolean> {
+    return this.outputs.select(deviceId)
+  }
+
+  refreshOutputs(): Promise<void> {
+    return this.outputs.refresh()
+  }
+
+  /** Pede permissão de microfone só para revelar os nomes das saídas (nada é gravado). */
+  revealOutputNames(): Promise<boolean> {
+    return this.outputs.revealNames()
+  }
+
+  private readonly onStateChange = (): void => {
+    const ctx = this.ctx
+    if (!ctx) return
+    const state = ctx.state as string
+    // Suspenso/interrompido por fora (troca de dispositivo, sistema): tenta voltar sozinho.
+    if (state === 'suspended' || state === 'interrupted') void ctx.resume().catch(() => undefined)
+    this.queueNotify()
+  }
+
+  private readonly onContextError = (): void => {
+    this.notice('error', 'context', 'Falha no dispositivo de áudio — tentando a saída padrão')
+    this.outputs.fallbackToDefault()
+    void this.resume()
+  }
+
+  // ------------------------------------------------------------------ snapshots e avisos
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener)
+    listener(this.snapshot)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  getSnapshot(): EngineSnapshot {
+    return this.snapshot
+  }
+
+  notice(level: EngineNotice['level'], scope: EngineNotice['scope'], message: string, refId?: string): void {
+    this.lastNotice = { id: ++this.noticeSeq, at: Date.now(), level, scope, message, refId }
+    console.warn(`[StageCue] ${level}: ${message}`)
+    this.queueNotify()
+  }
+
+  private queueNotify(): void {
+    if (this.notifyQueued) return
+    this.notifyQueued = true
+    queueMicrotask(() => {
+      this.notifyQueued = false
+      this.snapshot = this.buildSnapshot()
+      for (const listener of this.listeners) {
+        try {
+          listener(this.snapshot)
+        } catch (err) {
+          console.error('[StageCue] listener', err)
+        }
+      }
+    })
+  }
+
+  private buildSnapshot(): EngineSnapshot {
+    const ctx = this.ctx
+    return {
+      ready: ctx !== null && ctx.state !== 'closed',
+      contextState: ctx ? (ctx.state as EngineContextState) : 'inactive',
+      sampleRate: ctx?.sampleRate ?? 0,
+      baseLatency: ctx?.baseLatency ?? 0,
+      outputLatency: ctx?.outputLatency ?? 0,
+      channels: this.cues?.infos() ?? [],
+      padVoices: this.pads?.voiceCounts() ?? {},
+      activeCount: this.getActiveCount(),
+      duckActive: this.duckActive,
+      armedCueId: this.cues?.armedCueId ?? null,
+      output: this.outputs.snapshot,
+      lastNotice: this.lastNotice,
+    }
+  }
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => AudioEngine.disposeInstance())
+}

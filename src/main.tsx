@@ -1,0 +1,62 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.tsx'
+import * as controller from './app/controller'
+import { installDropGuard } from './app/dropGuard'
+import { installHotkeys } from './app/hotkeys'
+import { installUnloadGuard } from './app/unloadGuard'
+import { AudioEngine } from './audio/AudioEngine'
+import { startAutosave } from './persistence/autosave'
+import { restoreLastSession } from './services/projectService'
+import { loadMachinePreferences } from './services/session'
+import { connectEngineToStores } from './store/engineBridge'
+import { usePlaybackStore } from './store/playbackStore'
+import { useProjectStore } from './store/projectStore'
+import { useUiStore } from './store/uiStore'
+
+// Inicialização fora do React (roda uma vez, imune ao duplo-efeito do StrictMode).
+connectEngineToStores()
+startAutosave()
+controller.startSelectionSync()
+installUnloadGuard()
+installDropGuard()
+installHotkeys(controller.dispatchKeyAction, () => {
+  const ui = useUiStore.getState()
+  return {
+    modalOpen: ui.editingCueId !== null || ui.editingPadId !== null || ui.dialog !== null,
+    duckMode: useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
+  }
+})
+loadMachinePreferences().catch(() => undefined)
+restoreLastSession().catch((err: unknown) => {
+  const reason = err instanceof Error ? err.message : String(err)
+  useProjectStore.getState().failLoading(`Não foi possível abrir o banco local: ${reason}`)
+})
+
+// App instalável: o service worker guarda o app para abrir sem internet. Só no build final
+// (no desenvolvimento ele atrapalharia o recarregamento automático).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((err: unknown) => {
+      console.warn('[StageCue] o app não ficou disponível offline', err)
+    })
+  })
+}
+
+if (import.meta.env.DEV) {
+  // Atalho de depuração no console do navegador (só em desenvolvimento).
+  ;(window as unknown as { __stagecue?: unknown }).__stagecue = {
+    engine: AudioEngine.get(),
+    project: useProjectStore,
+    playback: usePlaybackStore,
+    ui: useUiStore,
+    controller,
+  }
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

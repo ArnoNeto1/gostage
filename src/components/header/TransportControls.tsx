@@ -1,0 +1,94 @@
+import { Mic, OctagonX, TrendingDown } from 'lucide-react'
+import { useRef, type ReactNode } from 'react'
+import { duckPress, duckRelease, duckToggle, fadeAll, panic } from '../../app/controller'
+import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectStore } from '../../store/projectStore'
+
+function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="rounded border border-current/30 px-1.5 py-px font-mono text-[11px] font-medium opacity-80">
+      {children}
+    </kbd>
+  )
+}
+
+const baseButton =
+  'flex h-14 items-center gap-3 rounded-lg border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-35'
+
+/** DUCKING / MIC, FADE ALL e PANIC — os três botões de emergência do operador. */
+export function TransportControls() {
+  const ready = usePlaybackStore((s) => s.engine.ready)
+  const ducked = usePlaybackStore((s) => s.engine.duckActive)
+  const duckMode = useProjectStore((s) => s.project?.settings.duckMode ?? 'toggle')
+  const duckLevel = useProjectStore((s) => s.project?.settings.duckLevel ?? 0.18)
+  const fadeSeconds = useProjectStore((s) => s.project?.settings.fadeAllDuration ?? 3)
+  const pointerHeld = useRef(false)
+  const push = duckMode === 'push'
+
+  // Push-to-duck pelo mouse: só solta o que o próprio mouse segurou (não derruba um "D" segurado no teclado).
+  const pushStart = (): void => {
+    pointerHeld.current = true
+    duckPress()
+  }
+  const pushEnd = (): void => {
+    if (!pointerHeld.current) return
+    pointerHeld.current = false
+    duckRelease()
+  }
+
+  return (
+    <div className="flex items-stretch gap-2">
+      <button
+        type="button"
+        disabled={!ready}
+        aria-pressed={ducked}
+        onClick={push ? undefined : duckToggle}
+        onPointerDown={push ? pushStart : undefined}
+        onPointerUp={push ? pushEnd : undefined}
+        onPointerLeave={push ? pushEnd : undefined}
+        onPointerCancel={push ? pushEnd : undefined}
+        className={`${baseButton} ${
+          ducked ? 'border-warn bg-warn text-base' : 'border-warn/45 bg-warn/10 text-warn hover:bg-warn/20'
+        }`}
+      >
+        <Mic size={22} aria-hidden />
+        <span className="flex flex-col leading-tight">
+          <span className="font-display text-lg font-bold tracking-wide">DUCKING / MIC</span>
+          <span className="flex items-center gap-1.5 text-xs">
+            {push ? 'Segure' : ducked ? 'Trilhas em' : 'Abaixa trilhas para'} {Math.round(duckLevel * 100)}% <Kbd>D</Kbd>
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={fadeAll}
+        className={`${baseButton} border-warn/45 bg-panel-2 text-ink hover:border-warn hover:text-warn`}
+      >
+        <TrendingDown size={22} aria-hidden className="text-warn" />
+        <span className="flex flex-col leading-tight">
+          <span className="font-display text-lg font-bold tracking-wide">FADE ALL</span>
+          <span className="flex items-center gap-1.5 text-xs text-dim">
+            Tudo some em {fadeSeconds.toLocaleString('pt-BR')} s <Kbd>F</Kbd>
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={!ready}
+        onClick={panic}
+        className={`${baseButton} border-stop bg-stop/90 text-white hover:bg-stop`}
+      >
+        <OctagonX size={22} aria-hidden />
+        <span className="flex flex-col leading-tight">
+          <span className="font-display text-lg font-bold tracking-wide">PANIC / STOP ALL</span>
+          <span className="flex items-center gap-1.5 text-xs text-white/85">
+            Para tudo agora <Kbd>Shift + Esc</Kbd>
+          </span>
+        </span>
+      </button>
+    </div>
+  )
+}

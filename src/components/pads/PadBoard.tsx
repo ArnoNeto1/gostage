@@ -1,0 +1,222 @@
+import { Layers, Pencil, Plus, Power, RotateCcw } from 'lucide-react'
+import { memo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { AudioEngine } from '../../audio/AudioEngine'
+import { triggerPad } from '../../app/controller'
+import { hasFiles } from '../../app/dropGuard'
+import { assignPadFromFile } from '../../app/importActions'
+import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, padHotkey } from '../../domain/defaults'
+import type { Pad, PadBank, PadMode } from '../../domain/types'
+import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
+import { useFrame } from '../../hooks/useFrame'
+import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectStore } from '../../store/projectStore'
+import { useUiStore } from '../../store/uiStore'
+
+const EMPTY_PADS: Pad[] = []
+const SLOTS = Array.from({ length: PADS_PER_BANK }, (_, slot) => slot)
+
+export const MODE_LABEL: Record<PadMode, string> = { overlap: 'Overlap', retrigger: 'Retrigger', toggle: 'Toggle' }
+
+const MODE_ICON: Record<PadMode, ReactNode> = {
+  overlap: <Layers size={15} aria-hidden />,
+  retrigger: <RotateCcw size={15} aria-hidden />,
+  toggle: <Power size={15} aria-hidden />,
+}
+
+/** Mesa de pads: efeitos e vinhetas de disparo instantâneo, em dois bancos de 12 (teclas 1–9, 0, Q, W). */
+export function PadBoard() {
+  const bank = useUiStore((s) => s.padBank)
+  const live = useUiStore((s) => s.mode === 'live')
+  const pads = useProjectStore((s) => s.project?.pads ?? EMPTY_PADS)
+
+  return (
+    <section aria-label="Mesa de pads" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-panel">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+        <h2 className="font-display text-2xl font-semibold">Mesa de pads</h2>
+        <BankTabs pads={pads} />
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-3 grid-rows-[repeat(4,minmax(4.5rem,1fr))] gap-2 p-3">
+        {SLOTS.map((slot) => {
+          const pad = pads.find((p) => p.bank === bank && p.slot === slot)
+          return pad ? (
+            <PadButton key={pad.id} pad={pad} live={live} />
+          ) : (
+            <EmptyPad key={`${bank}-${slot}`} bank={bank} slot={slot} live={live} />
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+/** Abas dos bancos. Um ponto âmbar avisa que há pad tocando no banco escondido. */
+function BankTabs({ pads }: { pads: Pad[] }) {
+  const bank = useUiStore((s) => s.padBank)
+  const setBank = useUiStore((s) => s.setPadBank)
+  const voices = usePlaybackStore((s) => s.engine.padVoices)
+  return (
+    <div role="tablist" aria-label="Bancos de pads" className="ml-auto flex gap-1 rounded-lg bg-base p-1">
+      {PAD_BANKS.map((id: PadBank) => {
+        const inBank = pads.filter((p) => p.bank === id)
+        const playing = inBank.some((p) => (voices[p.id] ?? 0) > 0)
+        return (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={bank === id}
+            onClick={() => setBank(id)}
+            className={`relative rounded-md px-3 py-1 font-display text-base font-semibold transition-colors ${
+              bank === id ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
+            }`}
+          >
+            Banco {id}
+            <span className="ml-1.5 font-mono text-xs text-faint">{inBank.length}</span>
+            {playing && bank !== id && (
+              <span aria-label="tocando" className="absolute top-1 right-1 h-2 w-2 rounded-full bg-warn" />
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boolean }) {
+  const engine = AudioEngine.get()
+  const voices = usePlaybackStore((s) => s.engine.padVoices[pad.id] ?? 0)
+  // Reavaliado a cada snapshot do motor (a decodificação termina → snapshot novo).
+  const ready = usePlaybackStore(() => (pad.assetId ? engine.isPadReady(pad.assetId) : false))
+  const fillRef = useRef<HTMLDivElement>(null)
+  const color = PAD_COLORS[pad.color]
+  const hotkey = padHotkey(pad.slot)
+
+  // Progresso preenchendo o próprio pad, escrito direto no DOM a cada frame.
+  useFrame(() => {
+    const fill = fillRef.current
+    if (!fill) return
+    const progress = engine.readPadProgress(pad.id)
+    fill.style.transform = `scaleX(${progress < 0 ? 0 : progress})`
+  })
+
+  const status = !pad.assetId ? 'Sem áudio' : !ready ? 'Carregando' : voices > 1 ? `${voices} vozes` : voices === 1 ? 'Tocando' : MODE_LABEL[pad.mode]
+
+  const onDrop = (event: DragEvent): void => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    useUiStore.getState().pushToast('warning', `O pad "${pad.name}" já tem áudio. Para trocar, use o lápis do pad.`)
+  }
+
+  return (
+    <div className="relative min-h-0" onDragOver={(e) => hasFiles(e) && e.preventDefault()} onDrop={onDrop}>
+      <button
+        type="button"
+        disabled={!pad.assetId}
+        aria-label={`${pad.name}, tecla ${hotkey}`}
+        aria-pressed={pad.mode === 'toggle' ? voices > 0 : undefined}
+        onPointerDown={(event) => {
+          // Dispara no aperto (não no soltar): latência mínima. Só botão principal.
+          if (event.button === 0) triggerPad(pad)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') triggerPad(pad)
+        }}
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden rounded-lg border-2 p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+        style={{ borderColor: voices > 0 ? color : `${color}80`, backgroundColor: `${color}1f` }}
+      >
+        <span
+          ref={fillRef}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 origin-left"
+          style={{ backgroundColor: `${color}66`, transform: 'scaleX(0)' }}
+        />
+        <span className="relative flex items-start justify-between gap-2">
+          <kbd className="rounded bg-base/70 px-1.5 py-0.5 font-mono text-sm font-bold text-ink">{hotkey}</kbd>
+          <span className="flex items-center gap-1 text-dim" title={`Modo ${MODE_LABEL[pad.mode]}${pad.loop ? ', em loop' : ''}`}>
+            {pad.loop && <span className="font-mono text-[10px] font-bold">LOOP</span>}
+            {MODE_ICON[pad.mode]}
+          </span>
+        </span>
+        <span className="relative line-clamp-2 font-display text-xl leading-tight font-semibold">{pad.name}</span>
+        <span className={`relative text-xs font-medium ${voices > 0 ? 'text-ink' : 'text-dim'}`}>{status}</span>
+      </button>
+      {!live && (
+        <button
+          type="button"
+          aria-label={`Editar o pad ${pad.name}`}
+          title="Editar pad"
+          onClick={() => useUiStore.getState().openPadEditor(pad.id)}
+          className="absolute right-1.5 bottom-1.5 rounded-md bg-base/70 p-1.5 text-dim hover:text-ink"
+        >
+          <Pencil size={14} aria-hidden />
+        </button>
+      )}
+    </div>
+  )
+})
+
+/** Slot vazio. No modo edição: clique para escolher um áudio ou solte um arquivo do PC em cima. */
+function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boolean }) {
+  const [over, setOver] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const hotkey = padHotkey(slot)
+
+  if (live) {
+    return (
+      <div className="flex items-start rounded-lg border-2 border-dashed border-line/60 p-2.5">
+        <kbd className="font-mono text-sm font-bold text-faint">{hotkey}</kbd>
+      </div>
+    )
+  }
+
+  const assign = async (file: File): Promise<void> => {
+    setBusy(true)
+    await assignPadFromFile(bank, slot, file)
+    setBusy(false)
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(event) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          if (!hasFiles(event)) return
+          event.preventDefault()
+          setOver(false)
+          const file = event.dataTransfer.files[0]
+          if (file) void assign(file)
+        }}
+        className={`flex flex-col items-start justify-between rounded-lg border-2 border-dashed p-2.5 text-left transition-colors ${
+          over ? 'border-go bg-go/10' : 'border-line hover:border-line-strong'
+        }`}
+      >
+        <kbd className="font-mono text-sm font-bold text-faint">{hotkey}</kbd>
+        <span className="flex items-center gap-1.5 text-sm text-dim">
+          <Plus size={15} aria-hidden />
+          {busy ? 'Importando' : over ? 'Solte aqui' : 'Áudio'}
+        </span>
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={AUDIO_ACCEPT_ATTR}
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void assign(file)
+        }}
+      />
+    </>
+  )
+}

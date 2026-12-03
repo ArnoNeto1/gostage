@@ -1,0 +1,104 @@
+/** Comportamento ao disparar uma cue do roteiro. */
+export type TransitionMode = 'overlap' | 'fadeOutOthers' | 'crossfade'
+
+/** Modo de disparo de um pad. */
+export type PadMode = 'overlap' | 'retrigger' | 'toggle'
+
+export type PadBank = 'A' | 'B'
+
+/** Ducking por alternância (clica liga/desliga) ou "push-to-duck" (segura para abaixar). */
+export type DuckMode = 'toggle' | 'push'
+
+export type TagId = 'entrada' | 'hino' | 'fundo' | 'homenagem' | 'encerramento' | 'vinheta' | 'outro'
+
+export type PadColor = 'slate' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'cyan' | 'pink'
+
+/** Uma linha do roteiro (Bus A — trilhas). Tempos em segundos. */
+export interface Cue {
+  id: string
+  assetId: string | null
+  name: string
+  /** Nota de deixa / script, exibida em destaque sob o título. */
+  note: string
+  tag: TagId
+  /** Ganho linear 0–1.5 (0–150%), para compensar arquivos gravados baixos. */
+  volume: number
+  /** Ponto de início (Trim In). */
+  trimIn: number
+  /** Ponto de fim (Trim Out); `null` = até o fim do arquivo. */
+  trimOut: number | null
+  fadeIn: number
+  /** Fade-out padrão: usado ao chegar no Trim Out e quando outra cue "Fade Out Anterior" derruba esta. */
+  fadeOut: number
+  loop: boolean
+  transition: TransitionMode
+  /** Duração do crossfade (cue que entra e cues que saem) quando `transition = 'crossfade'`. */
+  crossfadeDuration: number
+}
+
+/** Um botão da mesa de efeitos (Bus B). A tecla de atalho é derivada do `slot`. */
+export interface Pad {
+  id: string
+  bank: PadBank
+  /** Posição 0–11 no banco (teclas 1–9, 0, Q, W). */
+  slot: number
+  assetId: string | null
+  name: string
+  color: PadColor
+  volume: number
+  mode: PadMode
+  loop: boolean
+  fadeIn: number
+  fadeOut: number
+}
+
+export interface ProjectSettings {
+  masterVolume: number
+  /** Nível do Bus de trilhas com ducking ativo (ganho linear; 0.18 = 18%). */
+  duckLevel: number
+  duckAttack: number
+  duckRelease: number
+  duckMode: DuckMode
+  fadeAllDuration: number
+  /** Duração do botão de fade manual de um canal ativo. */
+  manualFadeOut: number
+  /** Crossfade entre o fim e o Trim In quando uma cue está em loop. */
+  loopCrossfade: number
+}
+
+/** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */
+export interface Project {
+  schemaVersion: 1
+  id: string
+  name: string
+  createdAt: number
+  updatedAt: number
+  cues: Cue[]
+  pads: Pad[]
+  settings: ProjectSettings
+}
+
+export interface ProjectSummary {
+  id: string
+  name: string
+  updatedAt: number
+  cueCount: number
+  padCount: number
+}
+
+/** Metadados de um arquivo de áudio importado (sem o conteúdo). */
+export interface AssetMeta {
+  id: string
+  projectId: string
+  name: string
+  mimeType: string
+  size: number
+  /** Duração em segundos (0 = desconhecida). */
+  duration: number
+  createdAt: number
+}
+
+/** Registro completo no IndexedDB. Assets são imutáveis: arquivo novo = id novo. */
+export interface AssetRecord extends AssetMeta {
+  blob: Blob
+}
