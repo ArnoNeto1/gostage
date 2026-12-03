@@ -80,8 +80,11 @@ export class OutputRouter {
   private lostPin = ''
   /** Geração da última decisão de saída: conclusão de uma decisão velha nunca sobrescreve a mais nova. */
   private gen = 0
-  /** Volta ao fixado em curso: um `error` do contexto nesse intervalo não a cancela. */
-  private returning = false
+  /**
+   * Geração da volta ao fixado em curso (0 = nenhuma): um `error` do contexto nesse intervalo não a
+   * cancela. Guarda a dona: a volta mais velha, ao terminar, não solta a guarda da mais nova.
+   */
+  private returning = 0
 
   constructor(hooks: OutputRouterHooks) {
     this.hooks = hooks
@@ -249,13 +252,13 @@ export class OutputRouter {
     if (lost) {
       if (devices.some((d) => d.deviceId === lost)) {
         const g = ++this.gen
-        this.returning = true
+        this.returning = g
         try {
           await applySinkId(ctx, lost)
         } catch {
           return // continua na padrão
         } finally {
-          this.returning = false
+          if (this.returning === g) this.returning = 0
         }
         if (g !== this.gen) return
         this.lostPin = ''

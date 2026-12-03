@@ -36,9 +36,12 @@ function montar(inicial: Dev[]) {
   vi.stubGlobal('AudioContext', class { setSinkId() {} })
   const sinks: string[] = []
   let adiado: { id: string; soltar: () => void } | null = null
+  let preso: string | null = null
+  const presos: Array<() => void> = []
   const ctx = {
     setSinkId: vi.fn(async (id: string) => {
       sinks.push(id)
+      if (preso === id) await new Promise<void>((r) => presos.push(r))
       if (adiado?.id === id) {
         const h = adiado
         adiado = null
@@ -62,6 +65,11 @@ function montar(inicial: Dev[]) {
       const h = adiado
       return () => h.soltar()
     },
+    /** Todo setSinkId(id) daqui em diante fica preso até o teste chamar o soltar dele em `presos`. */
+    segurar: (id: string) => {
+      preso = id
+    },
+    presos,
     definir: (novo: Dev[]) => {
       devices = novo
     },
@@ -267,6 +275,25 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
     expect(notices.filter((n) => n[1] === 'Saída de áudio reconectada')).toHaveLength(1)
     expect(notices.filter((n) => n[0] === 'error')).toHaveLength(1)
+  })
+
+  it('duas voltas ao fixado sobrepostas e um error entre elas: termina no fixado', async () => {
+    const { router, sinks, segurar, presos, definir, emitir, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(semSpk())
+    segurar('spk')
+    definir(lista('spk'))
+    emitir()
+    emitir() // placa USB com entrada e saída: dois devicechange na volta
+    await new Promise((r) => setTimeout(r, 0))
+    expect(presos).toHaveLength(2)
+    presos[0]() // a 1ª volta termina e é descartada (a 2ª é a mais nova)
+    await new Promise((r) => setTimeout(r, 0))
+    router.fallbackToDefault() // error do contexto com a 2ª volta ainda em curso
+    presos[1]()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sinks).toEqual(['spk', 'usb', 'spk', 'spk'])
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
   })
 
   it('error com o fixado já perdido e na padrão do sistema não reaplica nada', async () => {
