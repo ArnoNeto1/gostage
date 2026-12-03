@@ -1,5 +1,5 @@
 import { CUT_RAMP, FADER_RAMP, INPUT_MAX_CHANNELS, INPUT_NAME_MAX, INPUT_VOLUME_MAX } from './constants'
-import { buildChannelNodes, disconnectChannelNodes, makeTap, openDefaultStream, type ChannelNodes, type DeviceTap } from './inputGraph'
+import { buildChannelNodes, makeTap, openDefaultStream, releaseChannelNodes, releaseTap, type ChannelNodes, type DeviceTap } from './inputGraph'
 import { describeInputError, listInputDevices } from './inputDevices'
 import { planChannels, planDeviceChange, type ChannelAction } from './inputReconnect'
 import { computeLevels } from './metering'
@@ -16,9 +16,6 @@ export interface InputMixerHooks {
   /** Fonte do evento `devicechange` (usada no reconhecimento de aparelhos). */
   media?: Pick<MediaDevices, 'addEventListener' | 'removeEventListener'>
 }
-
-/** Folga (ms) depois da rampa do Cortar antes de desligar os nós e fechar o aparelho. */
-const TEARDOWN_MS = CUT_RAMP * 1000 + 30
 
 const cleanName = (name: string): string => name.trim().slice(0, INPUT_NAME_MAX).trim()
 
@@ -368,13 +365,12 @@ export class InputMixer {
     this.opening.clear()
   }
 
-  /** Tira o canal do grafo sem estalo: Cortar vai a 0 com rampa e só depois os nós se desligam. */
+  /** Tira o canal do grafo sem estalo (ver `releaseChannelNodes`). */
   private dropNodes(id: string): void {
     const n = this.nodes.get(id)
     if (!n) return
     this.nodes.delete(id)
-    if (this.ctx) rampTo(n.cut.gain, 0, CUT_RAMP, this.ctx.currentTime)
-    this.later(() => disconnectChannelNodes(n))
+    releaseChannelNodes(n, this.ctx)
   }
 
   /** Fecha o aparelho se nenhum canal ligado o usa mais (canal desconectado não segura o aparelho). */
@@ -382,16 +378,12 @@ export class InputMixer {
     if (!this.channels.some((c) => c.deviceId === deviceId && c.connection !== 'desconectado')) this.closeTap(deviceId)
   }
 
-  /** Fecha o aparelho depois da rampa dos canais que saíram (as trilhas só param então). */
+  /** Fecha o aparelho depois da rampa dos canais que saíram (ver `releaseTap`). */
   private closeTap(deviceId: string): void {
     const tap = this.taps.get(deviceId)
     if (!tap) return
     this.taps.delete(deviceId)
-    this.later(() => {
-      for (const t of tap.stream.getTracks()) t.stop()
-      tap.source.disconnect()
-      tap.splitter.disconnect()
-    })
+    releaseTap(tap)
   }
 
   // ------------------------------------------------------------------ reconhecer aparelhos
@@ -483,9 +475,5 @@ export class InputMixer {
     if (this.taps.get(deviceId) !== tap) return
     for (const ch of this.channels) if (ch.deviceId === deviceId) this.markGone(ch)
     this.notify()
-  }
-
-  private later(fn: () => void): void {
-    setTimeout(fn, TEARDOWN_MS)
   }
 }

@@ -61,3 +61,25 @@ export function disconnectChannelNodes(n: ChannelNodes): void {
   n.volume.disconnect()
   n.cut.disconnect()
 }
+
+/** Folga (ms) depois da rampa do Cortar antes de desligar os nós e fechar o aparelho. */
+const TEARDOWN_MS = CUT_RAMP * 1000 + 30
+
+const afterCutRamp = (fn: () => void): void => {
+  setTimeout(fn, TEARDOWN_MS)
+}
+
+/** Tira o canal do grafo sem estalo: Cortar vai a 0 com rampa e só depois os nós se desligam. */
+export function releaseChannelNodes(n: ChannelNodes, ctx: AudioContext | null): void {
+  if (ctx) rampTo(n.cut.gain, 0, CUT_RAMP, ctx.currentTime)
+  afterCutRamp(() => disconnectChannelNodes(n))
+}
+
+/** Fecha o aparelho depois da rampa dos canais que saíram (as trilhas só param então). */
+export function releaseTap(tap: DeviceTap): void {
+  afterCutRamp(() => {
+    for (const t of tap.stream.getTracks()) t.stop()
+    tap.source.disconnect()
+    tap.splitter.disconnect()
+  })
+}
