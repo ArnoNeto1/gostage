@@ -19,7 +19,9 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 - Roteiro com o botão **TOCAR**: toca a faixa selecionada e já seleciona a próxima.
 - Transições entre faixas (sobrepor, abaixar as anteriores, transição cruzada) e **Emendar na próxima**.
 - Mesa com 24 **efeitos** em dois bancos, com teclas de atalho.
-- **Microfone** (abaixa as trilhas enquanto alguém fala), **Abaixar tudo** e **Parar tudo**.
+- **Entradas ao vivo**: o microfone do notebook e placas de som USB tocam junto com as músicas, até 8 entradas (canal 1 e canal 2 de cada aparelho), cada uma com volume e medidor. Todas começam cortadas, e **Cortar todas as entradas** corta tudo de uma vez.
+- **Microfone** (abaixa as trilhas enquanto alguém fala), **Abaixar tudo** e **Parar tudo**. Abaixar tudo e Parar tudo valem para as músicas e os efeitos; as entradas seguem como estão.
+- Saída em **Padrão do sistema** fica no aparelho em que o som começou: plugar um microfone ou uma placa USB, que viram a saída padrão do Windows, não leva as músicas embora. O GoStage só avisa. No navegador, isso depende da permissão do microfone (em Ajustes, **Mostrar o nome das saídas**).
 - Modo **ao vivo** travado contra mexidas por engano.
 - **Passador de slides** como TOCAR.
 - Medidor de nível, limitador e relógio.
@@ -46,8 +48,9 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 1. Abra o GoStage e clique em **Ativar o áudio**.
 2. Em **Ajustes** (engrenagem), escolha a saída de áudio do evento e, se tiver, o fone da prévia.
 3. Arraste as músicas para o **roteiro**, na ordem em que vão tocar, e os sons curtos para a **mesa de efeitos**.
-4. Ajuste cada faixa no editor (corte, fades, transição) e faça uma cópia de segurança.
-5. Antes de começar, clique em **Checar antes do evento** e entre no modo **ao vivo**.
+4. Vai ter microfone ou instrumento ligado no computador? Em **Entradas**, clique em **+ Entrada** e escolha o aparelho e o canal. A entrada começa cortada: na hora de falar ou tocar, clique em **Cortado** para soltar o som.
+5. Ajuste cada faixa no editor (corte, fades, transição) e faça uma cópia de segurança.
+6. Antes de começar, clique em **Checar antes do evento** e entre no modo **ao vivo**.
 
 ## Atalhos principais
 
