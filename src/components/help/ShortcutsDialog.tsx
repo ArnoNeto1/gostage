@@ -27,7 +27,7 @@ export function ShortcutsDialog() {
               <Row keys={['PageUp']}>Passador de slides: volta a seleção para a faixa anterior, sem tocar</Row>
             </>
           )}
-          <Row keys={['F']}>Abaixar tudo: tudo some em {formatSeconds(settings.fadeAllDuration)}</Row>
+          <Row keys={['F']}>Abaixar tudo: músicas e efeitos somem em {formatSeconds(settings.fadeAllDuration)}</Row>
           <Row keys={['D']}>
             {settings.duckMode === 'push'
               ? 'Microfone: segure para abaixar a música durante a fala; soltou, ela volta'

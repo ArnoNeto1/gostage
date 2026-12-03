@@ -12,7 +12,7 @@ export interface MasterChain {
   /** Barramento das entradas ao vivo (microfone, violão): vai direto ao Geral, fora do abaixar das músicas. */
   inputBus: GainNode
   masterGain: GainNode
-  /** Equalizador do Geral (som da sala): faixas e efeitos, antes do limitador. */
+  /** Equalizador do Geral (som da sala): faixas, efeitos e entradas ao vivo, antes do limitador. */
   eq: EqChain
   limiter: DynamicsCompressorNode
   analyserL: AnalyserNode

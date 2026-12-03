@@ -78,7 +78,11 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">ABAIXAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-dim">
-            <Hint>Tudo some em {fadeSeconds.toLocaleString('pt-BR')} s</Hint>
+            <Hint>
+              Músicas e efeitos
+              {/* As entradas não abaixam. O tempo só aparece em tela larga: em 1366 px a fileira não tem folga. */}
+              <span className="hidden 2xl:inline"> somem em {fadeSeconds.toLocaleString('pt-BR')} s</span>
+            </Hint>
             <Kbd>F</Kbd>
           </span>
         </span>

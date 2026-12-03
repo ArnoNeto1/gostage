@@ -137,7 +137,8 @@ internal sealed class MainForm : Form
     private static void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
     {
         var own = e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase);
-        // Microfone: só para o Windows revelar os nomes das saídas de som (nada é gravado).
+        // Microfone: entradas ao vivo (microfone, violão) e os nomes das saídas de som, que o Windows
+        // só revela com ele (assim o "Padrão do sistema" fixa o aparelho real). Nada é gravado.
         // Arquivos: salvar o backup onde o operador escolher.
         e.State = own && e.PermissionKind is CoreWebView2PermissionKind.Microphone
                 or CoreWebView2PermissionKind.FileReadWrite

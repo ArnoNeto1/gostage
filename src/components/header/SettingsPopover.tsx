@@ -2,6 +2,7 @@ import { SlidersHorizontal } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
+import type { OutputState } from '../../audio/types'
 import type { DuckMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
 import { selectOutput, selectPreviewOutput, setPresenterRemote, setPreviewVolume } from '../../services/session'
@@ -98,6 +99,16 @@ function SliderRow({ label, value, min, max, step, format, onChange, disabled }:
 const seconds = (value: number): string => `${value.toFixed(1)} s`
 const percent = (value: number): string => `${Math.round(value * 100)}%`
 
+/**
+ * Nome da opção "Padrão do sistema". Fixada num aparelho real (`activeDeviceId`), diz onde o som está:
+ * o nome que o navegador dá ("Padrão - X") acompanha a troca do Windows e sugeriria que o som foi junto.
+ */
+function defaultOptionLabel(output: OutputState, label: string): string {
+  if (output.deviceId !== '' || output.activeDeviceId === '') return label
+  const pinned = output.devices.find((device) => device.deviceId === output.activeDeviceId)?.label
+  return pinned ? `Padrão do sistema (tocando em ${pinned})` : 'Padrão do sistema'
+}
+
 function SettingsPanel() {
   const settings = useProjectStore((s) => s.project?.settings)
   const update = useProjectStore((s) => s.updateSettings)
@@ -127,14 +138,15 @@ function SettingsPanel() {
               {output.devices.length === 0 && <option value="">Padrão do sistema</option>}
               {output.devices.map((device) => (
                 <option key={device.deviceId || 'padrao'} value={device.deviceId}>
-                  {device.label}
+                  {device.deviceId === '' ? defaultOptionLabel(output, device.label) : device.label}
                 </option>
               ))}
             </select>
             {!output.labelsAvailable && <RevealNamesButton />}
             {!output.labelsAvailable && (
               <p className="text-xs text-faint">
-                O navegador pede permissão de microfone só para listar as saídas. Nada é gravado.
+                O navegador pede permissão de microfone para mostrar o nome das saídas; ela também serve para as entradas
+                ao vivo. Nada é gravado.
               </p>
             )}
           </>
@@ -166,7 +178,8 @@ function SettingsPanel() {
       {/* Acerto da sala: vale a qualquer hora, inclusive no ao vivo, sempre em rampa. */}
       <Section title="Equalizador do Geral (som da sala)">
         <p className="text-xs text-dim">
-          Acerta o som da sala para tudo que toca, faixas e efeitos. A prévia no fone fica de fora.
+          Acerta o som da sala para tudo que sai nas caixas: faixas, efeitos e entradas ao vivo. A prévia no fone fica de
+          fora.
         </p>
         <EqFields
           label="Equalizador do Geral"
