@@ -34,6 +34,10 @@ export interface Cue {
   transition: TransitionMode
   /** Duração do crossfade (cue que entra e cues que saem) quando `transition = 'crossfade'`. */
   crossfadeDuration: number
+  /** Emendar na próxima: perto do fim, a faixa seguinte do roteiro entra sozinha (transição cruzada). */
+  autoFollow: boolean
+  /** Duração da transição ao emendar (s, 1–12): a próxima entra quando falta isto. */
+  autoFollowSeconds: number
 }
 
 /** Um botão da mesa de efeitos (Bus B). A tecla de atalho é derivada do `slot`. */

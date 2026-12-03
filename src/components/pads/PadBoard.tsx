@@ -15,7 +15,7 @@ import { useUiStore } from '../../store/uiStore'
 const EMPTY_PADS: Pad[] = []
 const SLOTS = Array.from({ length: PADS_PER_BANK }, (_, slot) => slot)
 
-export const MODE_LABEL: Record<PadMode, string> = { overlap: 'Overlap', retrigger: 'Retrigger', toggle: 'Toggle' }
+export const MODE_LABEL: Record<PadMode, string> = { overlap: 'Sobrepor', retrigger: 'Recomeçar', toggle: 'Liga-desliga' }
 
 const MODE_ICON: Record<PadMode, ReactNode> = {
   overlap: <Layers size={15} aria-hidden />,
@@ -30,9 +30,9 @@ export function PadBoard() {
   const pads = useProjectStore((s) => s.project?.pads ?? EMPTY_PADS)
 
   return (
-    <section aria-label="Mesa de pads" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-panel">
+    <section aria-label="Mesa de efeitos" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-panel">
       <div className="flex items-center gap-3 border-b border-line px-4 py-2.5">
-        <h2 className="font-display text-2xl font-semibold">Mesa de pads</h2>
+        <h2 className="font-display text-2xl font-semibold">Mesa de efeitos</h2>
         <BankTabs pads={pads} />
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-3 grid-rows-[repeat(4,minmax(4.5rem,1fr))] gap-2 p-3">
@@ -55,7 +55,7 @@ function BankTabs({ pads }: { pads: Pad[] }) {
   const setBank = useUiStore((s) => s.setPadBank)
   const voices = usePlaybackStore((s) => s.engine.padVoices)
   return (
-    <div role="tablist" aria-label="Bancos de pads" className="ml-auto flex gap-1 rounded-lg bg-base p-1">
+    <div role="tablist" aria-label="Bancos de efeitos" className="ml-auto flex gap-1 rounded-lg bg-base p-1">
       {PAD_BANKS.map((id: PadBank) => {
         const inBank = pads.filter((p) => p.bank === id)
         const playing = inBank.some((p) => (voices[p.id] ?? 0) > 0)
@@ -104,7 +104,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
   const onDrop = (event: DragEvent): void => {
     if (!hasFiles(event)) return
     event.preventDefault()
-    useUiStore.getState().pushToast('warning', `O pad "${pad.name}" já tem áudio. Para trocar, use o lápis do pad.`)
+    useUiStore.getState().pushToast('warning', `O efeito "${pad.name}" já tem áudio. Para trocar, use o lápis do efeito.`)
   }
 
   // O pad mede a própria altura (container query): em pad baixo (notebook, "Tocando agora" cheio)
@@ -138,8 +138,8 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
         />
         <span className="relative flex items-start justify-between gap-2">
           <kbd className="rounded bg-base/70 px-1.5 py-0.5 font-mono text-sm font-bold text-ink">{hotkey}</kbd>
-          <span className="flex items-center gap-1 text-dim" title={`Modo ${MODE_LABEL[pad.mode]}${pad.loop ? ', em loop' : ''}`}>
-            {pad.loop && <span className="font-mono text-[10px] font-bold">LOOP</span>}
+          <span className="flex items-center gap-1 text-dim" title={`Modo ${MODE_LABEL[pad.mode]}${pad.loop ? ', repetindo' : ''}`}>
+            {pad.loop && <span className="font-mono text-[10px] font-bold">REPETIR</span>}
             {MODE_ICON[pad.mode]}
           </span>
         </span>
@@ -155,8 +155,8 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
       {!live && (
         <button
           type="button"
-          aria-label={`Editar o pad ${pad.name}`}
-          title="Editar pad"
+          aria-label={`Editar o efeito ${pad.name}`}
+          title="Editar efeito"
           onClick={() => useUiStore.getState().openPadEditor(pad.id)}
           className="absolute right-1.5 bottom-1.5 rounded-md bg-base/70 p-1.5 text-dim hover:text-ink"
         >

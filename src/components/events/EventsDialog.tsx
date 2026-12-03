@@ -82,32 +82,32 @@ function EventsDialogBody() {
     // O seletor de arquivo precisa vir logo depois do clique, antes de qualquer espera.
     const target = await chooseSaveTarget(backupFileName(summary.name))
     if (!target) return
-    await run('Preparando o backup…', async (progress) => {
+    await run('Preparando a cópia de segurança…', async (progress) => {
       const blob = await exportProjectZip(summary.id, progress)
       progress('Salvando o arquivo…')
       await target.save(blob)
-      toast('info', `Backup salvo: ${target.description}`)
+      toast('info', `Cópia salva: ${target.description}`)
     })
   }
 
   const importBackup = (file: File): void => {
-    void run('Abrindo o backup…', async (progress) => {
+    void run('Abrindo a cópia…', async (progress) => {
       const result = await importProjectZip(file, progress)
       await refreshProjectList()
       setHighlight(result.project.id)
       toast('info', `Importado como "${result.project.name}" (${count(result.audioCount, 'áudio', 'áudios')}).`)
       if (result.missingAudio > 0) {
         const items = count(result.missingAudio, 'item ficou', 'itens ficaram')
-        toast('warning', `${items} sem áudio: o arquivo não estava no backup.`)
+        toast('warning', `${items} sem áudio: o arquivo não estava na cópia.`)
       }
     })
   }
 
   const loadDemo = (): void => {
-    void run('Preparando a demo…', async (progress) => {
+    void run('Preparando a demonstração…', async (progress) => {
       await createDemoEvent(progress)
       close()
-      toast('info', 'Demo pronta: ative o áudio e aperte Espaço para o GO. Pads nas teclas 1, 2 e 3.')
+      toast('info', 'Demonstração pronta: ative o áudio e aperte Espaço para tocar. Efeitos nas teclas 1, 2 e 3.')
     })
   }
 
@@ -126,8 +126,8 @@ function EventsDialogBody() {
       onClose={close}
       footer={
         <p className="text-sm text-faint">
-          Exportar salva um .stagecue.zip com roteiro, pads, ajustes e os áudios usados. Importar sempre cria um evento
-          novo, sem mexer nos que já existem.
+          Exportar salva uma cópia de segurança (.stagecue.zip) com roteiro, efeitos, ajustes e os áudios usados.
+          Importar sempre cria um evento novo, sem mexer nos que já existem.
         </p>
       }
     >
@@ -138,7 +138,7 @@ function EventsDialogBody() {
               Tem som tocando. Trocar de evento cortaria o som, então tudo aqui espera o silêncio.
             </p>
             <TextButton tone="warn" onClick={controller.fadeAll}>
-              Fade All
+              Abaixar tudo
             </TextButton>
           </div>
         )}
@@ -164,10 +164,10 @@ function EventsDialogBody() {
             </TextButton>
           </form>
           <TextButton icon={<Upload size={16} aria-hidden />} disabled={locked} onClick={() => fileRef.current?.click()}>
-            Importar backup
+            Importar cópia
           </TextButton>
           <TextButton icon={<Sparkles size={16} aria-hidden />} disabled={locked} onClick={loadDemo}>
-            Carregar demo de teste
+            Carregar evento de demonstração
           </TextButton>
           <input
             ref={fileRef}
@@ -207,7 +207,7 @@ function EventsDialogBody() {
                     )}
                   </p>
                   <p className="text-sm text-dim">
-                    {count(summary.cueCount, 'cue', 'cues')}, {count(summary.padCount, 'pad', 'pads')}. Editado em{' '}
+                    {count(summary.cueCount, 'faixa', 'faixas')}, {count(summary.padCount, 'efeito', 'efeitos')}. Editado em{' '}
                     {formatEdited(summary.updatedAt)}.
                   </p>
                 </div>
@@ -220,7 +220,7 @@ function EventsDialogBody() {
                   <TextButton
                     icon={<Download size={16} aria-hidden />}
                     disabled={locked}
-                    title="Salvar uma cópia .stagecue.zip (pendrive, outro computador)"
+                    title="Salvar uma cópia de segurança .stagecue.zip (pendrive, outro computador)"
                     onClick={() => void exportEvent(summary)}
                   >
                     Exportar

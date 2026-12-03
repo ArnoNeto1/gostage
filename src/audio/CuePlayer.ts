@@ -15,6 +15,14 @@ export interface CuePlayerOptions {
   loopCrossfade(): number
   onChange(): void
   notice(level: EngineNotice['level'], message: string, refId?: string): void
+  /** Hora de emendar na próxima (quem decide se a próxima entra é o controlador). */
+  onFollowDue(cueId: string, channelId: string, crossfade: number): void
+}
+
+/** Disparo por "Emendar na próxima": a faixa que está terminando sai junto, na mesma duração. */
+export interface FollowStart {
+  from: string
+  crossfade: number
 }
 
 /**
@@ -34,6 +42,8 @@ export class CuePlayer {
       this.forget(ch)
       this.opts.notice('error', `"${ch.name}": ${message}`, ch.cueId)
     },
+    // Fora do watchdog: a emenda dispara outra faixa, e o tick ainda está percorrendo os canais.
+    onFollow: (ch, crossfade) => queueMicrotask(() => this.opts.onFollowDue(ch.cueId, ch.id, crossfade)),
   }
 
   constructor(opts: CuePlayerOptions) {
@@ -69,8 +79,9 @@ export class CuePlayer {
   /**
    * Dispara uma cue: aplica a transição configurada (só no roteiro, nunca nos pads) e a
    * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
+   * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando.
    */
-  play(cue: Cue): string | null {
+  play(cue: Cue, follow?: FollowStart): string | null {
     if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
       this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
       return null
@@ -78,10 +89,13 @@ export class CuePlayer {
     if (!this.guard(cue.id)) return null
 
     const plan = planTransition(cue)
+    // Transição cruzada (opção da faixa ou emenda): curva de potência constante, sem queda de volume no meio.
+    const crossfade = plan.others.kind === 'fixed'
     if (plan.others.kind !== 'none') {
       for (const ch of this.channels.values()) {
-        if (!ch.isActive) continue
-        ch.fadeOut(plan.others.kind === 'fixed' ? plan.others.duration : ch.fadeOutDefault)
+        if (!ch.isActive || ch.id === follow?.from) continue
+        if (plan.others.kind === 'fixed') ch.fadeOut(plan.others.duration, 'manual', 'equalPower')
+        else ch.fadeOut(ch.fadeOutDefault)
       }
     }
 
@@ -95,7 +109,8 @@ export class CuePlayer {
       channel = this.createChannel(cue)
     }
     this.channels.set(channel.id, channel)
-    void channel.start(plan.fadeIn)
+    void channel.start(follow ? follow.crossfade : plan.fadeIn, follow || crossfade ? 'equalPower' : 'linear')
+    if (follow) this.channels.get(follow.from)?.fadeOut(follow.crossfade, 'manual', 'equalPower')
     this.opts.onChange()
     return channel.id
   }

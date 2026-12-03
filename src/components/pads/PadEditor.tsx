@@ -34,20 +34,20 @@ const COLOR_LABEL: Record<PadColor, string> = {
 const MODES: ReadonlyArray<ChoiceOption<PadMode>> = [
   {
     value: 'overlap',
-    title: 'Overlap',
+    title: 'Sobrepor',
     description: 'Cada toque toca por cima, sem cortar o anterior.',
     icon: <Layers size={18} aria-hidden />,
   },
   {
     value: 'retrigger',
-    title: 'Retrigger',
+    title: 'Recomeçar',
     description: 'Cada toque recomeça o som do zero.',
     icon: <RotateCcw size={18} aria-hidden />,
   },
   {
     value: 'toggle',
-    title: 'Toggle',
-    description: 'Um toque liga, o próximo desliga com fade.',
+    title: 'Liga-desliga',
+    description: 'Um toque liga, o próximo desliga com saída gradual.',
     icon: <Power size={18} aria-hidden />,
   },
 ]
@@ -74,13 +74,13 @@ export function PadEditor() {
   return (
     <Modal
       size="md"
-      title={`Pad ${pad.bank}${padHotkey(pad.slot)}`}
+      title={`Efeito ${pad.bank}${padHotkey(pad.slot)}`}
       onClose={close}
       footer={
         <>
           <ConfirmButton
             icon={<Trash size={15} aria-hidden />}
-            label="Esvaziar pad"
+            label="Esvaziar efeito"
             confirmLabel="Confirmar"
             onConfirm={() => {
               close()
@@ -104,7 +104,7 @@ export function PadEditor() {
 
         <fieldset>
           <legend className="mb-1.5 text-sm font-semibold text-dim">Cor</legend>
-          <div role="radiogroup" aria-label="Cor do pad" className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label="Cor do efeito" className="flex flex-wrap gap-2">
             {PAD_COLOR_IDS.map((id) => (
               <button
                 key={id}
@@ -123,11 +123,11 @@ export function PadEditor() {
 
         <AudioFileField assetId={pad.assetId} warnLong onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)} />
 
-        <ChoiceCards legend="Ao tocar no pad" value={pad.mode} options={MODES} onChange={(mode) => update({ mode })} />
+        <ChoiceCards legend="Ao tocar no efeito" value={pad.mode} options={MODES} onChange={(mode) => update({ mode })} />
 
         <SwitchField
-          label="Loop"
-          description="Repete até desligar. Com loop, o pad passa a ser Toggle (um toque liga, outro desliga)."
+          label="Repetir"
+          description="Repete até desligar. Repetindo, o efeito passa a ser Liga-desliga (um toque liga, outro desliga)."
           checked={pad.loop}
           onChange={(loop) => update(loop && pad.mode === 'overlap' ? { loop, mode: 'toggle' } : { loop })}
         />
@@ -143,7 +143,7 @@ export function PadEditor() {
         />
         <div className="grid grid-cols-2 gap-4">
           <SliderField
-            label="Fade-in"
+            label="Entrada gradual"
             value={pad.fadeIn}
             min={LIMITS.padFade[0]}
             max={LIMITS.padFade[1]}
@@ -152,7 +152,7 @@ export function PadEditor() {
             onChange={(fadeIn) => update({ fadeIn })}
           />
           <SliderField
-            label="Fade-out (ao desligar)"
+            label="Saída gradual (ao desligar)"
             value={pad.fadeOut}
             min={LIMITS.padFade[0]}
             max={LIMITS.padFade[1]}

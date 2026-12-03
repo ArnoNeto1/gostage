@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FADER_RAMP, MICRO_FADE } from '../src/audio/constants'
-import { primeParam, rampTo, type RampableParam } from '../src/audio/ramp'
+import { primeParam, rampEqualPower, rampTo, type RampableParam } from '../src/audio/ramp'
 
 type Call = { op: 'cancel' | 'set' | 'ramp'; value?: number; time: number }
 
@@ -61,6 +61,44 @@ describe('rampTo (fades sem estalo)', () => {
     const other = new FakeParam(0.5)
     rampTo(other, -3, 1, 0)
     expect(other.calls[2].value).toBe(0)
+  })
+})
+
+describe('rampEqualPower (transição cruzada sem queda de volume)', () => {
+  const ramps = (param: FakeParam) => param.calls.filter((c) => c.op === 'ramp')
+
+  it('a faixa que sobe e a que desce somam sempre a mesma potência', () => {
+    const entra = new FakeParam(0)
+    const sai = new FakeParam(1)
+    rampEqualPower(entra, 1, 4, 10)
+    rampEqualPower(sai, 0, 4, 10)
+    const subida = ramps(entra)
+    const descida = ramps(sai)
+    expect(subida).toHaveLength(16)
+    subida.forEach((ponto, i) => {
+      expect(ponto.time).toBeCloseTo(descida[i].time)
+      expect((ponto.value ?? 0) ** 2 + (descida[i].value ?? 0) ** 2).toBeCloseTo(1, 6)
+    })
+    expect(subida.at(-1)).toMatchObject({ value: 1 })
+    expect(descida.at(-1)).toMatchObject({ value: 0 })
+  })
+
+  it('no meio cada uma está em 71% (−3 dB), não em 50% como na rampa linear', () => {
+    const entra = new FakeParam(0)
+    rampEqualPower(entra, 1, 4, 0)
+    const meio = ramps(entra)[7]
+    expect(meio.time).toBeCloseTo(2)
+    expect(meio.value).toBeCloseTo(Math.SQRT1_2, 6)
+  })
+
+  it('começa do valor atual (cancelar no meio não estala) e respeita os 20 ms mínimos', () => {
+    const param = new FakeParam(0.4)
+    const end = rampEqualPower(param, 0, 0, 3)
+    expect(param.calls.slice(0, 2)).toEqual([
+      { op: 'cancel', time: 3 },
+      { op: 'set', value: 0.4, time: 3 },
+    ])
+    expect(end).toBeCloseTo(3 + MICRO_FADE)
   })
 })
 

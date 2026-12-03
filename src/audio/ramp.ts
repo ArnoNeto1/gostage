@@ -30,6 +30,39 @@ export function rampTo(
   return now + dur
 }
 
+export type RampCurve = 'linear' | 'equalPower'
+
+/** Retas que formam a curva de potência constante (erro da aproximação < 0,2%). */
+const EQUAL_POWER_STEPS = 16
+
+/**
+ * Como `rampTo`, mas com curva de potência constante (seno ao subir, cosseno ao descer): numa
+ * transição cruzada, a faixa que sobe e a que desce somam sempre a mesma potência, sem o "buraco"
+ * de volume no meio da rampa linear (−3 dB). Feita de pequenas retas, então cancelar no meio
+ * continua sem estalo, do mesmo jeito que `rampTo`.
+ * @returns instante (relógio do AudioContext) em que a rampa termina.
+ */
+export function rampEqualPower(param: RampableParam, target: number, duration: number, now: number): number {
+  const safeTarget = Number.isFinite(target) ? Math.max(0, target) : 0
+  const dur = Math.max(Number.isFinite(duration) ? duration : 0, MICRO_FADE)
+  const from = param.value
+  param.cancelScheduledValues(now)
+  param.setValueAtTime(from, now)
+  const rising = safeTarget >= from
+  for (let i = 1; i <= EQUAL_POWER_STEPS; i++) {
+    const x = i / EQUAL_POWER_STEPS
+    const shape = rising ? Math.sin((x * Math.PI) / 2) : 1 - Math.cos((x * Math.PI) / 2)
+    const value = i === EQUAL_POWER_STEPS ? safeTarget : from + (safeTarget - from) * shape
+    param.linearRampToValueAtTime(value, now + dur * x)
+  }
+  return now + dur
+}
+
+/** Rampa com a curva pedida (linear para fades comuns; potência constante para transições cruzadas). */
+export function rampWith(curve: RampCurve, param: RampableParam, target: number, duration: number, now: number): number {
+  return curve === 'equalPower' ? rampEqualPower(param, target, duration, now) : rampTo(param, target, duration, now)
+}
+
 /** Define um valor na hora. SOMENTE para nós que ainda não estão soando (antes do play/start). */
 export function primeParam(param: RampableParam, value: number, now: number): void {
   param.cancelScheduledValues(now)

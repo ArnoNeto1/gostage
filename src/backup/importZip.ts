@@ -22,7 +22,7 @@ async function openZip(file: Blob): Promise<JSZip> {
     return await JSZip.loadAsync(await file.arrayBuffer(), { checkCRC32: true })
   } catch (err) {
     if (/crc32/i.test(errorText(err))) {
-      throw new BackupError('O backup está corrompido (algum arquivo se danificou na cópia). Copie-o de novo e tente outra vez.')
+      throw new BackupError('A cópia de segurança está corrompida (algum arquivo se danificou ao copiar). Copie-a de novo e tente outra vez.')
     }
     throw new BackupError('Não foi possível abrir: o arquivo não é um .zip ou está incompleto.')
   }
@@ -45,15 +45,15 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
   if (file.size === 0) throw new BackupError('O arquivo está vazio.')
   if (file.size > MAX_BACKUP_BYTES) throw new BackupError('O arquivo passa de 2 GB: grande demais para importar.')
 
-  onProgress?.('Abrindo o backup…')
+  onProgress?.('Abrindo a cópia…')
   const zip = await openZip(file)
   const found = findManifest(zip)
-  if (!found) throw new BackupError('Este arquivo não é um backup do StageCue.')
+  if (!found) throw new BackupError('Este arquivo não é uma cópia de segurança do StageCue.')
   let raw: unknown
   try {
     raw = JSON.parse(await found.entry.async('string'))
   } catch {
-    throw new BackupError('O índice do backup (stagecue.json) está danificado.')
+    throw new BackupError('O índice da cópia (stagecue.json) está danificado.')
   }
   const parsed = parseManifest(raw)
   if (!parsed.ok) throw new BackupError(parsed.error)

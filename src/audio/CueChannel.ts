@@ -2,8 +2,8 @@ import type { Cue } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, MAX_CUE_GAIN, MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
-import { autoEndFade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
-import { primeParam, rampTo } from './ramp'
+import { autoEndFade, followCrossfade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
+import { primeParam, rampTo, rampWith, type RampCurve } from './ramp'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
 
@@ -17,6 +17,8 @@ export interface ChannelHooks {
   onChange(channel: CueChannel): void
   onEnded(channel: CueChannel): void
   onError(channel: CueChannel, message: string): void
+  /** Hora de emendar na próxima (uma vez por disparo); `crossfade` = o que falta tocar. */
+  onFollow(channel: CueChannel, crossfade: number): void
 }
 
 export interface CueChannelOptions {
@@ -54,6 +56,9 @@ export class CueChannel {
   private readonly deck: SegmentDeck
   private trimOut: number | null
   private loopCrossfade: number
+  /** "Emendar na próxima": segundos antes do fim (0 = não emenda). */
+  private followSeconds: number
+  private followFired = false
   private duration: number
   private started = false
   /** O play() do elemento já resolveu (o áudio chegou a correr). */
@@ -72,7 +77,7 @@ export class CueChannel {
 
   constructor(opts: CueChannelOptions) {
     const { ctx, cue, registry } = opts
-    if (!cue.assetId) throw new Error('Cue sem arquivo de áudio')
+    if (!cue.assetId) throw new Error('Faixa sem arquivo de áudio')
     const assetId = cue.assetId
     this.id = `ch${++sequence}`
     this.cueId = cue.id
@@ -83,6 +88,7 @@ export class CueChannel {
     this.fadeOutDefault = cue.fadeOut
     this.trimOut = cue.trimOut
     this.loopCrossfade = opts.loopCrossfade
+    this.followSeconds = cue.autoFollow ? cue.autoFollowSeconds : 0
     this.ctx = ctx
     this.hooks = opts.hooks
     this.duration = registry.getDuration(assetId)
@@ -127,6 +133,7 @@ export class CueChannel {
     this.fadeOutDefault = cue.fadeOut
     this.trimOut = cue.trimOut
     this.loopCrossfade = loopCrossfade
+    this.followSeconds = cue.autoFollow ? cue.autoFollowSeconds : 0
     this.volume = clamp(cue.volume, 0, MAX_CUE_GAIN)
     primeParam(this.volumeGain.gain, this.volume, this.ctx.currentTime)
   }
@@ -136,7 +143,8 @@ export class CueChannel {
     return this.deck.ensureMain().then(() => undefined)
   }
 
-  async start(fadeIn: number): Promise<void> {
+  /** `curve` 'equalPower' nas transições cruzadas (a que sai usa a mesma curva, descendo). */
+  async start(fadeIn: number, curve: RampCurve = 'linear'): Promise<void> {
     if (this.started || this.dead) return
     this.started = true
     this.startedAt = Date.now()
@@ -153,7 +161,7 @@ export class CueChannel {
       if (this.status !== 'loading') return
       this.status = 'playing'
       // Ganho 0 até o play() resolver; só então a rampa sobe — sem estalo mesmo entrando no refrão.
-      rampTo(this.fadeGain.gain, 1, fadeIn, this.ctx.currentTime)
+      rampWith(curve, this.fadeGain.gain, 1, fadeIn, this.ctx.currentTime)
       this.hooks.onChange(this)
     } catch (err) {
       this.fail(err)
@@ -266,7 +274,7 @@ export class CueChannel {
   }
 
   /** Fade-out e fim. Se já está em fade, só encurta (nunca alonga). */
-  fadeOut(duration: number, kind: FadeKind = 'manual'): void {
+  fadeOut(duration: number, kind: FadeKind = 'manual', curve: RampCurve = 'linear'): void {
     if (this.dead || this.status === 'stopping') return
     if (this.status === 'loading' || this.status === 'paused') {
       this.stop()
@@ -278,7 +286,7 @@ export class CueChannel {
       if (kind === 'manual') this.fadeKind = 'manual'
       return
     }
-    const end = rampTo(this.fadeGain.gain, 0, duration, now)
+    const end = rampWith(curve, this.fadeGain.gain, 0, duration, now)
     this.fadeEndsAt = end
     this.fadeKind = kind === 'manual' || this.fadeKind === 'manual' ? 'manual' : 'auto'
     this.status = 'fading'
@@ -317,6 +325,15 @@ export class CueChannel {
     if (this.deck.ended) {
       this.finish()
       return
+    }
+    // Emendar na próxima: avisa uma vez. Fade do operador (botão Abaixar, Abaixar tudo, transição)
+    // cancela a emenda; o fade automático do fim do corte não.
+    if (!this.followFired && (this.status === 'playing' || this.fadeKind === 'auto')) {
+      const crossfade = followCrossfade(this.followSeconds, region.length, remaining)
+      if (crossfade !== null) {
+        this.followFired = true
+        this.hooks.onFollow(this, Math.max(crossfade, MICRO_FADE))
+      }
     }
     if (!this.endFadeStarted && this.status === 'playing') {
       const fade = autoEndFade(region, this.trimOut, this.duration, this.fadeOutDefault)

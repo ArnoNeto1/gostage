@@ -103,7 +103,7 @@ export function CueListPanel() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
         <h2 className="font-display text-2xl font-semibold">Roteiro do evento</h2>
         <span className="text-sm text-dim">
-          {cues.length === 1 ? '1 cue' : `${cues.length} cues`}, {formatDuration(totalSeconds)} no total
+          {cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, {formatDuration(totalSeconds)} no total
         </span>
         {!live && (
           <div className="ml-auto flex items-center gap-2">

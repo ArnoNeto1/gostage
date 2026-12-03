@@ -56,8 +56,11 @@ export function NowPlaying() {
   )
 }
 
+const fadeHint = (seconds: number): string => `Abaixa até sumir em ${seconds.toLocaleString('pt-BR')} s`
+
 function ChannelItem({ channel }: { channel: ChannelInfo }) {
   const engine = AudioEngine.get()
+  const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
   const countdownRef = useRef<HTMLSpanElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
   useChannelTimeline(channel.id, channel.loop, { countdown: countdownRef, fill: fillRef })
@@ -102,8 +105,8 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
           className="min-w-0 flex-1"
         />
         <span className="w-10 text-right font-mono text-xs tabular-nums text-dim">{Math.round(channel.volume * 100)}%</span>
-        <TextButton tone="warn" onClick={() => engine.fadeOutChannel(channel.id)}>
-          Fade
+        <TextButton tone="warn" title={fadeHint(manualFade)} onClick={() => engine.fadeOutChannel(channel.id)}>
+          Abaixar
         </TextButton>
         <IconButton label={`Parar ${channel.name}`} tone="stop" onClick={() => engine.stopChannel(channel.id)}>
           <Square size={14} fill="currentColor" aria-hidden />
@@ -134,7 +137,7 @@ function PadItem({ pad, voices }: { pad: Pad; voices: number }) {
         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
         <span className="min-w-0 flex-1 truncate font-display text-lg font-semibold">{pad.name}</span>
         <span className="text-xs text-dim">
-          Pad {pad.bank}
+          Efeito {pad.bank}
           {padHotkey(pad.slot)}
           {voices > 1 ? `, ${voices} vozes` : ''}
         </span>
@@ -158,8 +161,8 @@ function PadItem({ pad, voices }: { pad: Pad; voices: number }) {
           className="min-w-0 flex-1"
         />
         <span className="w-10 text-right font-mono text-xs tabular-nums text-dim">{Math.round(volume * 100)}%</span>
-        <TextButton tone="warn" onClick={() => engine.fadeOutPad(pad.id, manualFade)}>
-          Fade
+        <TextButton tone="warn" title={fadeHint(manualFade)} onClick={() => engine.fadeOutPad(pad.id, manualFade)}>
+          Abaixar
         </TextButton>
         <IconButton label={`Parar ${pad.name}`} tone="stop" onClick={() => engine.stopPad(pad.id)}>
           <Square size={14} fill="currentColor" aria-hidden />

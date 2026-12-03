@@ -93,6 +93,31 @@ describe('GO', () => {
   })
 })
 
+describe('Emendar na próxima', () => {
+  it('perto do fim, a seguinte entra sozinha em transição cruzada e a seleção avança', () => {
+    useUiStore.setState({ selectedCueId: 'b' }) // depois do TOCAR em A, a próxima é B
+    expect(controller.followNext('a', 'ch-a', 5)).toBe(true)
+    expect(played).toEqual(['B'])
+    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 5 })
+    expect(selected()).toBe('c')
+  })
+
+  it('não emenda se o operador mudou a próxima, nem depois da última faixa', () => {
+    useUiStore.setState({ selectedCueId: 'c' })
+    expect(controller.followNext('a', 'ch-a', 5)).toBe(false)
+    useUiStore.setState({ selectedCueId: null })
+    expect(controller.followNext('c', 'ch-c', 5)).toBe(false)
+    expect(played).toEqual([])
+  })
+
+  it('TOCAR apertado junto com a emenda não pula duas faixas', () => {
+    controller.go()
+    expect(controller.followNext('a', 'ch-a', 5)).toBe(false)
+    expect(played).toEqual(['A'])
+    expect(selected()).toBe('b')
+  })
+})
+
 describe('pads pelo teclado', () => {
   it('a tecla dispara o pad daquele slot no banco à mostra', () => {
     const triggered: string[] = []

@@ -35,13 +35,13 @@ const TRANSITIONS: ReadonlyArray<ChoiceOption<TransitionMode>> = [
   },
   {
     value: 'fadeOutOthers',
-    title: 'Fade out anterior',
-    description: 'As outras cues do roteiro saem, cada uma com o próprio fade-out.',
+    title: 'Abaixar as anteriores',
+    description: 'As outras faixas do roteiro saem, cada uma com a própria saída gradual.',
     icon: <TrendingDown size={18} aria-hidden />,
   },
   {
     value: 'crossfade',
-    title: 'Crossfade',
+    title: 'Transição cruzada',
     description: 'Esta entra enquanto as outras saem, no mesmo tempo.',
     icon: <ArrowRightLeft size={18} aria-hidden />,
   },
@@ -66,13 +66,13 @@ export function CueEditor() {
 
   return (
     <Modal
-      title="Editar cue"
+      title="Editar faixa"
       onClose={close}
       footer={
         <>
           <ConfirmButton
             icon={<Trash size={15} aria-hidden />}
-            label="Excluir cue"
+            label="Excluir faixa"
             confirmLabel="Confirmar exclusão"
             onConfirm={() => {
               close()
@@ -94,12 +94,12 @@ export function CueEditor() {
           <Field label="Nome">
             <input value={cue.name} onChange={(e) => update({ name: e.target.value })} className={textInputClass} />
           </Field>
-          <Field label="Nota de deixa" hint="Aparece em destaque na linha da cue durante o evento.">
+          <Field label="Nota de deixa" hint="Aparece em destaque na linha da faixa durante o evento.">
             <textarea
               value={cue.note}
               rows={3}
               onChange={(e) => update({ note: e.target.value })}
-              placeholder="Ex.: soltar quando o diretor chamar o 9º ano B e deixar em loop"
+              placeholder="Ex.: soltar quando o diretor chamar o 9º ano B e deixar repetindo"
               className={`${textInputClass} resize-y`}
             />
           </Field>
@@ -129,7 +129,7 @@ export function CueEditor() {
           />
           <div className="grid grid-cols-2 gap-4">
             <SliderField
-              label="Fade-in"
+              label="Entrada gradual"
               value={cue.fadeIn}
               min={LIMITS.fadeIn[0]}
               max={LIMITS.fadeIn[1]}
@@ -138,7 +138,7 @@ export function CueEditor() {
               onChange={(fadeIn) => update({ fadeIn })}
             />
             <SliderField
-              label="Fade-out"
+              label="Saída gradual"
               value={cue.fadeOut}
               min={LIMITS.fadeOut[0]}
               max={LIMITS.fadeOut[1]}
@@ -148,26 +148,49 @@ export function CueEditor() {
             />
           </div>
           <SwitchField
-            label="Loop contínuo"
+            label="Repetir sem parar"
             description="Repete sem parar, com emenda suave. Bom para fundo de chamada de alunos."
             checked={cue.loop}
             onChange={(loop) => update({ loop })}
           />
           <ChoiceCards
-            legend="Ao disparar esta cue"
+            legend="Ao tocar esta faixa"
             value={cue.transition}
             options={TRANSITIONS}
             onChange={(transition) => update({ transition })}
           />
           {cue.transition === 'crossfade' && (
             <SliderField
-              label="Duração do crossfade"
+              label="Duração da transição cruzada"
               value={cue.crossfadeDuration}
               min={LIMITS.crossfade[0]}
               max={LIMITS.crossfade[1]}
               step={0.5}
               format={formatSeconds}
               onChange={(crossfadeDuration) => update({ crossfadeDuration })}
+            />
+          )}
+          <SwitchField
+            label="Emendar na próxima"
+            description={
+              cue.loop
+                ? 'Faixa que repete não termina: desligue o Repetir para emendar.'
+                : 'Perto do fim, a próxima faixa do roteiro entra sozinha, em transição cruzada (só se ela ainda for a próxima).'
+            }
+            checked={cue.autoFollow && !cue.loop}
+            disabled={cue.loop}
+            onChange={(autoFollow) => update({ autoFollow })}
+          />
+          {cue.autoFollow && !cue.loop && (
+            <SliderField
+              label="Duração da transição ao emendar"
+              hint="A próxima entra quando falta este tempo para acabar."
+              value={cue.autoFollowSeconds}
+              min={LIMITS.autoFollow[0]}
+              max={LIMITS.autoFollow[1]}
+              step={1}
+              format={formatSeconds}
+              onChange={(autoFollowSeconds) => update({ autoFollowSeconds })}
             />
           )}
         </div>
@@ -222,15 +245,15 @@ function TrimSection({ cue, update }: { cue: Cue; update: Update }) {
     <fieldset className="flex flex-col gap-2 rounded-lg border border-line p-3">
       <legend className="px-1 text-sm font-semibold text-dim">Trecho que toca</legend>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-12 text-sm text-dim">Início</span>
-        <TimeInput ariaLabel="Início do trecho (Trim In)" value={cue.trimIn} onCommit={(v) => update({ trimIn: v ?? 0 })} />
+        <span className="w-14 text-sm text-dim">Começo</span>
+        <TimeInput ariaLabel="Começo do trecho" value={cue.trimIn} onCommit={(v) => update({ trimIn: v ?? 0 })} />
         <TextButton disabled={!audible} title="Usa o ponto que está tocando agora" onClick={() => markHere('in')}>
           Marcar aqui
         </TextButton>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-12 text-sm text-dim">Fim</span>
-        <TimeInput ariaLabel="Fim do trecho (Trim Out)" value={cue.trimOut} placeholder="até o fim" onCommit={(v) => update({ trimOut: v })} />
+        <span className="w-14 text-sm text-dim">Fim</span>
+        <TimeInput ariaLabel="Fim do trecho" value={cue.trimOut} placeholder="até o fim" onCommit={(v) => update({ trimOut: v })} />
         <TextButton disabled={!audible} title="Usa o ponto que está tocando agora" onClick={() => markHere('out')}>
           Marcar aqui
         </TextButton>
@@ -241,7 +264,7 @@ function TrimSection({ cue, update }: { cue: Cue; update: Update }) {
       </p>
       <div className="flex flex-wrap gap-2 pt-1">
         <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'start')}>
-          Ouvir o início
+          Ouvir o começo
         </TextButton>
         <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => engine.previewCue(cue, 'end')}>
           Ouvir o final

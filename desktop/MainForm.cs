@@ -77,7 +77,9 @@ internal sealed class MainForm : Form
         {
             var dataFolder = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
-            var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder);
+            // Menus e mensagens do próprio motor (WebView2) em português.
+            var options = new CoreWebView2EnvironmentOptions { Language = "pt-BR" };
+            var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder, options);
             await _web.EnsureCoreWebView2Async(environment);
         }
         catch (WebView2RuntimeNotFoundException)

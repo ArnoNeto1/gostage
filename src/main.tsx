@@ -20,6 +20,7 @@ import { useUiStore } from './store/uiStore'
 connectEngineToStores()
 startAutosave()
 controller.startSelectionSync()
+controller.startAutoFollow()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()

@@ -18,29 +18,29 @@ export function ShortcutsDialog() {
     <Modal title="Atalhos e travas de segurança" onClose={close} footer={<p className="text-sm text-faint">F1 ou ? abre este guia.</p>}>
       <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
         <Group title="Roteiro e emergência">
-          <Row keys={['Espaço']}>GO: toca a cue selecionada e já seleciona a próxima</Row>
-          <Row keys={['↑', '↓']}>Escolhe a próxima cue, sem tocar</Row>
-          <Row keys={['F']}>Fade All: tudo some em {formatSeconds(settings.fadeAllDuration)}</Row>
+          <Row keys={['Espaço']}>Tocar: toca a faixa selecionada e já seleciona a próxima</Row>
+          <Row keys={['↑', '↓']}>Escolhe a próxima faixa, sem tocar</Row>
+          <Row keys={['F']}>Abaixar tudo: tudo some em {formatSeconds(settings.fadeAllDuration)}</Row>
           <Row keys={['D']}>
             {settings.duckMode === 'push'
-              ? 'Ducking: segure para abaixar a música durante a fala; soltou, ela volta'
-              : 'Ducking: abaixa a música para a fala; aperte de novo para voltar'}
+              ? 'Microfone: segure para abaixar a música durante a fala; soltou, ela volta'
+              : 'Microfone: abaixa a música para a fala; aperte de novo para voltar'}
           </Row>
-          <Row keys={['Shift', 'Esc']}>PANIC: corta todo o som na hora</Row>
+          <Row keys={['Shift', 'Esc']}>Parar tudo: corta todo o som na hora</Row>
         </Group>
-        <Group title="Pads do banco à mostra">
-          <Row keys={['1', '…', '9', '0', 'Q', 'W']}>Os 12 pads, na ordem da grade</Row>
+        <Group title="Efeitos do banco à mostra">
+          <Row keys={['1', '…', '9', '0', 'Q', 'W']}>Os 12 efeitos, na ordem da grade</Row>
           <Row keys={['Num 1', '…', 'Num 0']}>Teclado numérico: os 10 primeiros</Row>
-          <Row keys={['Mouse']}>O pad dispara ao apertar o botão, sem esperar soltar</Row>
+          <Row keys={['Mouse']}>O efeito toca ao apertar o botão, sem esperar soltar</Row>
         </Group>
       </div>
       <section className="mt-6">
         <h3 className="mb-2 font-display text-lg font-semibold text-dim">Travas de segurança</h3>
         <ul className="flex list-disc flex-col gap-1.5 pl-5 text-ink marker:text-faint">
-          <li>Enquanto você digita num campo ou com uma janela aberta, os atalhos não agem. Só o PANIC funciona sempre.</li>
-          <li>Segurar uma tecla não repete o disparo.</li>
-          <li>Dois toques no GO em menos de {doubleTap} s disparam uma cue só.</li>
-          <li>Esc sozinho não faz nada: o PANIC exige o Shift junto.</li>
+          <li>Enquanto você digita num campo ou com uma janela aberta, os atalhos não agem. Só o Parar tudo funciona sempre.</li>
+          <li>Segurar uma tecla não toca de novo.</li>
+          <li>Dois toques no Tocar em menos de {doubleTap} s tocam uma faixa só.</li>
+          <li>Esc sozinho não faz nada: o Parar tudo exige o Shift junto.</li>
           <li>Ao vivo, a edição fica travada. Para voltar a editar, segure o botão &quot;Segure para editar&quot; por 1 s.</li>
           <li>Ao vivo, mudar a posição de uma faixa que está tocando exige Alt + clique na barra.</li>
           <li>Teclas com Ctrl, Alt ou Cmd ficam com o navegador.</li>

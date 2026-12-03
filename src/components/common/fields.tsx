@@ -53,16 +53,18 @@ interface SwitchFieldProps {
   description: string
   checked: boolean
   onChange: (checked: boolean) => void
+  disabled?: boolean
 }
 
-export function SwitchField({ label, description, checked, onChange }: SwitchFieldProps) {
+export function SwitchField({ label, description, checked, onChange, disabled }: SwitchFieldProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="flex items-center justify-between gap-3 rounded-lg border border-line p-2.5 text-left hover:border-line-strong"
+      className="flex items-center justify-between gap-3 rounded-lg border border-line p-2.5 text-left hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
     >
       <span>
         <span className="block text-sm font-semibold">{label}</span>
@@ -180,7 +182,7 @@ export function AudioFileField({
       {long && (
         <p className="flex items-start gap-1.5 text-xs text-warn">
           <TriangleExclamationPoint size={14} className="mt-px shrink-0" aria-hidden />
-          Áudio longo para um pad: ocupa cerca de {megabytes} MB de memória. Para trilhas, prefira o roteiro.
+          Áudio longo para um efeito: ocupa cerca de {megabytes} MB de memória. Para trilhas, prefira o roteiro.
         </p>
       )}
     </div>

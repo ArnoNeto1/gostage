@@ -51,6 +51,37 @@ export function go(): boolean {
   return true
 }
 
+/**
+ * "Emendar na próxima": perto do fim de uma faixa com a opção ligada, o motor avisa e a faixa
+ * seguinte do roteiro entra sozinha, em transição cruzada. É um TOCAR automático, com as mesmas
+ * travas: só vale se a seguinte ainda for a selecionada (o operador não mudou o plano) e respeita
+ * a trava de toque duplo (TOCAR apertado junto com a emenda não pula duas faixas).
+ */
+export function followNext(fromCueId: string, fromChannelId: string, crossfade: number): boolean {
+  const list = currentCues()
+  const index = list.findIndex((c) => c.id === fromCueId)
+  const next = index >= 0 ? list[index + 1] : undefined
+  if (!next || useUiStore.getState().selectedCueId !== next.id) return false
+  if (!goGuard('go')) return false
+  const afterNext = index + 2 < list.length ? list[index + 2].id : null
+  if (!next.assetId) {
+    engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
+    selectCue(afterNext)
+    return false
+  }
+  if (engine().playCue(next, { from: fromChannelId, crossfade }) === null) return false
+  selectCue(afterNext)
+  return true
+}
+
+/** Liga a emenda automática do motor ao roteiro. Retorna a função que desliga. */
+export function startAutoFollow(): () => void {
+  engine().setFollowHandler((cueId, channelId, crossfade) => {
+    followNext(cueId, channelId, crossfade)
+  })
+  return () => engine().setFollowHandler(null)
+}
+
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
 export function playNow(cue: Cue): void {
   engine().playCue(cue)

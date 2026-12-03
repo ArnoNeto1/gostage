@@ -45,6 +45,13 @@ describe('normalização', () => {
     expect(normalizeCue(createCue({ trimIn: 5, trimOut: 60 })).trimOut).toBe(60)
   })
 
+  it('cue: emenda na próxima entre 1 e 12 s; evento antigo (sem o campo) não emenda', () => {
+    expect(normalizeCue(createCue({ autoFollowSeconds: 30 })).autoFollowSeconds).toBe(12)
+    expect(normalizeCue(createCue({ autoFollowSeconds: 0 })).autoFollowSeconds).toBe(1)
+    const antigo = sanitizeProject({ id: 'p1', name: 'Formatura', cues: [{ id: 'c1', name: 'Entrada' }] })
+    expect(antigo?.cues[0]).toMatchObject({ autoFollow: false, autoFollowSeconds: 6 })
+  })
+
   it('settings: ducking entre 0 e 100%', () => {
     const settings = normalizeSettings({ ...createProject('x').settings, duckLevel: 5, masterVolume: -1 })
     expect(settings.duckLevel).toBe(1)

@@ -15,7 +15,7 @@ function Kbd({ children }: { children: ReactNode }) {
 const baseButton =
   'flex h-14 items-center gap-3 rounded-lg border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-35'
 
-/** DUCKING / MIC, FADE ALL e PANIC — os três botões de emergência do operador. */
+/** MICROFONE, ABAIXAR TUDO e PARAR TUDO — os três botões de emergência do operador. */
 export function TransportControls() {
   const ready = usePlaybackStore((s) => s.engine.ready)
   const ducked = usePlaybackStore((s) => s.engine.duckActive)
@@ -53,9 +53,10 @@ export function TransportControls() {
       >
         <Mic size={22} aria-hidden />
         <span className="flex flex-col leading-tight">
-          <span className="font-display text-lg font-bold tracking-wide">DUCKING / MIC</span>
+          <span className="font-display text-lg font-bold tracking-wide">MICROFONE</span>
           <span className="flex items-center gap-1.5 text-xs">
-            {push ? 'Segure' : ducked ? 'Trilhas em' : 'Abaixa trilhas para'} {Math.round(duckLevel * 100)}% <Kbd>D</Kbd>
+            {push ? 'Segure para abaixar a' : ducked ? 'Trilhas em' : 'Abaixa as trilhas para'} {Math.round(duckLevel * 100)}%{' '}
+            <Kbd>D</Kbd>
           </span>
         </span>
       </button>
@@ -68,7 +69,7 @@ export function TransportControls() {
       >
         <TrendingDown size={22} aria-hidden className="text-warn" />
         <span className="flex flex-col leading-tight">
-          <span className="font-display text-lg font-bold tracking-wide">FADE ALL</span>
+          <span className="font-display text-lg font-bold tracking-wide">ABAIXAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-dim">
             Tudo some em {fadeSeconds.toLocaleString('pt-BR')} s <Kbd>F</Kbd>
           </span>
@@ -83,9 +84,9 @@ export function TransportControls() {
       >
         <OctagonX size={22} aria-hidden />
         <span className="flex flex-col leading-tight">
-          <span className="font-display text-lg font-bold tracking-wide">PANIC / STOP ALL</span>
+          <span className="font-display text-lg font-bold tracking-wide">PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-white/85">
-            Para tudo agora <Kbd>Shift + Esc</Kbd>
+            Corta todo o som agora <Kbd>Shift + Esc</Kbd>
           </span>
         </span>
       </button>

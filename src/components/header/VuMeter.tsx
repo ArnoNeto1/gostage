@@ -176,8 +176,8 @@ export function VuMeter() {
   return (
     <div className="flex min-w-0 flex-1 items-center gap-3">
       <div className="flex flex-col gap-[3px] pb-3 font-mono text-[10px] font-medium leading-none text-faint" aria-hidden>
-        <span className="flex h-[13px] items-center">L</span>
-        <span className="flex h-[13px] items-center">R</span>
+        <span className="flex h-[13px] items-center" title="Esquerdo">E</span>
+        <span className="flex h-[13px] items-center" title="Direito">D</span>
       </div>
       <canvas ref={canvasRef} className="h-[44px] min-w-[140px] flex-1" role="img" aria-label="Medidor de nível estéreo" />
       <div className="flex flex-col gap-1">
@@ -187,7 +187,7 @@ export function VuMeter() {
           title="O sinal está batendo no teto: abaixe o volume"
           className="rounded px-1.5 py-0.5 text-center font-mono text-[10px] font-bold text-faint ring-1 ring-line data-[on=true]:bg-stop data-[on=true]:text-white data-[on=true]:ring-stop"
         >
-          CLIP
+          PICO
         </span>
         <span
           ref={limitRef}
@@ -195,7 +195,7 @@ export function VuMeter() {
           title="O limitador está segurando picos"
           className="rounded px-1.5 py-0.5 text-center font-mono text-[10px] font-bold text-faint ring-1 ring-line data-[on=true]:bg-warn data-[on=true]:text-base data-[on=true]:ring-warn"
         >
-          LIM
+          LIMITE
         </span>
       </div>
       <div className="flex w-16 flex-col items-center leading-none" aria-live="off">

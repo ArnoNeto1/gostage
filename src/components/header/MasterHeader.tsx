@@ -86,14 +86,14 @@ function MasterFader() {
   const db = volume > 0 ? 20 * Math.log10(volume) : Number.NEGATIVE_INFINITY
   return (
     <label className="flex shrink-0 items-center gap-3">
-      <span className="font-display text-base font-semibold text-dim">Master</span>
+      <span className="font-display text-base font-semibold text-dim">Geral</span>
       <input
         type="range"
         min={0}
         max={1}
         step={0.01}
         value={volume}
-        aria-label="Volume master"
+        aria-label="Volume geral"
         onChange={(event) => update({ masterVolume: Number(event.target.value) })}
         className="w-24"
       />

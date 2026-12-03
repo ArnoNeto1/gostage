@@ -106,7 +106,19 @@ export function buildPreviewCue(cue: Cue, part: 'start' | 'end', seconds: number
     transition: 'overlap',
     fadeIn: 0,
     fadeOut: 0.5,
+    autoFollow: false,
   }
+}
+
+/**
+ * "Emendar na próxima": a próxima faixa entra quando faltam `seconds` (limitado à metade da
+ * região) e a transição cruzada dura o que ainda falta tocar. Retorna essa duração, ou `null`
+ * se ainda não é hora (ou se não dá para saber o fim).
+ */
+export function followCrossfade(seconds: number, regionLength: number, remaining: number): number | null {
+  if (!(seconds > 0) || !(regionLength > 0) || !Number.isFinite(regionLength) || !Number.isFinite(remaining)) return null
+  const lead = Math.min(seconds, regionLength / 2)
+  return remaining <= lead ? Math.max(0, remaining) : null
 }
 
 /**

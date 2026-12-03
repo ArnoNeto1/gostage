@@ -101,8 +101,8 @@ function sanitizeEntry(raw: unknown): BackupAssetEntry | null {
   }
 }
 
-const NOT_A_BACKUP = 'Este arquivo não é um backup do StageCue.'
-const TOO_NEW = 'Este backup foi feito por uma versão mais nova do StageCue. Atualize o app para importá-lo.'
+const NOT_A_BACKUP = 'Este arquivo não é uma cópia de segurança do StageCue.'
+const TOO_NEW = 'Esta cópia foi feita por uma versão mais nova do StageCue. Atualize o app para importá-la.'
 
 /** Valida o manifesto lido do zip. Mensagens de erro já prontas para o operador. */
 export function parseManifest(raw: unknown): ManifestResult {
@@ -116,10 +116,10 @@ export function parseManifest(raw: unknown): ManifestResult {
     return { ok: false, error: TOO_NEW }
   }
   const project = sanitizeProject(rawProject)
-  if (!project) return { ok: false, error: 'O evento dentro do backup está danificado.' }
+  if (!project) return { ok: false, error: 'O evento dentro da cópia está danificado.' }
 
   const list = Array.isArray(raw.assets) ? raw.assets : []
-  if (list.length > MAX_ASSETS) return { ok: false, error: 'O backup tem áudios demais para um evento.' }
+  if (list.length > MAX_ASSETS) return { ok: false, error: 'A cópia tem áudios demais para um evento.' }
   const seen = new Set<string>()
   const assets: BackupAssetEntry[] = []
   for (const item of list) {

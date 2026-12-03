@@ -29,7 +29,7 @@ export async function buildBackupZip(
     const percent = Math.floor(meta.percent)
     if (percent === lastPercent) return
     lastPercent = percent
-    onProgress?.(`Montando o backup… ${percent}%`)
+    onProgress?.(`Montando a cópia… ${percent}%`)
   })
 }
 
@@ -42,7 +42,7 @@ export async function exportProjectZip(projectId: string, onProgress?: BackupPro
   const records = (await getProjectAssets(projectId)).filter((record) => used.has(record.id))
   const total = records.reduce((sum, record) => sum + record.blob.size, 0)
   if (total > MAX_BACKUP_BYTES) {
-    throw new BackupError('Os áudios deste evento passam de 2 GB: o backup ficaria grande demais para o navegador montar.')
+    throw new BackupError('Os áudios deste evento passam de 2 GB: a cópia de segurança ficaria grande demais para montar.')
   }
   return buildBackupZip(project, records, onProgress)
 }
@@ -84,7 +84,7 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
     try {
       const handle = await picker.call(window, {
         suggestedName: fileName,
-        types: [{ description: 'Backup do StageCue', accept: { 'application/zip': ['.zip'] } }],
+        types: [{ description: 'Cópia de segurança do StageCue', accept: { 'application/zip': ['.zip'] } }],
       })
       return { description: handle.name, save: (blob) => writeToHandle(handle, blob) }
     } catch (err) {

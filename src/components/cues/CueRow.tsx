@@ -1,6 +1,19 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowRightLeft, Check, Copy, GripVertical, Pause, Pencil, Play, Repeat, Square, Trash, TrendingDown } from 'lucide-react'
+import {
+  ArrowRightLeft,
+  Check,
+  Copy,
+  CornerRightDown,
+  GripVertical,
+  Pause,
+  Pencil,
+  Play,
+  Repeat,
+  Square,
+  Trash,
+  TrendingDown,
+} from 'lucide-react'
 import { memo, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion } from '../../audio/decisions'
@@ -24,7 +37,7 @@ const STATUS_LABEL: Record<RowStatus, string> = {
   noAudio: 'Sem áudio',
   loading: 'Carregando',
   playing: 'Tocando',
-  fading: 'Em fade',
+  fading: 'Abaixando',
   paused: 'Pausada',
   played: 'Já tocada',
 }
@@ -181,10 +194,15 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
         {tagLabel}
       </span>
-      {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Loop</Badge>}
-      {cue.transition === 'fadeOutOthers' && <Badge icon={<TrendingDown size={12} aria-hidden />}>Fade out anterior</Badge>}
+      {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Repetir</Badge>}
+      {cue.autoFollow && !cue.loop && (
+        <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(cue.autoFollowSeconds)}</Badge>
+      )}
+      {cue.transition === 'fadeOutOthers' && (
+        <Badge icon={<TrendingDown size={12} aria-hidden />}>Abaixar as anteriores</Badge>
+      )}
       {cue.transition === 'crossfade' && (
-        <Badge icon={<ArrowRightLeft size={12} aria-hidden />}>Crossfade {seconds(cue.crossfadeDuration)}</Badge>
+        <Badge icon={<ArrowRightLeft size={12} aria-hidden />}>Transição cruzada {seconds(cue.crossfadeDuration)}</Badge>
       )}
       {cue.volume !== 1 && <Badge>{Math.round(cue.volume * 100)}%</Badge>}
       {trimmed && (
@@ -213,16 +231,16 @@ function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
           <Play size={16} aria-hidden />
         </IconButton>
       )}
-      <IconButton label="Editar cue" onClick={() => useUiStore.getState().openEditor(cue.id)}>
+      <IconButton label="Editar faixa" onClick={() => useUiStore.getState().openEditor(cue.id)}>
         <Pencil size={16} aria-hidden />
       </IconButton>
-      <IconButton label="Duplicar cue" onClick={() => store().duplicateCue(cue.id)}>
+      <IconButton label="Duplicar faixa" onClick={() => store().duplicateCue(cue.id)}>
         <Copy size={16} aria-hidden />
       </IconButton>
       <ConfirmButton
         iconOnly
         icon={<Trash size={15} aria-hidden />}
-        label="Excluir cue"
+        label="Excluir faixa"
         confirmLabel="Excluir?"
         onConfirm={() => store().removeCue(cue.id)}
       />
@@ -275,14 +293,18 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
         >
           {paused ? <Play size={18} aria-hidden /> : <Pause size={18} aria-hidden />}
         </IconButton>
-        <TextButton tone="warn" onClick={() => engine.fadeOutChannel(channel.id)}>
-          Fade {seconds(manualFade)}
+        <TextButton
+          tone="warn"
+          title={`Abaixa até sumir em ${seconds(manualFade)}`}
+          onClick={() => engine.fadeOutChannel(channel.id)}
+        >
+          Abaixar {seconds(manualFade)}
         </TextButton>
         <IconButton label="Parar" tone="stop" onClick={() => engine.stopChannel(channel.id)}>
           <Square size={15} fill="currentColor" aria-hidden />
         </IconButton>
         <IconButton
-          label={channel.loop ? 'Desligar loop' : 'Ligar loop'}
+          label={channel.loop ? 'Parar de repetir' : 'Repetir'}
           active={channel.loop}
           onClick={() => engine.setChannelLoop(channel.id, !channel.loop)}
         >

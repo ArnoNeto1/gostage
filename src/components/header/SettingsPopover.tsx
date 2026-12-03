@@ -94,7 +94,7 @@ function SettingsPanel() {
   if (!settings) return null
 
   const duckModes: Array<[DuckMode, string]> = [
-    ['toggle', 'Alternar'],
+    ['toggle', 'Aperta liga, aperta desliga'],
     ['push', 'Segurar'],
   ]
 
@@ -139,8 +139,12 @@ function SettingsPanel() {
         )}
       </Section>
 
-      <Section title="Ducking">
-        <div role="radiogroup" aria-label="Como o ducking funciona" className="grid grid-cols-2 gap-1 rounded-lg bg-base p-1">
+      <Section title="Microfone (abaixar trilhas)">
+        <div
+          role="radiogroup"
+          aria-label="Como o botão Microfone funciona"
+          className="grid grid-cols-2 gap-1 rounded-lg bg-base p-1"
+        >
           {duckModes.map(([mode, label]) => (
             <button
               key={mode}
@@ -148,7 +152,7 @@ function SettingsPanel() {
               role="radio"
               aria-checked={settings.duckMode === mode}
               onClick={() => update({ duckMode: mode })}
-              className={`rounded-md py-1.5 text-sm font-medium ${
+              className={`rounded-md px-2 py-1.5 text-sm leading-tight font-medium ${
                 settings.duckMode === mode ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
               }`}
             >
@@ -167,9 +171,9 @@ function SettingsPanel() {
         />
       </Section>
 
-      <Section title="Fades">
+      <Section title="Tempos">
         <SliderRow
-          label="Fade All"
+          label="Abaixar tudo"
           value={settings.fadeAllDuration}
           min={LIMITS.fadeAll[0]}
           max={10}
@@ -178,7 +182,7 @@ function SettingsPanel() {
           onChange={(fadeAllDuration) => update({ fadeAllDuration })}
         />
         <SliderRow
-          label="Botão Fade de cada cue"
+          label="Botão Abaixar de cada faixa"
           value={settings.manualFadeOut}
           min={LIMITS.manualFadeOut[0]}
           max={8}
@@ -187,7 +191,7 @@ function SettingsPanel() {
           onChange={(manualFadeOut) => update({ manualFadeOut })}
         />
         <SliderRow
-          label="Emenda das cues em loop"
+          label="Emenda das faixas que repetem"
           value={settings.loopCrossfade}
           min={0}
           max={3}

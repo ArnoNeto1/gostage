@@ -6,7 +6,7 @@ import { createAndOpenProject } from '../services/projectService'
 import { useProjectStore } from '../store/projectStore'
 import { renderAplausos, renderEncerramento, renderEntrada, renderFanfarra, renderFundo, renderSino } from './synth'
 
-export const DEMO_NAME = 'Demo do StageCue'
+export const DEMO_NAME = 'Demonstração do StageCue'
 
 interface DemoSound {
   file: string
@@ -15,7 +15,7 @@ interface DemoSound {
 
 const CUES: readonly (DemoSound & { cue: Partial<Cue> })[] = [
   {
-    file: 'Entrada dos formandos (demo).wav',
+    file: 'Entrada dos formandos (demonstração).wav',
     render: renderEntrada,
     cue: {
       name: 'Entrada dos formandos',
@@ -26,7 +26,7 @@ const CUES: readonly (DemoSound & { cue: Partial<Cue> })[] = [
     },
   },
   {
-    file: 'Fundo da chamada (demo).wav',
+    file: 'Fundo da chamada (demonstração).wav',
     render: renderFundo,
     cue: {
       name: 'Fundo da chamada dos alunos',
@@ -34,11 +34,11 @@ const CUES: readonly (DemoSound & { cue: Partial<Cue> })[] = [
       loop: true,
       transition: 'fadeOutOthers',
       volume: 0.7,
-      note: 'Fica em loop durante a chamada. Ao fim da lista: Fade no canal.',
+      note: 'Fica repetindo durante a chamada. Ao fim da lista: Abaixar no canal.',
     },
   },
   {
-    file: 'Encerramento (demo).wav',
+    file: 'Encerramento (demonstração).wav',
     render: renderEncerramento,
     cue: {
       name: 'Encerramento',
@@ -47,15 +47,15 @@ const CUES: readonly (DemoSound & { cue: Partial<Cue> })[] = [
       crossfadeDuration: 4,
       trimOut: 35,
       fadeOut: 4,
-      note: 'Entra em crossfade de 4 s por cima do fundo e termina sozinha aos 35 s.',
+      note: 'Entra em transição cruzada de 4 s por cima do fundo e termina sozinha aos 35 s.',
     },
   },
 ]
 
 const PADS: readonly (DemoSound & { slot: number; pad: Partial<Pad> })[] = [
-  { file: 'Aplausos (demo).wav', render: renderAplausos, slot: 0, pad: { name: 'Aplausos', color: 'amber', mode: 'overlap' } },
-  { file: 'Fanfarra (demo).wav', render: renderFanfarra, slot: 1, pad: { name: 'Fanfarra', color: 'red', mode: 'retrigger' } },
-  { file: 'Sino (demo).wav', render: renderSino, slot: 2, pad: { name: 'Sino', color: 'cyan', mode: 'overlap' } },
+  { file: 'Aplausos (demonstração).wav', render: renderAplausos, slot: 0, pad: { name: 'Aplausos', color: 'amber', mode: 'overlap' } },
+  { file: 'Fanfarra (demonstração).wav', render: renderFanfarra, slot: 1, pad: { name: 'Fanfarra', color: 'red', mode: 'retrigger' } },
+  { file: 'Sino (demonstração).wav', render: renderSino, slot: 2, pad: { name: 'Sino', color: 'cyan', mode: 'overlap' } },
 ]
 
 /**

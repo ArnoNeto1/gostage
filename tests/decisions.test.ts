@@ -3,6 +3,7 @@ import {
   autoEndFade,
   buildPreviewCue,
   createTriggerGuard,
+  followCrossfade,
   isPreviewId,
   loopCrossfadeFor,
   padTriggerAction,
@@ -26,10 +27,29 @@ describe('buildPreviewCue (prévia do editor)', () => {
     expect(buildPreviewCue({ ...cue, trimOut: null }, 'end', 6, 100)).toMatchObject({ trimIn: 94, trimOut: 100 })
   })
 
+  it('a prévia nunca emenda na próxima faixa', () => {
+    expect(buildPreviewCue({ ...cue, autoFollow: true }, 'end', 6, 100).autoFollow).toBe(false)
+  })
+
   it('trecho mais curto que a prévia: toca o trecho inteiro', () => {
     const short = { ...cue, trimIn: 10, trimOut: 12 }
     expect(buildPreviewCue(short, 'start', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
     expect(buildPreviewCue(short, 'end', 6, 100)).toMatchObject({ trimIn: 10, trimOut: 12 })
+  })
+})
+
+describe('followCrossfade (emendar na próxima)', () => {
+  it('a próxima entra quando falta o tempo pedido; a transição dura o que ainda falta', () => {
+    expect(followCrossfade(6, 60, 10)).toBeNull()
+    expect(followCrossfade(6, 60, 6)).toBe(6)
+    expect(followCrossfade(6, 60, 2.5)).toBe(2.5)
+  })
+
+  it('limitada à metade da faixa; desligada ou fim desconhecido não emenda', () => {
+    expect(followCrossfade(6, 8, 5)).toBeNull()
+    expect(followCrossfade(6, 8, 4)).toBe(4)
+    expect(followCrossfade(0, 60, 1)).toBeNull()
+    expect(followCrossfade(6, Number.POSITIVE_INFINITY, 1)).toBeNull()
   })
 })
 

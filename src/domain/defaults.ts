@@ -50,7 +50,7 @@ export function createCue(partial: Partial<Cue> = {}): Cue {
   return {
     id: newId(),
     assetId: null,
-    name: 'Nova cue',
+    name: 'Nova faixa',
     note: '',
     tag: 'outro',
     volume: 1,
@@ -61,6 +61,8 @@ export function createCue(partial: Partial<Cue> = {}): Cue {
     loop: false,
     transition: 'overlap',
     crossfadeDuration: 3,
+    autoFollow: false,
+    autoFollowSeconds: 6,
     ...partial,
   }
 }
@@ -71,7 +73,7 @@ export function createPad(bank: PadBank, slot: number, partial: Partial<Pad> = {
     bank,
     slot,
     assetId: null,
-    name: `Pad ${bank}${padHotkey(slot)}`,
+    name: `Efeito ${bank}${padHotkey(slot)}`,
     color: 'blue',
     volume: 1,
     mode: 'overlap',

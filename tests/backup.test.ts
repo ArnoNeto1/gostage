@@ -68,8 +68,8 @@ describe('formato do backup', () => {
 
   it('recusa o que não é backup, versão mais nova e evento danificado', () => {
     const good = JSON.parse(JSON.stringify(buildManifest(createProject('X'), [])))
-    expect(parseManifest(null)).toEqual({ ok: false, error: expect.stringContaining('não é um backup') })
-    expect(parseManifest({ ...good, format: 'outro' })).toEqual({ ok: false, error: expect.stringContaining('não é um backup') })
+    expect(parseManifest(null)).toEqual({ ok: false, error: expect.stringContaining('não é uma cópia de segurança') })
+    expect(parseManifest({ ...good, format: 'outro' })).toEqual({ ok: false, error: expect.stringContaining('não é uma cópia de segurança') })
     expect(parseManifest({ ...good, version: 99 })).toEqual({ ok: false, error: expect.stringContaining('mais nova') })
     expect(parseManifest({ ...good, project: { ...good.project, schemaVersion: 2 } })).toEqual({
       ok: false,
@@ -186,7 +186,7 @@ describe('exportar e importar .stagecue.zip', () => {
     expect(at).toBeGreaterThan(0)
     bytes[at + 3] ^= 0xff
 
-    await expect(importProjectZip(new Blob([bytes]))).rejects.toThrow('corrompido')
+    await expect(importProjectZip(new Blob([bytes]))).rejects.toThrow('corrompida')
     expect(await listProjects()).toHaveLength(1)
   })
 
@@ -195,7 +195,7 @@ describe('exportar e importar .stagecue.zip', () => {
     const other = new JSZip()
     other.file('fotos/1.txt', 'oi')
     await expect(importProjectZip(await other.generateAsync({ type: 'blob' }))).rejects.toThrow(
-      'não é um backup do StageCue',
+      'não é uma cópia de segurança do StageCue',
     )
     expect(await listProjects()).toEqual([])
   })

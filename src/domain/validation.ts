@@ -59,6 +59,7 @@ export const LIMITS = {
   fadeIn: [0, 5],
   fadeOut: [0.5, 8],
   crossfade: [0.5, 10],
+  autoFollow: [1, 12],
   padVolume: [0, 1.5],
   padFade: [0, 8],
   masterVolume: [0, 1],
@@ -98,6 +99,8 @@ export function normalizeCue(cue: Cue): Cue {
     fadeIn: clampTo(cue.fadeIn, LIMITS.fadeIn),
     fadeOut: clampTo(cue.fadeOut, LIMITS.fadeOut),
     crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
+    autoFollow: cue.autoFollow === true,
+    autoFollowSeconds: clampTo(cue.autoFollowSeconds, LIMITS.autoFollow),
   }
 }
 
@@ -171,6 +174,8 @@ export function sanitizeCue(raw: unknown): Cue | null {
     loop: readBool(raw, 'loop', false),
     transition: readOneOf(raw, 'transition', TRANSITIONS, 'overlap'),
     crossfadeDuration: readNum(raw, 'crossfadeDuration', base.crossfadeDuration),
+    autoFollow: readBool(raw, 'autoFollow', false),
+    autoFollowSeconds: readNum(raw, 'autoFollowSeconds', base.autoFollowSeconds),
   })
 }
 

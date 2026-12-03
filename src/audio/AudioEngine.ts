@@ -2,7 +2,7 @@ import { DEFAULT_SETTINGS } from '../domain/defaults'
 import type { Cue, Pad, ProjectSettings } from '../domain/types'
 import { AssetRegistry } from './AssetRegistry'
 import { DECODE_CONCURRENCY, FADER_RAMP, PAD_LONG_WARNING_SECONDS, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
-import { CuePlayer } from './CuePlayer'
+import { CuePlayer, type FollowStart } from './CuePlayer'
 import { buildPreviewCue, isPreviewId } from './decisions'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
@@ -48,6 +48,8 @@ export class AudioEngine {
   private notifyQueued = false
   private lastNotice: EngineNotice | null = null
   private noticeSeq = 0
+  /** Quem decide a emenda ("Emendar na próxima"): o controlador, que conhece o roteiro. */
+  private followHandler: ((cueId: string, channelId: string, crossfade: number) => void) | null = null
   private readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
     onChange: () => this.queueNotify(),
@@ -86,6 +88,7 @@ export class AudioEngine {
       loopCrossfade: () => this.settings.loopCrossfade,
       onChange: () => this.queueNotify(),
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
+      onFollowDue: (cueId, channelId, crossfade) => this.followHandler?.(cueId, channelId, crossfade),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify())
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
@@ -165,16 +168,24 @@ export class AudioEngine {
     this.cues?.arm(cue)
   }
 
-  /** Dispara uma cue (transição + anti-clique-duplo de 400 ms). Retorna o id do canal ou `null`. */
-  playCue(cue: Cue): string | null {
+  /**
+   * Dispara uma cue (transição + anti-clique-duplo de 400 ms). Retorna o id do canal ou `null`.
+   * Com `follow`, é a emenda: entra em transição cruzada com a faixa que está terminando.
+   */
+  playCue(cue: Cue, follow?: FollowStart): string | null {
     const ctx = this.ctx
     const cues = this.cues
     if (!ctx || !cues) {
-      this.notice('error', 'context', 'Ative o áudio antes de disparar', cue.id)
+      this.notice('error', 'context', 'Ative o áudio antes de tocar', cue.id)
       return null
     }
     if (ctx.state !== 'running') void this.resume()
-    return cues.play(cue)
+    return cues.play(cue, follow)
+  }
+
+  /** "Emendar na próxima": o motor avisa a hora; o handler decide se a próxima entra. */
+  setFollowHandler(handler: ((cueId: string, channelId: string, crossfade: number) => void) | null): void {
+    this.followHandler = handler
   }
 
   stopCue(cueId: string): void {
@@ -264,7 +275,7 @@ export class AudioEngine {
     const ctx = this.ctx
     const pads = this.pads
     if (!ctx || !pads) {
-      this.notice('error', 'context', 'Ative o áudio antes de disparar', pad.id)
+      this.notice('error', 'context', 'Ative o áudio antes de tocar', pad.id)
       return false
     }
     if (!pad.assetId) return false
@@ -317,11 +328,11 @@ export class AudioEngine {
         if (buffer.duration > PAD_LONG_WARNING_SECONDS) {
           const mb = Math.round((buffer.length * buffer.numberOfChannels * 4) / (1024 * 1024))
           const seconds = Math.round(buffer.duration)
-          this.notice('warning', 'pad', `Áudio de pad longo (${seconds} s ≈ ${mb} MB de RAM). Prefira o roteiro.`, id)
+          this.notice('warning', 'pad', `Áudio de efeito longo (${seconds} s ≈ ${mb} MB de RAM). Prefira o roteiro.`, id)
         }
         this.queueNotify()
       },
-      (id, err) => this.notice('error', 'pad', `Não foi possível decodificar um áudio de pad: ${errorMessage(err)}`, id),
+      (id, err) => this.notice('error', 'pad', `Não foi possível decodificar um áudio de efeito: ${errorMessage(err)}`, id),
     )
   }
 
