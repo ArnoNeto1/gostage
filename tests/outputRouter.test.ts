@@ -46,6 +46,10 @@ function montar(inicial: Dev[]) {
     router,
     sinks,
     notices,
+    definir: (novo: Dev[]) => {
+      devices = novo
+    },
+    emitir: () => onChange(),
     mudar: async (novo: Dev[]) => {
       devices = novo
       onChange()
@@ -115,5 +119,77 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     expect(router.snapshot.activeDeviceId).toBe('usb')
     await mudar(lista('usb'))
     expect(notices).toEqual([])
+  })
+
+  const semSpk = (): Dev[] => [dev('default', 'Padrão - Microfone USB', 'g2'), dev('usb', 'Microfone USB', 'g2')]
+
+  it('aparelho fixado que caiu volta ao reaparecer, com aviso', async () => {
+    const { router, sinks, notices, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(semSpk())
+    expect(router.snapshot.missing).toBe(true)
+    await mudar(lista('spk'))
+    expect(sinks).toEqual(['spk', 'usb', 'spk'])
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
+    expect(notices.map((n) => n[1])).toEqual([
+      'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema',
+      'Saída de áudio reconectada',
+    ])
+  })
+
+  it('dois devicechange sem await dão um aviso só e um setSinkId', async () => {
+    const { router, notices, sinks, definir, emitir } = montar(lista('spk'))
+    await router.attach()
+    definir(semSpk())
+    emitir()
+    emitir()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(notices.filter((n) => n[0] === 'error')).toHaveLength(1)
+    expect(sinks).toEqual(['spk', 'usb'])
+  })
+
+  it('apelido ainda velho na primeira enumeração: não perde a fixação', async () => {
+    const { router, sinks, notices, mudar } = montar(lista('spk'))
+    await router.attach()
+    // spk sumiu, mas o apelido "Padrão" ainda aponta o aparelho que caiu
+    await mudar([dev('default', 'Padrão - Alto-falantes (Realtek)', 'g1'), dev('usb', 'Microfone USB', 'g2')])
+    expect(sinks).toEqual(['spk', ''])
+    expect(router.snapshot.activeDeviceId).toBe('')
+    await mudar(semSpk())
+    expect(sinks).toEqual(['spk', '', 'usb'])
+    expect(router.snapshot.activeDeviceId).toBe('usb')
+    expect(notices.filter((n) => n[0] === 'error')).toHaveLength(1)
+    await mudar(lista('spk'))
+    expect(router.snapshot.activeDeviceId).toBe('spk')
+  })
+
+  it('falha do dispositivo com Padrão fixado: cai no padrão e volta depois', async () => {
+    const { router, sinks, mudar } = montar(lista('spk'))
+    await router.attach()
+    router.fallbackToDefault()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sinks).toEqual(['spk', ''])
+    expect(router.snapshot).toMatchObject({ activeDeviceId: '', missing: true })
+    await mudar(lista('spk'))
+    expect(sinks).toEqual(['spk', '', 'spk'])
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
+  })
+
+  it('select("") e logo select("X"): termina em X', async () => {
+    const { router, sinks } = montar(lista('spk'))
+    const a = router.select('')
+    const b = router.select('usb')
+    await Promise.all([a, b])
+    expect(sinks.at(-1)).toBe('usb')
+    expect(router.snapshot.activeDeviceId).toBe('usb')
+  })
+
+  it('o aviso da troca não repete se uma enumeração sem resolução vem no meio', async () => {
+    const { router, notices, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(lista('usb'))
+    await mudar([dev('default', 'Padrão - Microfone USB', ''), dev('spk', 'Alto-falantes (Realtek)', 'g1'), dev('usb', 'Microfone USB', 'g2')]) // apelido sem groupId: não resolve
+    await mudar(lista('usb'))
+    expect(notices.filter((n) => n[0] === 'warning')).toHaveLength(1)
   })
 })

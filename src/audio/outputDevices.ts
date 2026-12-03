@@ -76,6 +76,10 @@ export class OutputRouter {
   private listening = false
   /** Padrão do Windows que já gerou aviso (para não repetir a cada devicechange). */
   private warnedDefault = ''
+  /** Aparelho fixado (escolha '') que sumiu ou falhou: o som volta a ele quando reaparecer. */
+  private lostPin = ''
+  /** Geração da última decisão de saída: conclusão de uma decisão velha nunca sobrescreve a mais nova. */
+  private gen = 0
 
   constructor(hooks: OutputRouterHooks) {
     this.hooks = hooks
@@ -105,6 +109,8 @@ export class OutputRouter {
   /** Define a saída ('' = padrão). Aplicada já, se o motor estiver ativo; senão, na ativação. */
   async select(deviceId: string): Promise<boolean> {
     this.warnedDefault = ''
+    this.lostPin = ''
+    this.gen++
     this.update({ deviceId, missing: false })
     return this.hooks.getContext() ? this.apply(deviceId) : true
   }
@@ -124,10 +130,26 @@ export class OutputRouter {
     return granted
   }
 
-  /** Falha do dispositivo (evento `error` do AudioContext): tenta a saída padrão. */
+  /** Falha do dispositivo (evento `error` do AudioContext): tenta a saída padrão e guarda o fixado para voltar. */
   fallbackToDefault(): void {
     const ctx = this.hooks.getContext()
-    if (ctx && this.state.supported && this.state.deviceId) void applySinkId(ctx, '').catch(() => undefined)
+    const { deviceId, activeDeviceId, supported } = this.state
+    if (!ctx || !supported) return
+    const g = ++this.gen
+    if (deviceId) {
+      void applySinkId(ctx, '').catch(() => undefined)
+      return
+    }
+    const pinned = activeDeviceId
+    if (!pinned) return
+    // A lista ainda pode apontar o próprio aparelho que falhou como padrão: aí vale o '' do sistema.
+    const resolved = this.pinnedDefault()
+    const next = resolved === pinned ? '' : resolved
+    this.lostPin = pinned
+    this.update({ activeDeviceId: next, missing: true })
+    void applySinkId(ctx, next).catch(() => {
+      if (g === this.gen) this.update({ activeDeviceId: '' })
+    })
   }
 
   private async apply(deviceId: string): Promise<boolean> {
@@ -137,23 +159,29 @@ export class OutputRouter {
       if (deviceId) this.hooks.notice('warning', 'Este navegador não permite escolher a saída; usando a padrão do sistema')
       return false
     }
+    const g = ++this.gen
     // Padrão do sistema: troca o apelido pelo aparelho real (sem nomes, segue o '' de sempre).
     let target = deviceId
     if (deviceId === '') {
       await this.refresh()
+      if (g !== this.gen) return false
       target = this.pinnedDefault()
     }
     try {
       await applySinkId(ctx, target)
-      this.update({ activeDeviceId: target })
+      if (g !== this.gen) return false
+      if (deviceId === '') this.lostPin = ''
+      this.update(deviceId === '' ? { activeDeviceId: target, missing: false } : { activeDeviceId: target })
       return true
     } catch (err) {
+      if (g !== this.gen) return false
       this.hooks.notice('error', `Saída de áudio indisponível (${errorMessage(err)}). Usando a padrão do sistema.`)
       try {
         await applySinkId(ctx, '')
       } catch {
         // segue na saída atual
       }
+      if (g !== this.gen) return false
       this.update({ missing: deviceId !== '', activeDeviceId: '' })
       return false
     }
@@ -202,26 +230,57 @@ export class OutputRouter {
     }
   }
 
-  /** Escolha "Padrão do sistema" fixada num aparelho: troca da padrão só avisa; aparelho que sumiu cai na nova padrão. */
+  /** Escolha "Padrão do sistema" fixada num aparelho: troca da padrão só avisa; aparelho que sumiu cai na nova padrão e volta ao reaparecer. */
   private async handleDefaultChange(ctx: AudioContext): Promise<void> {
-    const pinned = this.state.activeDeviceId
+    const { devices, activeDeviceId } = this.state
+    const lost = this.lostPin
+    if (lost) {
+      if (devices.some((d) => d.deviceId === lost)) {
+        const g = ++this.gen
+        try {
+          await applySinkId(ctx, lost)
+        } catch {
+          return // continua na padrão
+        }
+        if (g !== this.gen) return
+        this.lostPin = ''
+        this.warnedDefault = ''
+        this.update({ activeDeviceId: lost, missing: false })
+        this.hooks.notice('warning', 'Saída de áudio reconectada')
+      } else if (activeDeviceId === '' && this.pinnedDefault() !== '') {
+        // A primeira enumeração após a queda ainda trazia o apelido velho: agora a nova padrão resolve.
+        const next = this.pinnedDefault()
+        const g = ++this.gen
+        try {
+          await applySinkId(ctx, next)
+        } catch {
+          return
+        }
+        if (g === this.gen) this.update({ activeDeviceId: next })
+      }
+      return
+    }
+    const pinned = activeDeviceId
     if (!pinned) return
-    if (!this.state.devices.some((d) => d.deviceId === pinned)) {
-      this.warnedDefault = ''
-      this.hooks.notice('error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema')
+    if (!devices.some((d) => d.deviceId === pinned)) {
+      // Tudo que decide é marcado antes de qualquer await: um segundo devicechange cai no ramo acima.
+      const g = ++this.gen
       const next = this.pinnedDefault()
+      this.lostPin = pinned
+      this.warnedDefault = ''
+      this.update({ activeDeviceId: next, missing: true })
+      this.hooks.notice('error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema')
       try {
         await applySinkId(ctx, next)
-        this.update({ activeDeviceId: next })
       } catch {
-        // segue na saída atual
+        if (g === this.gen) this.update({ activeDeviceId: '' })
       }
       return
     }
     const current = this.pinnedDefault()
-    if (current === '' || current === pinned) {
+    if (current === pinned) {
       this.warnedDefault = ''
-    } else if (current !== this.warnedDefault) {
+    } else if (current !== '' && current !== this.warnedDefault) {
       this.warnedDefault = current
       this.hooks.notice(
         'warning',
