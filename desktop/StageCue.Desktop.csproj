@@ -12,7 +12,7 @@
     <RootNamespace>StageCue.Desktop</RootNamespace>
     <ApplicationIcon>stagecue.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Product>StageCue</Product>
     <Company>StageCue</Company>
     <Description>Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares</Description>
@@ -33,8 +33,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Avisos de licença de terceiros (obrigação das licenças): vão junto do app instalado. -->
+    <!-- Avisos de licença de terceiros (obrigação das licenças) e os termos de uso aceitos no
+         instalador: vão junto do app instalado. -->
     <None Include="AVISOS-DE-TERCEIROS.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="TERMOS-DE-USO.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\$(OnnxRuntimeVersion)\ThirdPartyNotices.txt" Link="licencas\onnxruntime\ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(NuGetPackageRoot)' != ''" />
   </ItemGroup>
 
