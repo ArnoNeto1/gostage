@@ -86,17 +86,19 @@ export interface HotkeyScreen {
   editingPadId: string | null
   dialog: DialogId | null
   library: LibraryTarget | null
+  /** A janela da separação de voz (confirmação ou erro) está aberta: ela não passa pelo uiStore. */
+  separationDialog: boolean
   presenterRemote: boolean
 }
 
 /**
- * Contexto dos atalhos a partir da tela (menos o foco, que vem da tecla). A biblioteca de efeitos é
- * uma janela: com ela aberta (até sobre o editor do efeito), as teclas dos efeitos não disparam nada
- * e Desfazer/Refazer esperam.
+ * Contexto dos atalhos a partir da tela (menos o foco, que vem da tecla). A biblioteca de efeitos e a
+ * janela da separação de voz são janelas: com uma delas aberta (até sobre o editor do efeito), as
+ * teclas dos efeitos não disparam nada e Desfazer/Refazer esperam.
  */
 export function hotkeyContext(screen: HotkeyScreen, duckMode: DuckMode): Omit<HotkeyContext, 'focus'> {
   const editing = screen.editingCueId !== null || screen.editingPadId !== null
-  const other = screen.dialog !== null || screen.library !== null
+  const other = screen.dialog !== null || screen.library !== null || screen.separationDialog
   return {
     modalOpen: editing || other,
     editorOpen: editing && !other,

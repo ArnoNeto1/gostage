@@ -125,6 +125,12 @@ export function openSeparation(cueId: string): void {
   useStemSeparation.setState({ ...IDLE, phase: 'confirm', cueId, cueName: cue.name })
 }
 
+/** A janela da separação (confirmação ou erro) está aberta: os atalhos do show não agem. */
+export function isSeparationDecisionOpen(): boolean {
+  const { phase } = useStemSeparation.getState()
+  return phase === 'confirm' || phase === 'error'
+}
+
 /** Fecha a janela. Com a separação em andamento, não: ela só para pelo Cancelar. */
 export function closeSeparation(): void {
   if (!isSeparating()) useStemSeparation.setState(IDLE)

@@ -284,6 +284,7 @@ describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
     editingPadId: null,
     dialog: null,
     library: null,
+    separationDialog: false,
     presenterRemote: false,
     ...extra,
   })
@@ -318,6 +319,10 @@ describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
 
   it('as outras janelas também travam tudo menos o PANIC', () => {
     expect(keysOn(screen({ dialog: 'events' }))).toEqual(LOCKED)
+  })
+
+  it('janela da separação de voz (fora do uiStore): Espaço não toca a próxima faixa, nada além do PANIC age', () => {
+    expect(keysOn(screen({ separationDialog: true }))).toEqual(LOCKED)
   })
 
   it('repassa o modo ao vivo, o passador e o modo do abaixar', () => {

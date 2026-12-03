@@ -12,6 +12,7 @@ import { startAutosave } from './persistence/autosave'
 import { startAutoBackup } from './services/autoBackup'
 import { startLoudnessQueue } from './services/loudnessQueue'
 import { restoreLastSession } from './services/projectService'
+import { isSeparationDecisionOpen } from './services/stemSeparation'
 import { loadMachinePreferences } from './services/session'
 import { connectEngineToStores } from './store/engineBridge'
 import { usePlaybackStore } from './store/playbackStore'
@@ -31,7 +32,10 @@ installUnloadGuard()
 installDropGuard()
 installDesktopBridge()
 installHotkeys(controller.dispatchKeyAction, () =>
-  hotkeyContext(useUiStore.getState(), useProjectStore.getState().project?.settings.duckMode ?? 'toggle'),
+  hotkeyContext(
+    { ...useUiStore.getState(), separationDialog: isSeparationDecisionOpen() },
+    useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
+  ),
 )
 loadMachinePreferences().catch(() => undefined)
 restoreLastSession().catch((err: unknown) => {
