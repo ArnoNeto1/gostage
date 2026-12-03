@@ -35,7 +35,17 @@ function montar(inicial: Dev[]) {
   vi.stubGlobal('navigator', { mediaDevices: media })
   vi.stubGlobal('AudioContext', class { setSinkId() {} })
   const sinks: string[] = []
-  const ctx = { setSinkId: vi.fn(async (id: string) => void sinks.push(id)) } as unknown as AudioContext
+  let adiado: { id: string; soltar: () => void } | null = null
+  const ctx = {
+    setSinkId: vi.fn(async (id: string) => {
+      sinks.push(id)
+      if (adiado?.id === id) {
+        const h = adiado
+        adiado = null
+        await new Promise<void>((r) => (h.soltar = r))
+      }
+    }),
+  } as unknown as AudioContext
   const notices: Array<[EngineNotice['level'], string]> = []
   const router = new OutputRouter({
     getContext: () => ctx,
@@ -46,6 +56,12 @@ function montar(inicial: Dev[]) {
     router,
     sinks,
     notices,
+    /** O próximo setSinkId(id) só termina quando `soltar()` for chamado. */
+    adiar: (id: string) => {
+      adiado = { id, soltar: () => {} }
+      const h = adiado
+      return () => h.soltar()
+    },
     definir: (novo: Dev[]) => {
       devices = novo
     },
@@ -215,10 +231,11 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
 
   it('error com saída escolhida: grava activeDeviceId vazio mesmo com apply em curso', async () => {
     const { router, sinks } = montar(lista('spk'))
+    await router.attach()
     const p = router.select('usb')
     router.fallbackToDefault()
     await p
-    expect(sinks).toEqual(['usb', ''])
+    expect(sinks).toEqual(['spk', 'usb', ''])
     expect(router.snapshot.activeDeviceId).toBe('')
   })
 
@@ -233,5 +250,32 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     expect(notices.filter((n) => n[0] === 'error')).toEqual([])
     expect(sinks.at(-1)).toBe('usb')
     expect(router.snapshot).toMatchObject({ activeDeviceId: 'usb', missing: false })
+  })
+
+  it('error durante a volta ao fixado não cancela a volta', async () => {
+    const { router, sinks, notices, mudar, adiar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(semSpk())
+    const soltar = adiar('spk')
+    const voltando = mudar(lista('spk'))
+    await new Promise((r) => setTimeout(r, 0))
+    router.fallbackToDefault()
+    soltar()
+    await voltando
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sinks).toEqual(['spk', 'usb', 'spk'])
+    expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
+    expect(notices.filter((n) => n[1] === 'Saída de áudio reconectada')).toHaveLength(1)
+    expect(notices.filter((n) => n[0] === 'error')).toHaveLength(1)
+  })
+
+  it('error com o fixado já perdido e na padrão do sistema não reaplica nada', async () => {
+    const { router, sinks, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar([dev('default', 'Padrão - Alto-falantes (Realtek)', 'g1'), dev('usb', 'Microfone USB', 'g2')])
+    expect(router.snapshot.activeDeviceId).toBe('')
+    router.fallbackToDefault()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(sinks).toEqual(['spk', ''])
   })
 })

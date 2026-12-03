@@ -80,6 +80,8 @@ export class OutputRouter {
   private lostPin = ''
   /** Geração da última decisão de saída: conclusão de uma decisão velha nunca sobrescreve a mais nova. */
   private gen = 0
+  /** Volta ao fixado em curso: um `error` do contexto nesse intervalo não a cancela. */
+  private returning = false
 
   constructor(hooks: OutputRouterHooks) {
     this.hooks = hooks
@@ -146,6 +148,8 @@ export class OutputRouter {
     const lost = this.lostPin
     // Sem fixado conhecido (ex.: apply('') da ativação ainda em curso): nada a desfazer, e o apply segue.
     if (!lost && !activeDeviceId) return
+    // Volta ao fixado em andamento, ou já na padrão do sistema com o fixado guardado: nada a refazer.
+    if (lost && (this.returning || !activeDeviceId)) return
     const g = ++this.gen
     let next = ''
     if (!lost) {
@@ -245,10 +249,13 @@ export class OutputRouter {
     if (lost) {
       if (devices.some((d) => d.deviceId === lost)) {
         const g = ++this.gen
+        this.returning = true
         try {
           await applySinkId(ctx, lost)
         } catch {
           return // continua na padrão
+        } finally {
+          this.returning = false
         }
         if (g !== this.gen) return
         this.lostPin = ''
