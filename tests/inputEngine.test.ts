@@ -92,6 +92,39 @@ describe('motor: mesa de entradas', () => {
     expect(engine.inputs.snapshot.channels[0].cut).toBe(false)
   })
 
+  it('placa de 2 canais desligada: o aviso que chega à tela traz os dois nomes', async () => {
+    const engine = AudioEngine.get()
+    engine.inputs.load([{ ...cfg('g', 'mic', 0), name: 'Guitarra' }, { ...cfg('v', 'mic', 1), name: 'Violão' }])
+    await engine.activate()
+    await flush()
+    const shown: string[] = []
+    engine.subscribe((s) => {
+      if (s.lastNotice && s.lastNotice.message !== shown.at(-1)) shown.push(s.lastNotice.message)
+    })
+    const stream = (await getUserMedia.mock.results[0].value) as unknown as FakeStream
+    stream.tracks[0].dispatchEvent(new Event('ended'))
+    await flush()
+    expect(shown).toEqual(['ENTRADA DESCONECTADA: Guitarra, Violão'])
+  })
+
+  it('aviso menos grave no mesmo turno não apaga um erro que a tela ainda não recebeu', async () => {
+    const engine = AudioEngine.get()
+    engine.notice('error', 'input', 'ENTRADA DESCONECTADA: Violão')
+    engine.notice('info', 'input', 'Entrada disponível: Placa USB')
+    engine.notice('warning', 'output', 'Saída de áudio reconectada')
+    await flush()
+    expect(engine.getSnapshot().lastNotice).toMatchObject({ level: 'error', message: 'ENTRADA DESCONECTADA: Violão' })
+    // Já na tela: o próximo aviso, mesmo menos grave, entra normalmente.
+    engine.notice('info', 'input', 'Entrada disponível: Placa USB')
+    await flush()
+    expect(engine.getSnapshot().lastNotice).toMatchObject({ level: 'info', message: 'Entrada disponível: Placa USB' })
+    // Mesma gravidade no mesmo turno: vale o mais novo, como antes.
+    engine.notice('warning', 'input', 'Entrada reconectada: Voz')
+    engine.notice('warning', 'input', 'Entrada reconectada: Violão')
+    await flush()
+    expect(engine.getSnapshot().lastNotice?.message).toBe('Entrada reconectada: Violão')
+  })
+
   it('os avisos da mesa saem como aviso do motor, no escopo input', async () => {
     const engine = AudioEngine.get()
     getUserMedia.mockRejectedValueOnce(new DOMException('negado', 'NotAllowedError'))

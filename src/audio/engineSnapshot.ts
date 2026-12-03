@@ -18,6 +18,21 @@ export interface SnapshotParts {
   lastNotice: EngineNotice | null
 }
 
+const NOTICE_RANK: Record<EngineNotice['level'], number> = { info: 0, warning: 1, error: 2 }
+
+/**
+ * O motor guarda um aviso por turno (a tela recebe o último). Um aviso menos grave que chega no mesmo
+ * turno não apaga um mais grave que a tela ainda não recebeu: "Entrada disponível" não esconde
+ * "ENTRADA DESCONECTADA". Com a mesma gravidade, vale o mais novo.
+ */
+export function keepsPendingNotice(
+  pending: EngineNotice | null,
+  shown: EngineNotice | null,
+  level: EngineNotice['level'],
+): boolean {
+  return pending !== null && pending !== shown && NOTICE_RANK[pending.level] > NOTICE_RANK[level]
+}
+
 /** Foto do motor para a interface: muda só em eventos de ciclo de vida, nunca por frame. */
 export function buildEngineSnapshot(parts: SnapshotParts): EngineSnapshot {
   const { ctx, cues, pads, preview } = parts

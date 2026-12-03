@@ -4,7 +4,7 @@ import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
-import { buildEngineSnapshot } from './engineSnapshot'
+import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
@@ -451,7 +451,9 @@ export class AudioEngine {
   }
 
   notice(level: EngineNotice['level'], scope: EngineNotice['scope'], message: string, refId?: string): void {
-    this.lastNotice = { id: ++this.noticeSeq, at: Date.now(), level, scope, message, refId }
+    if (!keepsPendingNotice(this.lastNotice, this.snapshot.lastNotice, level)) {
+      this.lastNotice = { id: ++this.noticeSeq, at: Date.now(), level, scope, message, refId }
+    }
     console.warn(`[GoStage] ${level}: ${message}`)
     this.queueNotify()
   }

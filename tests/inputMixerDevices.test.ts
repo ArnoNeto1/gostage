@@ -164,10 +164,18 @@ describe('InputMixer: reconhecer aparelhos', () => {
     await expect(attach()).resolves.toBeUndefined()
     expect(channel('a')).toMatchObject({ connection: 'erro', error: 'a permissão de microfone foi negada' })
     expect(channel('b')).toMatchObject({ connection: 'erro', error: 'o aparelho está em uso por outro programa' })
+    // Um passo de reconciliação: um aviso só, com cada canal e o motivo dele.
     expect(noticesOf(hooks, 'error')).toEqual([
-      '"a": a permissão de microfone foi negada',
-      '"b": o aparelho está em uso por outro programa',
+      '"a": a permissão de microfone foi negada; "b": o aparelho está em uso por outro programa',
     ])
+  })
+
+  it('abertura recusada em dois aparelhos pelo mesmo motivo: um aviso com os nomes juntos', async () => {
+    const { mixer, hooks, attach } = setupRec()
+    hooks.openStream.mockRejectedValue(Object.assign(new Error('x'), { name: 'NotAllowedError' }))
+    mixer.load([{ ...cfg('a', 'mic'), name: 'Voz' }, { ...cfg('g', 'usb', 0), name: 'Guitarra' }, { ...cfg('v', 'usb', 1), name: 'Violão' }])
+    await attach()
+    expect(noticesOf(hooks, 'error')).toEqual(['"Voz", "Guitarra", "Violão": a permissão de microfone foi negada'])
   })
 
   it('swapDevice num canal desconectado: liga ao aparelho escolhido, mantém nome e volume, volta cortado', async () => {
@@ -367,5 +375,35 @@ describe('InputMixer: ids ocultos e reconciliação ao listar', () => {
     await s.mixer.revealNames()
     expect(s.channel('a').connection).toBe('ok')
     expect(noticesOf(s.hooks, 'warning')).toEqual(['Entrada reconectada: a'])
+  })
+})
+
+describe('InputMixer: um aviso por tipo, com os nomes juntos', () => {
+  const placa = () => [{ ...cfg('g', 'usb', 0), name: 'Guitarra' }, { ...cfg('v', 'usb', 1), name: 'Violão' }]
+
+  it('o ended de uma placa com 2 canais: UM aviso com os dois nomes', async () => {
+    const { mixer, hooks, streams, attach, channel } = setupRec()
+    mixer.load(placa())
+    await attach()
+    streams.get('usb')![0].tracks[0].dispatchEvent(new Event('ended'))
+    expect([channel('g').connection, channel('v').connection]).toEqual(['desconectado', 'desconectado'])
+    expect(noticesOf(hooks, 'error')).toEqual(['ENTRADA DESCONECTADA: Guitarra, Violão'])
+  })
+
+  it('devicechange: a placa sai e volta, um aviso de cada tipo com os dois nomes', async () => {
+    const { mixer, hooks, change, attach } = setupRec()
+    mixer.load(placa())
+    await attach()
+    await change([dev('mic')])
+    expect(noticesOf(hooks, 'error')).toEqual(['ENTRADA DESCONECTADA: Guitarra, Violão'])
+    await change([dev('mic'), dev('usb')])
+    expect(noticesOf(hooks, 'warning')).toEqual(['Entrada reconectada: Guitarra, Violão'])
+  })
+
+  it('attach com dois canais sem aparelho: UM aviso de desconectada com os dois nomes', async () => {
+    const { mixer, hooks, attach } = setupRec([dev('mic')])
+    mixer.load(placa())
+    await attach()
+    expect(noticesOf(hooks, 'error')).toEqual(['ENTRADA DESCONECTADA: Guitarra, Violão'])
   })
 })

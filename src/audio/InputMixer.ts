@@ -1,6 +1,7 @@
 import { CUT_RAMP, FADER_RAMP, INPUT_MAX_CHANNELS, INPUT_NAME_MAX, INPUT_VOLUME_MAX } from './constants'
 import { buildChannelNodes, makeTap, openDefaultStream, releaseChannelNodes, releaseTap, type ChannelNodes, type DeviceTap } from './inputGraph'
 import { describeInputError, listInputDevices } from './inputDevices'
+import { InputNotices } from './inputNotices'
 import { planChannels, planDeviceChange, type ChannelAction } from './inputReconnect'
 import { computeLevels } from './metering'
 import { rampTo } from './ramp'
@@ -135,7 +136,7 @@ export class InputMixer {
       deviceChannels: null,
     })
     this.changed()
-    void this.connectDevice(input.deviceId)
+    void this.connectDevices([input.deviceId])
     return id
   }
 
@@ -173,7 +174,7 @@ export class InputMixer {
     ch.deviceChannels = null
     this.closeUnused(oldDevice)
     this.changed()
-    void this.connectDevice(deviceId)
+    void this.connectDevices([deviceId])
   }
 
   // ------------------------------------------------------------------ controles
@@ -292,16 +293,24 @@ export class InputMixer {
     })
   }
 
-  /** Abre o aparelho (se preciso) e liga os canais dele. Erro vira estado `erro` + aviso. */
+  /** Passo de reconciliação (attach/load): decide canal a canal pela lista e abre os aparelhos de todos. */
   private async connectAll(): Promise<void> {
-    if (this.listOk) this.applyActions(planChannels(this.channels, this.devices))
+    const notes = new InputNotices()
+    if (this.listOk) this.applyActions(planChannels(this.channels, this.devices), notes)
+    notes.flush(this.hooks) // antes de esperar: os erros de abertura chegam ao motor noutro turno
     for (const c of this.channels) if (c.deviceId === '') c.connection = 'desconectado'
-    const ids = new Set(this.channels.filter((c) => c.connection !== 'desconectado').map((c) => c.deviceId))
-    await Promise.all([...ids].map((id) => this.connectDevice(id)))
+    await this.connectDevices(this.channels.filter((c) => c.connection !== 'desconectado').map((c) => c.deviceId), notes)
     this.notify()
   }
 
-  private async connectDevice(deviceId: string): Promise<void> {
+  /** Abre os aparelhos de um acontecimento; os que não abrem dão um aviso só, com os canais juntos. */
+  private async connectDevices(deviceIds: readonly string[], notes = new InputNotices()): Promise<void> {
+    await Promise.all([...new Set(deviceIds)].map((id) => this.connectDevice(id, notes)))
+    notes.flush(this.hooks)
+  }
+
+  /** Abre o aparelho (se preciso) e liga os canais dele. Erro vira estado `erro` e entra nos avisos do lote. */
+  private async connectDevice(deviceId: string, notes: InputNotices): Promise<void> {
     const ctx = this.ctx
     if (!ctx || !this.bus || deviceId === '') return
     const epoch = this.epoch
@@ -335,7 +344,7 @@ export class InputMixer {
         if (ch.deviceId !== deviceId || ch.connection === 'desconectado' || this.nodes.has(ch.id)) continue
         ch.connection = 'erro'
         ch.error = reason
-        this.hooks.notice('error', `"${ch.name}": ${reason}`)
+        notes.openFailed(ch.name, reason)
       }
     }
     this.notify()
@@ -410,30 +419,32 @@ export class InputMixer {
     this.labelsAvailable = res.labelsAvailable
     this.listOk = true
     const plan = planDeviceChange(this.channels, before, res.devices)
-    const back = this.applyActions(plan.actions)
+    const notes = new InputNotices()
+    const back = this.applyActions(plan.actions, notes)
+    notes.flush(this.hooks)
     if (listed) for (const d of plan.available) this.hooks.notice('info', `Entrada disponível: ${d.label}`)
-    await this.reconnect(back, epoch)
+    await this.reconnect(back, epoch, notes)
   }
 
-  /** Reabre os aparelhos dos canais e avisa "reconectada" de quem voltou ao ar. */
-  private async reconnect(ids: string[], epoch: number): Promise<void> {
-    const devices = new Set(ids.map((id) => this.find(id)?.deviceId ?? ''))
-    await Promise.all([...devices].map((d) => this.connectDevice(d)))
+  /** Reabre os aparelhos dos canais e avisa "reconectada" de quem voltou ao ar (um aviso, nomes juntos). */
+  private async reconnect(ids: string[], epoch: number, notes: InputNotices): Promise<void> {
+    await this.connectDevices(ids.map((id) => this.find(id)?.deviceId ?? ''), notes)
     if (this.epoch !== epoch) return
     for (const id of ids) {
       const ch = this.find(id)
-      if (ch?.connection === 'ok') this.hooks.notice('warning', `Entrada reconectada: ${ch.name}`)
+      if (ch?.connection === 'ok') notes.reconnected(ch.name)
     }
+    notes.flush(this.hooks)
   }
 
   /** Aplica a decisão e devolve os canais a reabrir. Sem aparelho: desconectado, sem pedir o microfone. */
-  private applyActions(actions: ChannelAction[]): string[] {
+  private applyActions(actions: ChannelAction[], notes: InputNotices): string[] {
     const back: string[] = []
     let moved = false
     for (const a of actions) {
       const ch = this.find(a.id)
       if (!ch) continue
-      if (a.kind === 'missing') this.markGone(ch)
+      if (a.kind === 'missing') this.markGone(ch, notes)
       else {
         if (a.kind === 'rebind') {
           this.rebind(ch, a.deviceId, a.groupId)
@@ -448,14 +459,14 @@ export class InputMixer {
   }
 
   /** O aparelho do canal sumiu: tira os nós e avisa uma vez (a marca é o próprio estado `desconectado`). */
-  private markGone(ch: InputChannelState): void {
+  private markGone(ch: InputChannelState, notes: InputNotices): void {
     if (ch.connection === 'desconectado') return
     this.dropNodes(ch.id)
     ch.connection = 'desconectado'
     ch.error = null
     ch.deviceChannels = null
     this.closeUnused(ch.deviceId)
-    this.hooks.notice('error', `ENTRADA DESCONECTADA: ${ch.name}`)
+    notes.disconnected(ch.name)
   }
 
   /** Voltou com id novo: liga ao id novo e volta CORTADO (quem chama avisa a configuração). */
@@ -473,7 +484,9 @@ export class InputMixer {
 
   private onEnded(deviceId: string, tap: DeviceTap): void {
     if (this.taps.get(deviceId) !== tap) return
-    for (const ch of this.channels) if (ch.deviceId === deviceId) this.markGone(ch)
+    const notes = new InputNotices()
+    for (const ch of this.channels) if (ch.deviceId === deviceId) this.markGone(ch, notes)
+    notes.flush(this.hooks)
     this.notify()
   }
 }
