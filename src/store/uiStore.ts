@@ -5,10 +5,13 @@ import type { StorageStatus } from '../persistence/storage'
 export type OperationMode = 'edit' | 'live'
 export type ToastLevel = 'error' | 'warning' | 'info'
 /** Janelas de apoio: gestão de eventos/backup, guia de atalhos, roteiro para imprimir e checagem antes do evento. */
-export type DialogId = 'events' | 'shortcuts' | 'print' | 'checklist'
+export type DialogId = 'events' | 'shortcuts' | 'print' | 'checklist' | 'input'
 
 /** Só abrem no modo edição (e fecham ao entrar no ao vivo). */
 const EDIT_ONLY_DIALOGS: ReadonlySet<DialogId> = new Set(['events', 'checklist'])
+
+/** O que a janela do canal de entrada faz: criar, renomear/remover ou trocar o aparelho. */
+export type InputDialogTarget = { kind: 'add' } | { kind: 'edit'; channelId: string } | { kind: 'swap'; channelId: string }
 
 /** Para onde vai o som escolhido na biblioteca de efeitos: um slot da mesa ou o fim do roteiro. */
 export type LibraryTarget = { kind: 'pad'; bank: PadBank; slot: number } | { kind: 'cue' }
@@ -45,6 +48,8 @@ interface UiState {
    * por cima do editor do efeito (que continua aberto embaixo).
    */
   library: LibraryTarget | null
+  /** Alvo da janela do canal de entrada (`dialog === 'input'`); `null` = fechada. */
+  inputDialog: InputDialogTarget | null
 
   setMode(mode: OperationMode): void
   /** A gestão de eventos e a checagem antes do evento só abrem no modo edição. */
@@ -59,6 +64,8 @@ interface UiState {
   setStorage(status: StorageStatus): void
   setPresenterRemote(on: boolean): void
   setSettingsOpen(open: boolean): void
+  /** Adicionar e editar só no modo edição; trocar o aparelho também abre ao vivo (canal caído). */
+  openInputDialog(target: InputDialogTarget): void
   openLibrary(target: LibraryTarget): void
   closeLibrary(): void
   /** `sticky`: o aviso não some sozinho (os erros nunca somem sozinhos). */
@@ -78,26 +85,34 @@ export const useUiStore = create<UiState>()((set, get) => ({
   presenterRemote: false,
   settingsOpen: false,
   library: null,
+  inputDialog: null,
 
   // Entrar no ao vivo fecha os editores, a biblioteca, a gestão de eventos e a checagem: nada de
   // edição com o evento rolando.
   setMode: (mode) =>
-    set((s) =>
-      mode === 'live'
-        ? {
-            mode,
-            editingCueId: null,
-            editingPadId: null,
-            library: null,
-            dialog: s.dialog !== null && EDIT_ONLY_DIALOGS.has(s.dialog) ? null : s.dialog,
-          }
-        : { mode },
-    ),
+    set((s) => {
+      if (mode !== 'live') return { mode }
+      // A janela do canal fica no ao vivo só para trocar o aparelho de um canal caído.
+      const inputEditOpen = s.dialog === 'input' && s.inputDialog?.kind !== 'swap'
+      const closeDialog = (s.dialog !== null && EDIT_ONLY_DIALOGS.has(s.dialog)) || inputEditOpen
+      return {
+        mode,
+        editingCueId: null,
+        editingPadId: null,
+        library: null,
+        dialog: closeDialog ? null : s.dialog,
+        inputDialog: closeDialog ? null : s.inputDialog,
+      }
+    }),
   openDialog: (dialog) => {
     if (EDIT_ONLY_DIALOGS.has(dialog) && get().mode !== 'edit') return
-    set({ dialog, editingCueId: null, editingPadId: null, library: null })
+    set({ dialog, inputDialog: null, editingCueId: null, editingPadId: null, library: null })
   },
-  closeDialog: () => set({ dialog: null }),
+  openInputDialog: (inputDialog) => {
+    if (inputDialog.kind !== 'swap' && get().mode !== 'edit') return
+    set({ dialog: 'input', inputDialog, editingCueId: null, editingPadId: null, library: null })
+  },
+  closeDialog: () => set({ dialog: null, inputDialog: null }),
   selectCue: (selectedCueId) => {
     if (get().selectedCueId !== selectedCueId) set({ selectedCueId })
   },

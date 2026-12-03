@@ -9,6 +9,8 @@ import { CueListPanel } from './cues/CueListPanel'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
 import { ShortcutsDialog } from './help/ShortcutsDialog'
+import { InputChannelDialog } from './inputs/InputChannelDialog'
+import { InputsPanel } from './inputs/InputsPanel'
 import { LibraryDialog } from './library/LibraryDialog'
 import { NowPlaying } from './monitor/NowPlaying'
 import { PadBoard } from './pads/PadBoard'
@@ -42,6 +44,7 @@ export function AppShell() {
         )}
         <div className="flex min-h-0 flex-col gap-3">
           <NowPlaying />
+          <InputsPanel />
           <PadBoard />
         </div>
       </main>
@@ -54,6 +57,7 @@ export function AppShell() {
       <PrintDialog />
       <ChecklistDialog />
       <StemSeparationDialog />
+      <InputChannelDialog />
       <Toasts />
       <ActivationOverlay />
     </div>
