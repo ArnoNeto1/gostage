@@ -66,6 +66,8 @@ export interface ImportOptions {
   onProgress?: (text: string) => void
   /** Leitura do vídeo (os testes trocam). */
   videoDeps?: Partial<VideoAudioDeps>
+  /** Duração já conhecida (s), de áudio gerado pelo próprio app: não lê o metadata. Inválida é ignorada. */
+  duration?: number
 }
 
 /**
@@ -84,9 +86,10 @@ export async function importAudioFile(input: File, options: ImportOptions = {}):
   const file = extracted?.file ?? input
   if (file.size > MAX_AUDIO_FILE_BYTES) throw new AssetImportError(`"${file.name}" passa de 1 GB`)
 
+  const known = options.duration !== undefined && Number.isFinite(options.duration) && options.duration > 0 ? options.duration : null
   let duration: number
   try {
-    duration = extracted?.duration ?? (await probeDuration(file))
+    duration = extracted?.duration ?? known ?? (await probeDuration(file))
   } catch {
     throw new AssetImportError(`"${file.name}": o navegador não conseguiu abrir este áudio`)
   }
@@ -141,7 +144,14 @@ export async function importPadAudio(file: File): Promise<AssetMeta> {
   return meta
 }
 
-/** Registra um áudio gerado pelo próprio app (sons de teste, demo). */
-export function importGeneratedAudio(blob: Blob, name: string): Promise<AssetMeta> {
-  return importAudioFile(new File([blob], name, { type: blob.type || guessAudioMime(name) }))
+/**
+ * Registra um áudio gerado pelo próprio app (sons de teste, demo, biblioteca de efeitos). Com
+ * `asPad`, vale o limite dos efeitos; com `duration`, a duração conhecida dispensa ler o metadata.
+ */
+export function importGeneratedAudio(
+  blob: Blob,
+  name: string,
+  options: Pick<ImportOptions, 'asPad' | 'duration'> = {},
+): Promise<AssetMeta> {
+  return importAudioFile(new File([blob], name, { type: blob.type || guessAudioMime(name) }), options)
 }

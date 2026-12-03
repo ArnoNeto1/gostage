@@ -9,6 +9,7 @@ import { CueListPanel } from './cues/CueListPanel'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
 import { ShortcutsDialog } from './help/ShortcutsDialog'
+import { LibraryDialog } from './library/LibraryDialog'
 import { NowPlaying } from './monitor/NowPlaying'
 import { PadBoard } from './pads/PadBoard'
 import { PadEditor } from './pads/PadEditor'
@@ -46,6 +47,8 @@ export function AppShell() {
       </main>
       <CueEditor />
       <PadEditor />
+      {/* Depois do editor do efeito: a biblioteca abre por cima dele. */}
+      <LibraryDialog />
       <EventsDialog />
       <ShortcutsDialog />
       <PrintDialog />

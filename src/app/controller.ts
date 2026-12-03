@@ -131,7 +131,7 @@ export const redoEdit = (): boolean => travelHistory(useProjectStore.getState().
  */
 export function openPrintSheet(): boolean {
   const ui = useUiStore.getState()
-  if (ui.dialog !== null || ui.editingCueId !== null || ui.editingPadId !== null) return false
+  if (ui.dialog !== null || ui.editingCueId !== null || ui.editingPadId !== null || ui.library !== null) return false
   if (!useProjectStore.getState().project) return false
   ui.openDialog('print')
   return true

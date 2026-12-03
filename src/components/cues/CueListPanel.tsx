@@ -11,13 +11,16 @@ import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
-import { useUiStore } from '../../store/uiStore'
+import { useUiStore, type LibraryTarget } from '../../store/uiStore'
 import { IconButton, TextButton } from '../common/buttons'
+import { LibraryButton } from '../library/LibraryButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
 import { GoButton } from './GoButton'
 
 const EMPTY_CUES: Cue[] = []
+/** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
+const CUE_TARGET: LibraryTarget = { kind: 'cue' }
 
 /** Painel esquerdo: GO + roteiro em sequência (arrastável e aceitando arquivos do PC no modo edição). */
 export function CueListPanel() {
@@ -114,6 +117,7 @@ export function CueListPanel() {
           {!live && <UndoRedoButtons />}
           {!live && <ResetPlayedButton />}
           <PrintButton />
+          {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
         </div>
       </div>

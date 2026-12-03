@@ -20,6 +20,7 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { LibraryButton } from '../library/LibraryButton'
 import { TrimSection } from '../waveform/TrimSection'
 import { usePadWaveform } from '../waveform/useWaveformStatus'
 
@@ -129,7 +130,12 @@ export function PadEditor() {
           </div>
         </fieldset>
 
-        <AudioFileField assetId={pad.assetId} warnLong onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)} />
+        <AudioFileField
+          assetId={pad.assetId}
+          warnLong
+          onFile={(file) => assignPadFromFile(pad.bank, pad.slot, file)}
+          extra={<LibraryButton target={{ kind: 'pad', bank: pad.bank, slot: pad.slot }} />}
+        />
 
         <PadTrim pad={pad} update={update} />
 

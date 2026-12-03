@@ -126,15 +126,20 @@ export function ChoiceCards<T extends string>({
   )
 }
 
-/** Arquivo de áudio atual + botão para escolher outro. `warnLong` avisa sobre áudio longo (pads ficam na RAM). */
+/**
+ * Arquivo de áudio atual + botão para escolher outro. `warnLong` avisa sobre áudio longo (pads ficam
+ * na RAM); `extra` vem ao lado do botão (a biblioteca de efeitos, no editor do efeito).
+ */
 export function AudioFileField({
   assetId,
   onFile,
   warnLong = false,
+  extra,
 }: {
   assetId: string | null
   onFile: (file: File) => Promise<unknown>
   warnLong?: boolean
+  extra?: ReactNode
 }) {
   const asset = useProjectStore((s) => (assetId ? s.assets[assetId] : undefined))
   const inputRef = useRef<HTMLInputElement>(null)
@@ -170,6 +175,7 @@ export function AudioFileField({
         <TextButton onClick={() => inputRef.current?.click()} disabled={busy !== null} icon={<Upload size={15} aria-hidden />}>
           {busy ?? (asset ? 'Trocar' : 'Escolher')}
         </TextButton>
+        {extra}
         <input
           ref={inputRef}
           type="file"

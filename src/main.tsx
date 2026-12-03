@@ -33,9 +33,12 @@ installDesktopBridge()
 installHotkeys(controller.dispatchKeyAction, () => {
   const ui = useUiStore.getState()
   const editing = ui.editingCueId !== null || ui.editingPadId !== null
+  // A biblioteca de efeitos é uma janela: com ela aberta (até sobre o editor do efeito), as teclas
+  // dos efeitos não disparam nada e Desfazer/Refazer esperam.
+  const other = ui.dialog !== null || ui.library !== null
   return {
-    modalOpen: editing || ui.dialog !== null,
-    editorOpen: editing && ui.dialog === null,
+    modalOpen: editing || other,
+    editorOpen: editing && !other,
     live: ui.mode === 'live',
     duckMode: useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
     presenterRemote: ui.presenterRemote,

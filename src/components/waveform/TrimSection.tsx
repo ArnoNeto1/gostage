@@ -118,7 +118,7 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
 }
 
 /** Onde a prévia sai: caixas do evento, fone do operador ou lugar nenhum (fone desconectado). */
-function PreviewNote() {
+export function PreviewNote() {
   const preview = usePlaybackStore((s) => s.engine.preview)
   const output = usePlaybackStore((s) => s.engine.output)
   if (preview.route === 'main') return <p className="text-xs text-warn/90">A prévia sai nas mesmas caixas do evento.</p>

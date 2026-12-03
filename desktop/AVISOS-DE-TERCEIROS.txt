@@ -169,3 +169,51 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+6. Biblioteca de efeitos (janela "Biblioteca")
+-----------------------------------------------
+
+Os sons sintetizados da biblioteca (sino, gongo, campainha de escola, ding,
+contagem com bipes, buzina de erro, tom de 1 kHz e ruído rosa) são gerados na
+hora pelo próprio GoStage, a partir do código dele: não são de terceiros e não
+há arquivo de som por trás deles.
+
+As gravações em domínio público (CC0) e os sons gerados por IA ficam na pasta
+web\biblioteca\, cada um listado abaixo com o arquivo, o autor ou a
+ferramenta, de onde veio e a licença. O GoStage cortou, nivelou o volume e
+converteu os arquivos para Opus; a licença de cada um não muda com isso.
+
+Gravações em domínio público (CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/):
+
+  aplausos-curtos.ogg
+    Gravação de Sandermotions: plateia aplaudindo no teatro De Doelen, em
+    Roterdã (Freesound 277021).
+    https://freesound.org/people/Sandermotions/sounds/277021/
+    Cópia usada: https://commons.wikimedia.org/wiki/File:277021_sandermotions_applause-2.wav
+
+  aplausos-longos.ogg
+    "Applause in a large hall or church", de eXpl0it3r: trecho de 25 s.
+    https://opengameart.org/content/applause-in-a-large-hall-or-church
+
+  rufar.ogg
+    Amostra "Snare2-rollSN_v5_rr1_Sum" do VSCO 2 Community Edition, de
+    Versilian Studios: 8 s a partir do ataque.
+    https://github.com/sgossner/VSCO-2-CE
+
+  rufar-com-prato.ogg
+    Montagem do GoStage com duas amostras do VSCO 2 Community Edition, de
+    Versilian Studios: "Snare2-rollSN_v5_rr1_Sum" (o rufar) e
+    "cymbal-crash1_ff_rr1" (o prato).
+    https://github.com/sgossner/VSCO-2-CE
+
+Sons gerados por IA com a ElevenLabs (https://elevenlabs.io), numa conta de
+plano pago, que dá direito de uso comercial pelos termos de uso dela:
+
+  ovacao.ogg, risadas.ogg, suspense.ogg, impacto.ogg, whoosh.ogg,
+  fanfarra.ogg, tada.ogg, vinheta.ogg e brilho.ogg
+    Efeitos sonoros (modelo eleven_text_to_sound_v3).
+
+  contagem-falada.ogg
+    Fala com a voz "Rômulo Franklin" (modelo eleven_v4).

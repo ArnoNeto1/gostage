@@ -1,4 +1,4 @@
-import { Layers, Pencil, Plus, Power, RotateCcw } from 'lucide-react'
+import { Layers, Library, Pencil, Plus, Power, RotateCcw } from 'lucide-react'
 import { memo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { triggerPad } from '../../app/controller'
@@ -116,6 +116,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
     >
       <button
         type="button"
+        data-pad={`${pad.bank}${pad.slot}`}
         disabled={!pad.assetId}
         aria-label={`${pad.name}, tecla ${hotkey}`}
         aria-pressed={pad.mode === 'toggle' ? voices > 0 : undefined}
@@ -166,7 +167,10 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
   )
 })
 
-/** Slot vazio. No modo edição: clique para escolher um áudio ou solte um arquivo do PC em cima. */
+/**
+ * Slot vazio. No modo edição: clique para escolher um áudio, solte um arquivo do PC em cima ou abra
+ * a biblioteca de efeitos (o botão do canto).
+ */
 function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boolean }) {
   const [over, setOver] = useState(false)
   /** O que o slot diz enquanto importa; `null` = livre. */
@@ -189,27 +193,32 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
     setBusy(null)
   }
 
+  // O slot mede a própria largura (container query): estreito, o botão da biblioteca fica só no ícone.
   return (
-    <>
+    <div
+      className="relative min-h-0 [container-type:size]"
+      onDragOver={(event) => {
+        if (!hasFiles(event)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        if (!hasFiles(event)) return
+        event.preventDefault()
+        setOver(false)
+        const file = event.dataTransfer.files[0]
+        if (file) void assign(file)
+      }}
+    >
       <button
         type="button"
         disabled={busy !== null}
+        aria-label={busy ?? `Escolher arquivo para a tecla ${hotkey}`}
+        title="Escolher um áudio do computador (ou solte o arquivo aqui)"
         onClick={() => inputRef.current?.click()}
-        onDragOver={(event) => {
-          if (!hasFiles(event)) return
-          event.preventDefault()
-          event.dataTransfer.dropEffect = 'copy'
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(event) => {
-          if (!hasFiles(event)) return
-          event.preventDefault()
-          setOver(false)
-          const file = event.dataTransfer.files[0]
-          if (file) void assign(file)
-        }}
-        className={`flex flex-col items-start justify-between rounded-lg border-2 border-dashed p-2.5 text-left transition-colors ${
+        className={`flex h-full w-full flex-col items-start justify-between rounded-lg border-2 border-dashed p-2.5 text-left transition-colors ${
           over ? 'border-go bg-go/10' : 'border-line hover:border-line-strong'
         }`}
       >
@@ -219,6 +228,18 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
           {busy ?? (over ? 'Solte aqui' : 'Áudio')}
         </span>
       </button>
+      {busy === null && !over && (
+        <button
+          type="button"
+          aria-label={`Biblioteca de efeitos para a tecla ${hotkey}`}
+          title="Biblioteca de efeitos: sons prontos, que tocam sem internet"
+          onClick={() => useUiStore.getState().openLibrary({ kind: 'pad', bank, slot })}
+          className="absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-1 text-xs font-semibold text-dim hover:border-line-strong hover:text-ink"
+        >
+          <Library size={14} aria-hidden />
+          <span className="hidden [@container(min-width:168px)]:inline">Biblioteca</span>
+        </button>
+      )}
       <input
         ref={inputRef}
         type="file"
@@ -230,6 +251,6 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
           if (file) void assign(file)
         }}
       />
-    </>
+    </div>
   )
 }
