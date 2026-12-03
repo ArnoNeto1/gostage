@@ -16,6 +16,8 @@ export type KeyAction =
   | 'undo'
   | 'redo'
   | 'print'
+  /** Tecla só engolida (preventDefault), sem ação nenhuma: recarregar a página no meio do evento. */
+  | 'swallow'
   | PadKeyAction
 
 /** Teclas dos pads do banco ativo: 1–9, 0, Q, W — e o teclado numérico como atalho extra. */
@@ -86,10 +88,17 @@ export interface HotkeyContext {
  *   de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de faixa/efeito os deixa
  *   valer (é onde a maioria das edições acontece, e os sliders de lá não têm desfazer próprio).
  * - PageDown/PageUp (passador de slides) só agem com a opção ligada; desligada, ficam com o navegador.
+ * - Recarregar a página (F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar): com o
+ *   passador ligado ou no ao vivo, a tecla é só engolida ('swallow'), com qualquer foco e janela. No
+ *   modo edição sem passador, fica com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
   const isEscape = e.key === 'Escape' || e.code === 'Escape'
   if (e.type === 'keydown' && isEscape && e.shiftKey) return 'panic'
+  // O botão de apresentação dos passadores comuns (Logitech R400/R500 e genéricos) manda F5 ou
+  // Shift+F5. Recarregar desliga o motor; no ao vivo, o "Recarregar o site?" do navegador congela a
+  // página, e com ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla.
+  if (e.type === 'keydown' && (ctx.presenterRemote || ctx.live) && isReloadKey(e)) return 'swallow'
   if (e.type === 'keyup') {
     // Soltar D sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava.
     return e.code === 'KeyD' && ctx.duckMode === 'push' ? 'duckRelease' : null
@@ -144,6 +153,15 @@ function letterOf(e: KeyEventLike): string {
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : ''
 }
 
+/**
+ * Teclas que recarregam a página: F5 com qualquer modificador (Shift+F5 e Ctrl+F5 também), a tecla
+ * de recarregar de alguns teclados e Ctrl+R/Cmd+R (com ou sem Shift). Ctrl+Alt+R é o AltGr: não é.
+ */
+function isReloadKey(e: KeyEventLike): boolean {
+  if (e.code === 'F5' || e.key === 'F5' || e.code === 'BrowserRefresh' || e.key === 'BrowserRefresh') return true
+  return (e.ctrlKey || e.metaKey) && !e.altKey && letterOf(e) === 'r'
+}
+
 const TEXT_INPUT_TYPES = new Set([
   'text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'time', 'datetime-local', 'month', 'week',
 ])
@@ -159,9 +177,12 @@ export function focusKind(target: EventTarget | null): FocusKind {
   return 'other'
 }
 
-/** Instala os atalhos globais (fase de captura). Retorna a função que os remove. */
+/**
+ * Instala os atalhos globais (fase de captura). Retorna a função que os remove. A tecla engolida
+ * ('swallow') só tem o preventDefault: não chega a `onAction`.
+ */
 export function installHotkeys(
-  onAction: (action: KeyAction) => void,
+  onAction: (action: Exclude<KeyAction, 'swallow'>) => void,
   getContext: () => Omit<HotkeyContext, 'focus'>,
 ): () => void {
   const onKey = (ev: KeyboardEvent): void => {
@@ -191,6 +212,7 @@ export function installHotkeys(
     )
     if (!action) return
     ev.preventDefault()
+    if (action === 'swallow') return
     onAction(action)
   }
   // Janela perdeu o foco com D apertado: o keyup nunca chega — solta o duck.

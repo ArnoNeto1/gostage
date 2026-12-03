@@ -206,6 +206,27 @@ describe('checagem antes do evento', () => {
     })
   })
 
+  it('cópia por download: ⚠ (nada confirma que o arquivo foi salvo); pelo seletor de arquivo ou na pasta, ✓', () => {
+    const backup = ready().backup
+    const download = backup.last && { ...backup.last, kind: 'download' as const }
+    expect(item(with_('backup', { ...backup, last: download }), 'backup')).toMatchObject({
+      tone: 'warn',
+      text: 'Exportada por download hoje às 17:00; confira se o arquivo está na pasta Downloads.',
+      action: { label: 'Fazer cópia agora', run: { kind: 'backupNow' } },
+    })
+    expect(checklistSummary(buildChecklist(with_('backup', { ...backup, last: download }))).attention).toBe(1)
+    // Mudou depois do download: vale o aviso de mudanças. Sem pasta, a ação é exportar de novo.
+    expect(item(with_('backup', { ...backup, last: download, updatedAt: 200 }), 'backup').text).toBe(
+      'Houve mudanças depois da última cópia (hoje às 17:00).',
+    )
+    expect(item(with_('backup', { ...backup, last: download, access: 'none' }), 'backup').action?.run).toEqual({ kind: 'openEvents' })
+    // Cópia automática em andamento depois de um download: "fazendo a cópia".
+    expect(item(with_('backup', { ...backup, last: download, copying: true }), 'backup').text).toBe('Fazendo a cópia agora…')
+    // Seletor de arquivo e pasta continuam em dia.
+    expect(item(with_('backup', { ...backup, last: backup.last && { ...backup.last, kind: 'manual' } }), 'backup').tone).toBe('ok')
+    expect(item(ready(), 'backup').tone).toBe('ok')
+  })
+
   it('bateria: ✓ na tomada; ⚠ fora da tomada com a porcentagem; sem suporte, o item some', () => {
     expect(item(ready(), 'battery')).toMatchObject({ tone: 'ok', text: 'Na tomada (bateria em 87%).' })
     expect(item(with_('battery', { charging: false, level: 0.64 }), 'battery')).toMatchObject({

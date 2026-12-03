@@ -1,6 +1,6 @@
 import type { AssetLoudness, Cue, Pad, PadMode, TransitionMode } from '../domain/types'
 import { LEVELING } from './constants'
-import type { PreviewPart, PreviewRoute } from './types'
+import type { OutputDevice, PreviewPart, PreviewRoute } from './types'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
 
@@ -199,9 +199,52 @@ export function previewRoute(deviceId: string, supported: boolean, missing: bool
   return supported && !missing ? 'phones' : 'unavailable'
 }
 
-/** O fone escolhido é a mesma saída do evento? (aí o público também ouve a prévia) */
-export const previewSharesEventOutput = (previewDeviceId: string, eventDeviceId: string): boolean =>
-  previewDeviceId !== '' && previewSinkId(previewDeviceId) === eventDeviceId
+/** Apelidos do Chrome para outra saída: a padrão do sistema ('' na lista, 'default' no fone) e a de comunicação. */
+const SYSTEM_ALIASES: ReadonlySet<string> = new Set(['', PREVIEW_SYSTEM_DEFAULT])
+const COMMUNICATIONS = 'communications'
+const isOutputAlias = (deviceId: string): boolean => SYSTEM_ALIASES.has(deviceId) || deviceId === COMMUNICATIONS
+
+/**
+ * Id do aparelho de verdade por trás de uma saída. O Chrome lista o mesmo aparelho duas ou três
+ * vezes: o apelido "Padrão - X" ('default', que a lista guarda como ''), às vezes "Comunicações - X"
+ * ('communications') e X com o id dele. O aparelho real é a entrada que não é apelido, com o mesmo
+ * groupId do apelido e com o nome contido no dele. O groupId sozinho não basta: as duas saídas de
+ * uma interface USB (Line 1-2 nas caixas, Line 3-4 no fone) dividem o mesmo groupId.
+ * Sem dados para resolver (nomes escondidos, sem groupId, nenhum candidato ou empate), devolve o
+ * apelido: '' e 'default' viram 'default'. Id que não é apelido volta como está.
+ */
+export function resolveOutputId(deviceId: string, devices: readonly OutputDevice[]): string {
+  if (!isOutputAlias(deviceId)) return deviceId
+  const alias = deviceId === COMMUNICATIONS ? COMMUNICATIONS : PREVIEW_SYSTEM_DEFAULT
+  const entry = devices.find((d) => (alias === COMMUNICATIONS ? d.deviceId === COMMUNICATIONS : SYSTEM_ALIASES.has(d.deviceId)))
+  if (!entry || !entry.groupId || !entry.label) return alias
+  const candidates = devices.filter(
+    (d) =>
+      !isOutputAlias(d.deviceId) &&
+      d.groupId === entry.groupId &&
+      d.label !== '' &&
+      d.label.length < entry.label.length &&
+      entry.label.includes(d.label),
+  )
+  // Um nome contido em outro ("X" e "X 2"): vale o mais comprido, o mais específico. Empate: não dá para saber.
+  const longest = Math.max(0, ...candidates.map((d) => d.label.length))
+  const best = candidates.filter((d) => d.label.length === longest)
+  return best.length === 1 ? best[0].deviceId : alias
+}
+
+/**
+ * O fone escolhido é a mesma saída do evento? (aí o público também ouve a prévia.) Compara os
+ * aparelhos de verdade (ver `resolveOutputId`): 'default' e o id real de X são o mesmo fone, se X é
+ * a saída padrão do sistema. Sem a lista, compara os ids como vieram.
+ */
+export function previewSharesEventOutput(
+  previewDeviceId: string,
+  eventDeviceId: string,
+  devices: readonly OutputDevice[] = [],
+): boolean {
+  if (previewDeviceId === '') return false
+  return resolveOutputId(previewDeviceId, devices) === resolveOutputId(eventDeviceId, devices)
+}
 
 /** Ids de saída do navegador têm dezenas de caracteres; muito além disso é dado estranho. */
 const MAX_DEVICE_ID_LENGTH = 256

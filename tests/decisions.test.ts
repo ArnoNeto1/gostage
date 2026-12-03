@@ -16,9 +16,11 @@ import {
   previewSharesEventOutput,
   previewSinkId,
   regionProgress,
+  resolveOutputId,
   sanitizePreviewDevice,
   sanitizePreviewVolume,
 } from '../src/audio/decisions'
+import type { OutputDevice } from '../src/audio/types'
 import { createCue, createPad } from '../src/domain/defaults'
 
 describe('previewRoute (para onde vai a prévia do editor)', () => {
@@ -51,6 +53,72 @@ describe('ids do fone da prévia', () => {
     expect(previewSharesEventOutput('usb-1', 'usb-1')).toBe(true)
     expect(previewSharesEventOutput('usb-1', '')).toBe(false)
     expect(previewSharesEventOutput('', '')).toBe(false)
+  })
+})
+
+describe('fone da prévia = saída do evento, pelo aparelho de verdade', () => {
+  // Como o Chrome lista no Windows: o apelido "Padrão - X" (a lista guarda como ''), o de
+  // comunicação e o próprio X, todos com o groupId de X.
+  const notebook: OutputDevice[] = [
+    { deviceId: '', label: 'Padrão - Alto-falantes (Realtek(R) Audio)', groupId: 'g-realtek' },
+    { deviceId: 'communications', label: 'Comunicações - Alto-falantes (Realtek(R) Audio)', groupId: 'g-realtek' },
+    { deviceId: 'id-realtek', label: 'Alto-falantes (Realtek(R) Audio)', groupId: 'g-realtek' },
+    { deviceId: 'id-hdmi', label: 'Realtek Digital Output (Realtek(R) Audio)', groupId: 'g-realtek' },
+    { deviceId: 'id-fone', label: 'Fone de ouvido (USB Headset)', groupId: 'g-fone' },
+  ]
+
+  it("o apelido vira o aparelho real: '', 'default' e 'communications'", () => {
+    expect(resolveOutputId('', notebook)).toBe('id-realtek')
+    expect(resolveOutputId('default', notebook)).toBe('id-realtek')
+    expect(resolveOutputId('communications', notebook)).toBe('id-realtek')
+    expect(resolveOutputId('id-fone', notebook)).toBe('id-fone')
+  })
+
+  it("'default' no fone com X escolhido no evento (e o contrário): mesma saída, o público ouviria", () => {
+    expect(previewSharesEventOutput('default', 'id-realtek', notebook)).toBe(true)
+    expect(previewSharesEventOutput('id-realtek', '', notebook)).toBe(true)
+    expect(previewSharesEventOutput('communications', '', notebook)).toBe(true)
+    expect(previewSharesEventOutput('communications', 'id-realtek', notebook)).toBe(true)
+  })
+
+  it('aparelhos diferentes continuam diferentes', () => {
+    expect(previewSharesEventOutput('id-fone', '', notebook)).toBe(false)
+    expect(previewSharesEventOutput('default', 'id-fone', notebook)).toBe(false)
+    // Mesmo groupId, nome que não está no do apelido: outra saída do mesmo chip.
+    expect(previewSharesEventOutput('id-hdmi', '', notebook)).toBe(false)
+  })
+
+  it('interface USB com duas saídas e o mesmo groupId: Line 3-4 no fone e Line 1-2 nas caixas não dão alarme', () => {
+    const usb: OutputDevice[] = [
+      { deviceId: '', label: 'Padrão - Line 1-2 (Focusrite USB Audio)', groupId: 'g-usb' },
+      { deviceId: 'id-l12', label: 'Line 1-2 (Focusrite USB Audio)', groupId: 'g-usb' },
+      { deviceId: 'id-l34', label: 'Line 3-4 (Focusrite USB Audio)', groupId: 'g-usb' },
+    ]
+    expect(previewSharesEventOutput('id-l34', 'id-l12', usb)).toBe(false)
+    expect(previewSharesEventOutput('id-l34', '', usb)).toBe(false)
+    expect(previewSharesEventOutput('default', 'id-l34', usb)).toBe(false)
+    // A mesma saída, por apelido ou pelo id, continua dando alarme.
+    expect(previewSharesEventOutput('default', 'id-l12', usb)).toBe(true)
+    expect(previewSharesEventOutput('id-l12', '', usb)).toBe(true)
+  })
+
+  it('sem dados para resolver (nomes escondidos, sem groupId, empate), compara como antes', () => {
+    const hidden: OutputDevice[] = [
+      { deviceId: '', label: 'Padrão do sistema', groupId: '' },
+      { deviceId: 'id-realtek', label: 'Saída 2', groupId: '' },
+    ]
+    expect(resolveOutputId('', hidden)).toBe('default')
+    expect(previewSharesEventOutput('id-realtek', '', hidden)).toBe(false)
+    expect(previewSharesEventOutput('default', '', hidden)).toBe(true)
+    expect(previewSharesEventOutput('communications', 'communications', hidden)).toBe(true)
+    // Dois aparelhos com o mesmo nome dentro do apelido: não dá para saber qual é.
+    const twins: OutputDevice[] = [
+      { deviceId: '', label: 'Padrão - Alto-falantes (USB)', groupId: 'g' },
+      { deviceId: 'id-a', label: 'Alto-falantes (USB)', groupId: 'g' },
+      { deviceId: 'id-b', label: 'Alto-falantes (USB)', groupId: 'g' },
+    ]
+    expect(resolveOutputId('', twins)).toBe('default')
+    expect(previewSharesEventOutput('id-a', '', twins)).toBe(false)
   })
 })
 

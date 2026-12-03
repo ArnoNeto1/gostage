@@ -113,8 +113,8 @@ function setup() {
     supported: true,
     deviceId: '',
     devices: [
-      { deviceId: '', label: 'Padrão do sistema' },
-      { deviceId: 'fone-1', label: 'Fone USB' },
+      { deviceId: '', label: 'Padrão do sistema', groupId: '' },
+      { deviceId: 'fone-1', label: 'Fone USB', groupId: 'g-fone' },
     ],
     labelsAvailable: true,
     missing: false,
@@ -305,6 +305,19 @@ describe('PreviewOutput: parar', () => {
     await preview.play(cue, 'end', 6)
     expect(contexts).toHaveLength(2)
   })
+
+  it('prévia que não toca (áudio fora do registro): o fone fecha sozinho do mesmo jeito', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const { preview, notices } = setup()
+    preview.setDevice('fone-1')
+    const lost = createCue({ id: 'c2', name: 'Valsa', assetId: 'fora-do-registro' })
+    expect(await preview.play(lost, 'start', 6)).toBeNull()
+    expect(notices.at(-1)).toContain('"Prévia no fone: Valsa" não tem arquivo de áudio')
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0].state).toBe('running')
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(contexts[0].state).toBe('closed')
+  })
 })
 
 describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
@@ -337,7 +350,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     preview.setDevice('fone-1')
     await preview.play(cue, 'start', 6)
     await flush()
-    outputs.devices = [{ deviceId: '', label: 'Padrão do sistema' }]
+    outputs.devices = [{ deviceId: '', label: 'Padrão do sistema', groupId: '' }]
     preview.syncDevices()
     expect(preview.infos()).toEqual([])
     expect(preview.snapshot.route).toBe('unavailable')
@@ -348,7 +361,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     expect(await preview.play(cue, 'end', 6)).toBeNull()
     expect(contexts).toHaveLength(1)
     expect(mainPlayer.play).not.toHaveBeenCalled()
-    outputs.devices = [...outputs.devices, { deviceId: 'fone-1', label: 'Fone USB' }]
+    outputs.devices = [...outputs.devices, { deviceId: 'fone-1', label: 'Fone USB', groupId: 'g-fone' }]
     preview.syncDevices()
     expect(preview.snapshot.route).toBe('phones')
     expect(notices.at(-1)).toBe('Fone da prévia reconectado')
@@ -363,7 +376,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     const { preview, mainPlayer, outputs } = setup()
     preview.setDevice('fone-1')
     const pending = preview.play(cue, 'start', 6)
-    outputs.devices = [{ deviceId: '', label: 'Padrão do sistema' }]
+    outputs.devices = [{ deviceId: '', label: 'Padrão do sistema', groupId: '' }]
     preview.syncDevices()
     open()
     expect(await pending).toBeNull()

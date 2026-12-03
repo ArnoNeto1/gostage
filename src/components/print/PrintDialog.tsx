@@ -7,6 +7,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { TextButton } from '../common/buttons'
 import { Modal } from '../common/Modal'
+import { printPage } from './printPage'
 import { PrintSheetView } from './PrintSheetView'
 
 /** Botão do cabeçalho do roteiro. Vale também no ao vivo: imprimir não muda nada no evento. */
@@ -46,14 +47,9 @@ function PrintDialogBody() {
     if (playing) return
     // A folha sai com a hora da impressão, não a da abertura da prévia.
     flushSync(() => setNow(new Date()))
-    // Ao salvar em PDF, o nome sugerido do arquivo vem do título da página.
-    const title = document.title
-    document.title = `Roteiro - ${sheet.eventName}`
-    const restoreTitle = (): void => {
-      document.title = title
-    }
-    window.addEventListener('afterprint', restoreTitle, { once: true })
-    window.print()
+    // Impressão feita, a janela fecha: aberta, o botão Imprimir ficaria focado e os atalhos parados,
+    // e o Espaço (o operador esperando TOCAR) imprimiria de novo — e a impressão congela a página.
+    printPage(window, `Roteiro - ${sheet.eventName}`, close)
   }
 
   return (

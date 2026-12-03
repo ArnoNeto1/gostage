@@ -126,7 +126,11 @@ export class PreviewOutput {
     if (!phones || phones !== this.phones || request !== this.request) return null
     this.cancelIdleRelease()
     if (phones.ctx.state !== 'running') void phones.ctx.resume().catch(() => undefined)
-    return phones.player.play({ ...preview, name: `Prévia no fone: ${cue.name}` })
+    const id = phones.player.play({ ...preview, name: `Prévia no fone: ${cue.name}` })
+    // Não tocou (áudio fora do registro): o fone continua ocioso e fecha no tempo de sempre — senão o
+    // segundo AudioContext ficaria aberto até a próxima prévia.
+    if (id === null) this.scheduleIdleRelease()
+    return id
   }
 
   /** Para a prévia nas duas rotas (micro-fade) e desiste da que ainda abre o fone. Nunca lança. */

@@ -2,6 +2,7 @@ import type { AssetRecord, Project } from '../domain/types'
 import { getProjectAssets, toAssetMeta } from '../persistence/assetRepo'
 import { flushAutosave } from '../persistence/autosave'
 import { getProject } from '../persistence/projectRepo'
+import type { BackupKind } from './autoCopyRules'
 import { crc32, crc32OfBlob } from './crc32'
 import { BackupError, MANIFEST_PATH, MAX_BACKUP_BYTES, assetPath, buildManifest, referencedAssetIds } from './format'
 import { writeToWritable, zipLayout, zipSize, type WritableLike, type ZipEntry, type ZipPart } from './zipWriter'
@@ -95,6 +96,11 @@ export interface SaveTarget {
   readonly description: string
   /** Nome do arquivo gravado (vai para o registro da última cópia). */
   readonly fileName: string
+  /**
+   * Como entra no registro da última cópia: 'manual' = seletor de arquivo (o navegador confirma a
+   * gravação); 'download' = download comum, sem confirmação de que o arquivo foi salvo.
+   */
+  readonly recordKind: Extract<BackupKind, 'manual' | 'download'>
   /** Grava o backup. `onProgress` recebe a fração gravada (0–1). */
   save(bundle: BackupBundle, onProgress?: (fraction: number) => void): Promise<void>
 }
@@ -115,6 +121,7 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
       return {
         description: handle.name,
         fileName: handle.name,
+        recordKind: 'manual',
         save: async (bundle, onProgress) =>
           writeToWritable(await handle.createWritable(), bundle.parts, {
             onProgress: (written, total) => onProgress?.(total > 0 ? written / total : 1),
@@ -128,6 +135,7 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
   return {
     description: `${fileName} (pasta de downloads)`,
     fileName,
+    recordKind: 'download',
     save: async (bundle) => downloadBlob(new Blob(bundle.parts, { type: 'application/zip' }), fileName),
   }
 }

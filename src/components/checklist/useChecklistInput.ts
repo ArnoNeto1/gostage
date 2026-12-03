@@ -132,7 +132,8 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
     preview: {
       deviceId: preview.deviceId,
       missing: preview.route === 'unavailable',
-      sharesEventOutput: previewSharesEventOutput(preview.deviceId, output.deviceId),
+      // Pelo aparelho de verdade: "Padrão - X" e X são o mesmo fone.
+      sharesEventOutput: previewSharesEventOutput(preview.deviceId, output.deviceId, output.devices),
       label: phones?.label ?? null,
     },
     cues: (project?.cues ?? []).map((cue) => {

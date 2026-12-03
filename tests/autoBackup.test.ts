@@ -258,4 +258,13 @@ describe('cópia automática (serviço)', () => {
     await vi.waitFor(() => expect(folder.names()).toHaveLength(1))
     await vi.waitFor(async () => expect((await storedLog())[project.id]).toMatchObject({ kind: 'auto' }))
   })
+
+  it('exportação por download fica registrada, mas não conta como cópia em dia: a cópia automática copia assim mesmo', async () => {
+    const project = await openEvent()
+    await recordBackup(project.id, { at: Date.now(), fileName: 'formatura.stagecue.zip', projectUpdatedAt: project.updatedAt, kind: 'download' })
+    expect((await storedLog())[project.id]).toMatchObject({ kind: 'download', fileName: 'formatura.stagecue.zip' })
+    start()
+    await vi.waitFor(() => expect(folder.names()).toEqual([autoCopyFileName('Formatura', project.id, new Date())]))
+    await vi.waitFor(async () => expect((await storedLog())[project.id]).toMatchObject({ kind: 'auto' }))
+  })
 })

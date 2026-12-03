@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { padSlotOf, resolveKeyAction, type HotkeyContext, type KeyEventLike } from '../src/app/hotkeys'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installHotkeys, padSlotOf, resolveKeyAction, type HotkeyContext, type KeyEventLike } from '../src/app/hotkeys'
 
 const press = (code: string, extra: Partial<KeyEventLike> = {}): KeyEventLike => ({
   type: 'keydown',
@@ -217,5 +217,102 @@ describe('Ctrl+P: nunca a impressão do navegador (ela pausa o app inteiro)', ()
   it('P sozinho e AltGr+P não são o atalho', () => {
     expect(resolveKeyAction(press('KeyP', { key: 'p' }), context())).toBeNull()
     expect(resolveKeyAction(ctrlP({ altKey: true }), context())).toBeNull()
+  })
+})
+
+describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador ligado ou ao vivo', () => {
+  const f5 = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('F5', { key: 'F5', ...extra })
+  const ctrlR = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('KeyR', { key: 'r', ctrlKey: true, ...extra })
+  const reloadKeys = (): KeyEventLike[] => [
+    f5(),
+    f5({ shiftKey: true }),
+    f5({ ctrlKey: true }),
+    ctrlR(),
+    ctrlR({ shiftKey: true, key: 'R' }),
+    ctrlR({ ctrlKey: false, metaKey: true }),
+    ctrlR({ ctrlKey: false, metaKey: true, shiftKey: true, key: 'R' }),
+    press('BrowserRefresh', { key: 'BrowserRefresh' }),
+  ]
+
+  it('passador ligado ou ao vivo: F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar só são engolidas', () => {
+    for (const ctx of [context({ presenterRemote: true }), context({ live: true })]) {
+      for (const key of reloadKeys()) expect(resolveKeyAction(key, ctx), JSON.stringify(key)).toBe('swallow')
+    }
+  })
+
+  it('vale com qualquer foco, com janela aberta e segurando a tecla', () => {
+    const remote = context({ presenterRemote: true })
+    for (const key of reloadKeys()) {
+      expect(resolveKeyAction(key, { ...remote, focus: 'text' })).toBe('swallow')
+      expect(resolveKeyAction(key, { ...remote, focus: 'range' })).toBe('swallow')
+      expect(resolveKeyAction(key, { ...remote, modalOpen: true })).toBe('swallow')
+      expect(resolveKeyAction(key, { ...remote, modalOpen: true, editorOpen: true, focus: 'text' })).toBe('swallow')
+      expect(resolveKeyAction({ ...key, repeat: true }, remote)).toBe('swallow')
+    }
+  })
+
+  it('modo edição sem passador: F5 e Ctrl+R continuam com o navegador', () => {
+    for (const key of reloadKeys()) expect(resolveKeyAction(key, context())).toBeNull()
+  })
+
+  it('soltar a tecla, AltGr+R e R sozinho não são recarregar', () => {
+    const live = context({ live: true })
+    expect(resolveKeyAction(f5({ type: 'keyup' }), live)).toBeNull()
+    expect(resolveKeyAction(ctrlR({ altKey: true }), live)).toBeNull()
+    expect(resolveKeyAction(press('KeyR', { key: 'r' }), live)).toBeNull()
+  })
+
+  it('o passador alterna F5 e Esc: Esc sozinho segue sem fazer nada; Shift+Esc segue parando tudo', () => {
+    const both = context({ presenterRemote: true, live: true })
+    expect(resolveKeyAction(press('Escape'), both)).toBeNull()
+    expect(resolveKeyAction(press('Escape', { shiftKey: true }), both)).toBe('panic')
+  })
+})
+
+describe('installHotkeys: a tecla engolida só tem o preventDefault', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** Tecla apertada na janela de mentira; devolve o evento (para ver se o navegador ficou sem ela). */
+  function keydown(target: EventTarget, key: Partial<KeyEventLike>): Event {
+    const event = Object.assign(new Event('keydown', { cancelable: true }), {
+      key: '',
+      code: '',
+      shiftKey: false,
+      ctrlKey: false,
+      altKey: false,
+      metaKey: false,
+      repeat: false,
+      ...key,
+    })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  it('F5 do passador: o navegador não recarrega e nenhuma ação dispara; desligado, o F5 fica com o navegador', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('HTMLElement', class {})
+    let presenterRemote = true
+    const actions: string[] = []
+    const off = installHotkeys(
+      (action) => actions.push(action),
+      () => ({ modalOpen: false, editorOpen: false, live: false, duckMode: 'toggle', presenterRemote }),
+    )
+    try {
+      expect(keydown(fakeWindow, { key: 'F5', code: 'F5' }).defaultPrevented).toBe(true)
+      expect(keydown(fakeWindow, { key: 'F5', code: 'F5', shiftKey: true }).defaultPrevented).toBe(true)
+      expect(actions).toEqual([])
+      // O PageDown do mesmo passador continua tocando.
+      expect(keydown(fakeWindow, { key: 'PageDown', code: 'PageDown' }).defaultPrevented).toBe(true)
+      expect(actions).toEqual(['go'])
+
+      presenterRemote = false
+      expect(keydown(fakeWindow, { key: 'F5', code: 'F5' }).defaultPrevented).toBe(false)
+      expect(actions).toEqual(['go'])
+    } finally {
+      off()
+    }
   })
 })

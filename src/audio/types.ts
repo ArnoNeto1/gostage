@@ -35,6 +35,11 @@ export interface OutputDevice {
   /** '' = saída padrão do sistema. */
   deviceId: string
   label: string
+  /**
+   * Aparelho físico ('' = o navegador não informa). O apelido do Chrome (padrão do sistema,
+   * comunicação) tem o do aparelho por trás dele; as saídas de uma mesma interface também o dividem.
+   */
+  groupId: string
 }
 
 export interface OutputState {

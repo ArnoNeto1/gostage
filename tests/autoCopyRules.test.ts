@@ -69,6 +69,51 @@ describe('registro da última cópia (kv)', () => {
   })
 })
 
+describe('exportar por download (sem seletor de arquivo)', () => {
+  it('é um tipo próprio no registro; tipo desconhecido continua recusado', () => {
+    expect(sanitizeBackupRecord(record({ kind: 'download' }))).toEqual(record({ kind: 'download' }))
+    for (const kind of ['Download', 'downloaded', 'baixado', '', null, 1]) {
+      expect(sanitizeBackupRecord({ ...record(), kind }), String(kind)).toBeNull()
+    }
+    expect(sanitizeBackupLog({ a: record({ kind: 'download' }) })).toEqual({ a: record({ kind: 'download' }) })
+  })
+
+  it('não conta como cópia em dia: nada confirma que o arquivo foi salvo', () => {
+    expect(isStale(record({ kind: 'download', projectUpdatedAt: 500 }), 500)).toBe(true)
+    expect(isStale(record({ kind: 'manual', projectUpdatedAt: 500 }), 500)).toBe(false)
+    expect(isStale(record({ kind: 'auto', projectUpdatedAt: 500 }), 500)).toBe(false)
+  })
+
+  it('a cópia automática copia assim mesmo', () => {
+    const now = 10 * MIN
+    const input: CopyCheckInput = {
+      now,
+      folderReady: true,
+      mode: 'edit',
+      activeCount: 0,
+      copying: false,
+      calmSince: 0,
+      retryAt: 0,
+      pending: [{ projectId: 'p1', changedAt: now - 3 * MIN, updatedAt: 900 }],
+      log: { p1: record({ kind: 'download', projectUpdatedAt: 900 }) },
+    }
+    expect(decideCopy(input)).toEqual({ action: 'copy', projectId: 'p1' })
+  })
+
+  it('não toma o lugar de uma cópia confirmada que já tem esta versão do evento', () => {
+    const confirmed = record({ kind: 'auto', projectUpdatedAt: 500, at: 1000 })
+    const download = (projectUpdatedAt: number) => record({ kind: 'download', projectUpdatedAt, at: 2000 })
+    expect(withRecord({ p1: confirmed }, 'p1', download(500))).toEqual({ p1: confirmed })
+    expect(withRecord({ p1: record({ kind: 'manual', projectUpdatedAt: 600 }) }, 'p1', download(500)).p1.kind).toBe('manual')
+    // Download de uma versão mais nova, ou depois de outro download: entra.
+    expect(withRecord({ p1: confirmed }, 'p1', download(600))).toEqual({ p1: download(600) })
+    expect(withRecord({ p1: download(500) }, 'p1', download(500)).p1).toEqual(download(500))
+    expect(withRecord({}, 'p1', download(500))).toEqual({ p1: download(500) })
+    // Cópia confirmada depois de um download sempre entra.
+    expect(withRecord({ p1: download(600) }, 'p1', confirmed)).toEqual({ p1: confirmed })
+  })
+})
+
 describe('quando copiar', () => {
   const now = 10 * MIN
   const base: CopyCheckInput = {

@@ -277,7 +277,18 @@ function backupItem({ backup, now }: ChecklistInput): CheckItem {
     }
   }
   const when = formatCopyTime(backup.last.at, now)
-  if (stale) return { ...base, tone: 'warn', text: `Houve mudanças depois da última cópia (${when}).`, action }
+  if (backup.last.projectUpdatedAt < backup.updatedAt) {
+    return { ...base, tone: 'warn', text: `Houve mudanças depois da última cópia (${when}).`, action }
+  }
+  // Download comum: nada confirma que o arquivo foi salvo (o download pode ter sido cancelado ou bloqueado).
+  if (backup.last.kind === 'download') {
+    return {
+      ...base,
+      tone: 'warn',
+      text: `Exportada por download ${when}; confira se o arquivo está na pasta Downloads.`,
+      action,
+    }
+  }
   return { ...base, tone: 'ok', text: `Cópia em dia: ${backup.last.kind === 'manual' ? 'exportada' : 'na pasta'} ${when}.` }
 }
 

@@ -21,9 +21,14 @@ export async function listOutputDevices(): Promise<{ devices: OutputDevice[]; la
     const id = d.deviceId === 'default' ? '' : d.deviceId
     if (seen.has(id)) return
     seen.add(id)
-    devices.push({ deviceId: id, label: d.label || (id === '' ? 'Padrão do sistema' : `Saída ${i + 1}`) })
+    devices.push({
+      deviceId: id,
+      label: d.label || (id === '' ? 'Padrão do sistema' : `Saída ${i + 1}`),
+      // Para achar o aparelho por trás do apelido "Padrão - X" (ver resolveOutputId).
+      groupId: typeof d.groupId === 'string' ? d.groupId : '',
+    })
   })
-  if (!seen.has('')) devices.unshift({ deviceId: '', label: 'Padrão do sistema' })
+  if (!seen.has('')) devices.unshift({ deviceId: '', label: 'Padrão do sistema', groupId: '' })
   return { devices, labelsAvailable }
 }
 

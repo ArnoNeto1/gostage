@@ -13,7 +13,9 @@ export const AUTO_COPY = {
   maxRetryMs: 15 * 60_000,
 } as const
 
-export type BackupKind = 'auto' | 'manual'
+export type BackupKind = 'auto' | 'manual' | 'download'
+
+const isBackupKind = (v: unknown): v is BackupKind => v === 'auto' || v === 'manual' || v === 'download'
 
 /** Registro da última cópia de um evento (kv `backupLog`). */
 export interface BackupRecord {
@@ -22,7 +24,11 @@ export interface BackupRecord {
   fileName: string
   /** `updatedAt` do evento que foi copiado: mudança depois disso = cópia desatualizada. */
   projectUpdatedAt: number
-  /** 'auto': na pasta da cópia automática ("Fazer cópia agora" incluído); 'manual': Exportar. */
+  /**
+   * 'auto': na pasta da cópia automática ("Fazer cópia agora" incluído); 'manual': Exportar com o
+   * seletor de arquivo (a gravação é confirmada); 'download': Exportar por download comum — nada
+   * confirma que o arquivo foi salvo, então não conta como cópia em dia.
+   */
   kind: BackupKind
 }
 
@@ -42,7 +48,7 @@ export function sanitizeBackupRecord(raw: unknown): BackupRecord | null {
   const { at, fileName, projectUpdatedAt, kind } = raw
   if (!isTime(at) || at === 0 || !isTime(projectUpdatedAt)) return null
   if (typeof fileName !== 'string' || !fileName.trim() || fileName.length > 255 || /[/\\]/.test(fileName)) return null
-  if (kind !== 'auto' && kind !== 'manual') return null
+  if (!isBackupKind(kind)) return null
   return { at, fileName, projectUpdatedAt, kind }
 }
 
@@ -59,14 +65,29 @@ export function sanitizeBackupLog(raw: unknown): BackupLog {
   return Object.fromEntries(entries.slice(0, MAX_LOG_EVENTS))
 }
 
-/** Registro com a cópia nova (e o limite de eventos aplicado). */
+/**
+ * Registro com a cópia nova (e o limite de eventos aplicado). Um download não toma o lugar de uma
+ * cópia confirmada (pasta ou seletor) que já tem esta versão do evento: ela continua valendo.
+ */
 export function withRecord(log: BackupLog, projectId: string, record: BackupRecord): BackupLog {
+  const current = log[projectId]
+  if (
+    record.kind === 'download' &&
+    current &&
+    current.kind !== 'download' &&
+    current.projectUpdatedAt >= record.projectUpdatedAt
+  ) {
+    return log
+  }
   return sanitizeBackupLog({ ...log, [projectId]: record })
 }
 
-/** O evento mudou depois da última cópia (ou nunca teve cópia)? */
+/**
+ * Falta uma cópia em dia? Sim se o evento nunca teve cópia, se mudou depois da última ou se a última
+ * foi só um download (sem confirmação de que o arquivo foi salvo: a cópia automática copia assim mesmo).
+ */
 export function isStale(record: BackupRecord | undefined | null, updatedAt: number): boolean {
-  return !record || record.projectUpdatedAt < updatedAt
+  return !record || record.kind === 'download' || record.projectUpdatedAt < updatedAt
 }
 
 /** Evento com mudança esperando cópia. */

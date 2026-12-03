@@ -94,6 +94,50 @@ describe('pads', () => {
   })
 })
 
+describe('trocar o áudio zera o corte do arquivo anterior', () => {
+  const pad = () => state().project?.pads[0]
+  const cue = () => state().project?.cues[0]
+
+  it('efeito: o arquivo novo toca inteiro (Começo 0, Fim no fim); Desfazer devolve áudio e corte', () => {
+    state().setPad('A', 0, { name: 'Sino', assetId: 'sino-1', trimIn: 0.5, trimOut: 2.5 })
+    state().setPad('A', 0, { assetId: 'sino-2' })
+    expect(pad()).toMatchObject({ name: 'Sino', assetId: 'sino-2', trimIn: 0, trimOut: null })
+    expect(state().undo()).toBe('Trocar o áudio do efeito A1')
+    expect(pad()).toMatchObject({ assetId: 'sino-1', trimIn: 0.5, trimOut: 2.5 })
+    state().redo()
+    expect(pad()).toMatchObject({ assetId: 'sino-2', trimIn: 0, trimOut: null })
+  })
+
+  it('faixa: o mesmo, pelo updateCue (botão de trocar o arquivo no editor)', () => {
+    const added = state().addCue({ name: 'Hino', assetId: 'hino-1', trimIn: 12, trimOut: 180 })
+    if (!added) throw new Error('faixa não criada')
+    state().updateCue(added.id, { assetId: 'hino-2' })
+    expect(cue()).toMatchObject({ assetId: 'hino-2', trimIn: 0, trimOut: null })
+    state().undo()
+    expect(cue()).toMatchObject({ assetId: 'hino-1', trimIn: 12, trimOut: 180 })
+  })
+
+  it('updatePad também; o corte que vem junto com o áudio novo vale', () => {
+    const created = state().setPad('B', 2, { name: 'Gongo', assetId: 'gongo-1', trimIn: 1, trimOut: 3 })
+    if (!created) throw new Error('efeito não criado')
+    state().updatePad(created.id, { assetId: 'gongo-2', trimIn: 0.2 })
+    expect(pad()).toMatchObject({ assetId: 'gongo-2', trimIn: 0.2, trimOut: null })
+    state().updatePad(created.id, { assetId: 'gongo-3', trimIn: 0.4, trimOut: 1.4 })
+    expect(pad()).toMatchObject({ assetId: 'gongo-3', trimIn: 0.4, trimOut: 1.4 })
+  })
+
+  it('o mesmo áudio, outra edição ou item sem áudio (ficou sem o arquivo ao importar): o corte fica', () => {
+    state().setPad('A', 0, { name: 'Sino', assetId: 'sino-1', trimIn: 0.5, trimOut: 2.5 })
+    state().setPad('A', 0, { assetId: 'sino-1', name: 'Sino 2' })
+    state().setPad('A', 0, { volume: 0.5 })
+    expect(pad()).toMatchObject({ assetId: 'sino-1', trimIn: 0.5, trimOut: 2.5 })
+    // Escolher o arquivo de novo depois de uma importação que não o trouxe recupera o corte.
+    state().setPad('A', 1, { name: 'Palmas', assetId: null, trimIn: 1, trimOut: 4 })
+    state().setPad('A', 1, { assetId: 'palmas' })
+    expect(state().project?.pads.find((p) => p.slot === 1)).toMatchObject({ assetId: 'palmas', trimIn: 1, trimOut: 4 })
+  })
+})
+
 describe('settings e projeto fechado', () => {
   it('updateSettings normaliza', () => {
     state().updateSettings({ duckLevel: 5, fadeAllDuration: 3 })

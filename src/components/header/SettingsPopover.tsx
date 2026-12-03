@@ -288,7 +288,7 @@ function PreviewSection() {
         <p className="text-xs font-semibold text-warn">
           Fone da prévia desconectado: a prévia não toca até ele voltar (nem nas caixas do evento).
         </p>
-      ) : phonesChosen && previewSharesEventOutput(preview.deviceId, output.deviceId) ? (
+      ) : phonesChosen && previewSharesEventOutput(preview.deviceId, output.deviceId, output.devices) ? (
         <p className="text-xs text-warn">É a mesma saída do evento: o público também ouve a prévia.</p>
       ) : null}
       <SliderRow

@@ -56,6 +56,7 @@ export function ShortcutsDialog() {
           <li>Segurar uma tecla não toca de novo.</li>
           <li>Dois toques no Tocar em menos de {doubleTap} s tocam uma faixa só.</li>
           <li>Esc sozinho não faz nada: o Parar tudo exige o Shift junto.</li>
+          <li>Com o passador ligado ou ao vivo, F5 e Ctrl+R não recarregam a página (o botão de apresentação do passador manda F5).</li>
           <li>
             Ao vivo, a edição fica travada, Desfazer e Refazer também. Para voltar a editar, segure o botão &quot;Segure para
             editar&quot; por 1 s.

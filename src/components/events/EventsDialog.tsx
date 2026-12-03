@@ -95,12 +95,13 @@ function EventsDialogBody() {
         lastPercent = percent
         progress(`Salvando o arquivo… ${percent}%`)
       })
-      // A checagem antes do evento e a cópia automática contam esta cópia.
+      // A checagem antes do evento e a cópia automática contam esta cópia; a de download, não como
+      // cópia em dia (nada confirma que o arquivo foi salvo).
       void recordBackup(summary.id, {
         at: Date.now(),
         fileName: target.fileName,
         projectUpdatedAt: bundle.project.updatedAt,
-        kind: 'manual',
+        kind: target.recordKind,
       })
       toast('info', `Cópia salva: ${target.description}`)
     })

@@ -66,6 +66,19 @@ export interface ProjectState {
   clearHistory(): void
 }
 
+type Trimmed = Pick<Cue, 'assetId' | 'trimIn' | 'trimOut'>
+
+/**
+ * Trocar o áudio de uma faixa ou de um efeito: o Começo/Fim eram do arquivo anterior e não valem
+ * para o novo. Se o pedido não traz o corte, ele volta ao arquivo inteiro (Começo 0, Fim no fim);
+ * Desfazer devolve áudio e corte juntos. Item sem áudio (ficou sem o arquivo ao importar uma cópia)
+ * guarda o corte: escolher o arquivo de novo o recupera.
+ */
+function trimResetForNewAudio(current: Trimmed, patch: Partial<Trimmed>): Partial<Trimmed> {
+  if (patch.assetId === undefined || patch.assetId === current.assetId || current.assetId === null) return {}
+  return { trimIn: 0, trimOut: null }
+}
+
 /** Move um item (semântica do `arrayMove` do dnd-kit). Índices inválidos não mudam nada. */
 export function arrayMove<T>(list: readonly T[], from: number, to: number): T[] {
   const copy = list.slice()
@@ -166,7 +179,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     updateCue: (id, patch) => {
       const current = get().project?.cues.find((c) => c.id === id)
       if (!current) return
-      const next = normalizeCue({ ...current, ...patch, id })
+      const next = normalizeCue({ ...current, ...trimResetForNewAudio(current, patch), ...patch, id })
       const changed = changedFields(current, next)
       // Nada mudou de fato (ex.: clicar na etiqueta que já está marcada): nem revisão, nem passo.
       if (changed.length === 0) return
@@ -224,7 +237,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       if (!project || !Number.isInteger(slot) || slot < 0 || slot >= PADS_PER_BANK) return null
       const existing = project.pads.find((pd) => pd.bank === bank && pd.slot === slot)
       const pad = normalizePad(
-        existing ? { ...existing, ...patch, id: existing.id, bank, slot } : createPad(bank, slot, { ...patch, bank, slot }),
+        existing
+          ? { ...existing, ...trimResetForNewAudio(existing, patch), ...patch, id: existing.id, bank, slot }
+          : createPad(bank, slot, { ...patch, bank, slot }),
       )
       const changed = existing ? changedFields(existing, pad) : []
       if (existing && changed.length === 0) return existing
@@ -242,7 +257,14 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     updatePad: (id, patch) => {
       const current = get().project?.pads.find((pd) => pd.id === id)
       if (!current) return
-      const next = normalizePad({ ...current, ...patch, id, bank: current.bank, slot: current.slot })
+      const next = normalizePad({
+        ...current,
+        ...trimResetForNewAudio(current, patch),
+        ...patch,
+        id,
+        bank: current.bank,
+        slot: current.slot,
+      })
       const changed = changedFields(current, next)
       if (changed.length === 0) return
       mutate((p) => {
