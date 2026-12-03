@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
 import { levelingGainDb } from '../audio/decisions'
+import { hasOpenInput, isSoundLive } from '../audio/liveSound'
 import { TOO_LONG, analyzeAudio } from '../audio/loudnessAnalysis'
 import type { AssetAnalysis, AssetLoudness, AssetMeta } from '../domain/types'
 import { getAsset, saveAssetAnalysis, toAssetMeta } from '../persistence/assetRepo'
@@ -111,10 +112,10 @@ const markFailed = (id: string): void => useLoudnessQueue.setState((s) => ({ fai
  * músicas") e calcula a forma de onda do editor. Um áudio por vez, na ordem do roteiro (o do editor
  * aberto passa na frente): os recém-importados e, ao abrir um evento, os antigos sem medição ou sem
  * forma de onda. Só roda no modo edição e com tudo em silêncio: se algo começa a tocar (faixa,
- * efeito ou prévia) ou o ao vivo entra, a análise em curso é largada (o áudio volta para a fila e a
- * memória dele é solta) e a fila espera o silêncio voltar. Nunca atrapalha o evento. Cada análise é
- * marcada no banco antes de decodificar (trava contra queda): o áudio que derruba o app duas vezes
- * seguidas fica sem medição. Retorna a função que desliga.
+ * efeito, prévia ou microfone aberto) ou o ao vivo entra, a análise em curso é largada (o áudio
+ * volta para a fila e a memória dele é solta) e a fila espera o silêncio voltar. Nunca atrapalha o
+ * evento. Cada análise é marcada no banco antes de decodificar (trava contra queda): o áudio que
+ * derruba o app duas vezes seguidas fica sem medição. Retorna a função que desliga.
  */
 export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}): () => void {
   const { analyze = analyzeAudio, quietMs = QUIET_MS, gapMs = GAP_MS } = options
@@ -128,7 +129,8 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
   /** Análise que ficou sem terminar na sessão anterior (o app caiu ou fechou no meio dela). */
   let unfinished: PendingAnalysis | null = null
 
-  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || AudioEngine.get().getActiveCount() > 0
+  // Microfone aberto conta como som: decodificar pesa no computador e não roda com uma entrada ao vivo.
+  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || isSoundLive(AudioEngine.get())
 
   const cancelTimer = (): void => {
     if (timer === null) return
@@ -288,7 +290,8 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
     if (state.mode !== prev.mode) onActivity()
   })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
-    if (state.engine.activeCount !== prev.engine.activeCount) onActivity()
+    const micChanged = hasOpenInput(state.engine.inputs) !== hasOpenInput(prev.engine.inputs)
+    if (micChanged || state.engine.activeCount !== prev.engine.activeCount) onActivity()
   })
   const offProject = useProjectStore.subscribe((state, prev) => {
     if (state.project?.id !== prev.project?.id) pause()

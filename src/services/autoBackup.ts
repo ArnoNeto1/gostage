@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
+import { hasOpenInput, isSoundLive } from '../audio/liveSound'
 import {
   AUTO_COPY,
   decideCopy,
@@ -125,8 +126,9 @@ export function openAutoBackupSection(): void {
 
 /**
  * Cópia de segurança automática numa pasta: uns 2 min depois da última mudança, só no modo edição,
- * com NADA tocando (prévia incluída) e sem outra cópia em andamento. O som começou ou o ao vivo
- * entrou no meio: a cópia para na hora (o arquivo anterior fica intacto) e é refeita depois.
+ * com NADA tocando (prévia e microfone aberto incluídos) e sem outra cópia em andamento. O som
+ * começou ou o ao vivo entrou no meio: a cópia para na hora (o arquivo anterior fica intacto) e é
+ * refeita depois.
  * Erros viram estado (seção e aviso do cabeçalho), com no máximo um aviso quando passa de ok a
  * falhando. Retorna a função que desliga.
  */
@@ -158,7 +160,9 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
   let requested: string | null = null
   const pending = new Map<string, PendingCopy>()
 
-  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || engine.getActiveCount() > 0
+  // Microfone aberto conta como som: a cópia pesa no computador e não roda com uma entrada ao vivo.
+  const playing = (): boolean => isSoundLive(engine)
+  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || playing()
   let wasBusy = busy()
   let calmSince = Date.now()
 
@@ -265,7 +269,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       now,
       folderReady,
       mode: useUiStore.getState().mode,
-      activeCount: engine.getActiveCount(),
+      activeCount: playing() ? Math.max(1, engine.getActiveCount()) : 0,
       copying: false,
       calmSince,
       retryAt,
@@ -309,7 +313,8 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     if (state.mode !== prev.mode) onActivity()
   })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
-    if (state.engine.activeCount !== prev.engine.activeCount) onActivity()
+    const micChanged = hasOpenInput(state.engine.inputs) !== hasOpenInput(prev.engine.inputs)
+    if (micChanged || state.engine.activeCount !== prev.engine.activeCount) onActivity()
   })
   const offProject = useProjectStore.subscribe((state, prev) => {
     // Evento apagado sai da fila (não sobra uma "cópia" marcada de algo que não existe mais).

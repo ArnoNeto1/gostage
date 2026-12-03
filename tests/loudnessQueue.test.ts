@@ -15,6 +15,7 @@ import {
 import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
+import { cfg } from './fakeInputAudio'
 
 const engine = AudioEngine.get()
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -61,6 +62,14 @@ function setActive(count: number): void {
   active = count
   const snapshot = usePlaybackStore.getState().engine
   usePlaybackStore.setState({ engine: { ...snapshot, activeCount: count } })
+}
+
+/** Microfone da mesa ligado: aberto (sem o Cortar) também é som ao vivo. */
+function setMic(open: boolean): void {
+  const channel = { ...cfg('m', 'mic'), connection: 'ok' as const, cut: !open, error: null, deviceChannels: null }
+  const inputs = { channels: [channel], devices: [], labelsAvailable: true }
+  vi.spyOn(engine.inputs, 'snapshot', 'get').mockReturnValue(inputs)
+  usePlaybackStore.setState({ engine: { ...usePlaybackStore.getState().engine, inputs } })
 }
 
 const start = (analyze: LoudnessQueueOptions['analyze'] = fakeAnalyze): void => {
@@ -130,6 +139,31 @@ describe('fila de medição do volume', () => {
     await sleep(40)
     expect(order).toEqual([])
     useUiStore.setState({ mode: 'edit' })
+    await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
+  })
+
+  it('microfone da mesa aberto conta como som: não mede; cortado, mede', async () => {
+    setMic(true)
+    start()
+    await sleep(40)
+    expect(order).toEqual([])
+    setMic(false)
+    await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
+  })
+
+  it('o microfone abre no meio da medição: larga na hora e mede de novo quando ele é cortado', async () => {
+    const signals: AbortSignal[] = []
+    start(async (blob, _duration, signal) => {
+      signals.push(signal)
+      if (signals.length === 1) {
+        await new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+      }
+      return fakeAnalyze(blob)
+    })
+    await vi.waitFor(() => expect(signals).toHaveLength(1))
+    setMic(true)
+    expect(signals[0].aborted).toBe(true)
+    setMic(false)
     await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
   })
 

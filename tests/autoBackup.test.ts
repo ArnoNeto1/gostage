@@ -24,6 +24,7 @@ import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
 import { FakeFolder } from './fakeFolder'
+import { cfg } from './fakeInputAudio'
 
 const engine = AudioEngine.get()
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -33,6 +34,14 @@ let active = 0
 function setActive(count: number): void {
   active = count
   usePlaybackStore.setState({ engine: { ...usePlaybackStore.getState().engine, activeCount: count } })
+}
+
+/** Microfone da mesa ligado: aberto (sem o Cortar) também é som ao vivo. */
+function setMic(open: boolean): void {
+  const channel = { ...cfg('m', 'mic'), connection: 'ok' as const, cut: !open, error: null, deviceChannels: null }
+  const inputs = { channels: [channel], devices: [], labelsAvailable: true }
+  vi.spyOn(engine.inputs, 'snapshot', 'get').mockReturnValue(inputs)
+  usePlaybackStore.setState({ engine: { ...usePlaybackStore.getState().engine, inputs } })
 }
 
 let stop: () => void = () => undefined
@@ -136,6 +145,31 @@ describe('cópia automática (serviço)', () => {
 
     setActive(0)
     await vi.waitFor(() => expect(folder.names()).toHaveLength(1))
+  })
+
+  it('microfone da mesa aberto segura a cópia como som tocando; cortado, copia', async () => {
+    await openEvent()
+    setMic(true)
+    start()
+    await sleep(80)
+    expect(folder.names()).toEqual([])
+    expect(useAutoBackup.getState().blocked).toBe('playing')
+    setMic(false)
+    await vi.waitFor(() => expect(folder.names()).toHaveLength(1))
+  })
+
+  it('o microfone abre no meio da cópia: ela para na hora', async () => {
+    await openEvent()
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    folder.onWrite = () => gate
+    start()
+    await vi.waitFor(() => expect(useAutoBackup.getState().copying).toBe(true))
+    setMic(true)
+    release()
+    await vi.waitFor(() => expect(useAutoBackup.getState().copying).toBe(false))
+    expect(folder.aborts).toBe(1)
+    expect(folder.names()).toEqual([])
   })
 
   it('o som começa no meio da cópia: para na hora, o arquivo anterior fica e a cópia é refeita no silêncio', async () => {

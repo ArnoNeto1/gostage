@@ -104,7 +104,7 @@ export interface CopyCheckInput {
   /** Pasta escolhida e autorizada. */
   folderReady: boolean
   mode: 'edit' | 'live'
-  /** Faixas, efeitos e prévia tocando agora. */
+  /** Faixas, efeitos e prévia tocando agora (microfone aberto conta como um). */
   activeCount: number
   /** Outra cópia em andamento. */
   copying: boolean
