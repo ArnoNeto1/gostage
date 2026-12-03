@@ -104,6 +104,8 @@ export interface InputChannelState extends InputChannelConfig {
   cut: boolean
   connection: InputConnection
   error: string | null
+  /** Quantos canais o aparelho entrega (da trilha aberta); null se ainda não se sabe. Só de execução, nunca guardado. */
+  deviceChannels: number | null
 }
 
 export interface InputMixerState {
