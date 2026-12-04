@@ -81,7 +81,7 @@ describe('planTransition: entrada de B no primeiro tempo forte firme', () => {
     const { plan, summary } = planChecked(rock('a', 120), track('b', b))
     expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady', rate: 1 })
     expect(plan).toMatchObject({ exitAt: expect.closeTo(96.5, 6), startAt: expect.closeTo(0.5, 6), crossfade: 0.5 })
-    expect(describePlan(summary)).toBe('Corte na batida (a batida oscila no trecho da troca), começa ~24 s antes do fim.')
+    expect(describePlan(summary)).toBe('Corte na batida (sem trecho de batida firme para a troca longa), começa ~24 s antes do fim.')
   })
 })
 
@@ -124,6 +124,33 @@ describe('planTransition: velocidade e fase pelo trecho da troca', () => {
     expect(found.length).toBeGreaterThanOrEqual(12)
     expect(Math.max(...found.map(Math.abs))).toBeLessThanOrEqual(0.015)
     expect(Math.abs(median(found))).toBeLessThanOrEqual(0.005)
+  })
+})
+
+describe('planTransition: troca de um compasso lento (todo trecho local com ao menos 8 batidas)', () => {
+  const steady = (cueId: string, bpm: number, beatsPerBar = 4) =>
+    track(cueId, gridRhythm({ bpm, beatsPerBar, from: 0.5, to: DURATION - 0.5, quantize: true }))
+
+  it('60 BPM em 4/4 dos dois lados e N = 6: um compasso de 4 s, na batida com o ajuste local', () => {
+    const { plan, summary } = planChecked(steady('a', 60), steady('b', 60), 6)
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan?.crossfade).toBeCloseTo(4, 2)
+  })
+
+  it('outros compassos lentos e N curtos: na batida, mesmo com poucas batidas na troca', () => {
+    // [BPM de A, BPM de B, tempos por compasso, N]; a troca é 1 compasso de A.
+    const cases: [number, number, number, number][] = [
+      [70, 70, 4, 6],
+      [100, 100, 4, 3],
+      [90, 90, 3, 3],
+      // A a 52 (compasso de 4,6 s) e B no dobro: só o trecho de A tinha menos de 6 batidas.
+      [52, 104, 4, 6],
+    ]
+    for (const [bpmA, bpmB, beatsPerBar, n] of cases) {
+      const { plan, summary } = planChecked(steady('a', bpmA, beatsPerBar), steady('b', bpmB, beatsPerBar), n)
+      expect(summary, `${bpmA} → ${bpmB} em ${beatsPerBar}, N = ${n}`).toMatchObject({ kind: 'beat', reason: 'match' })
+      expect(plan?.crossfade).toBeCloseTo((beatsPerBar * 60) / bpmA, 2)
+    }
   })
 })
 

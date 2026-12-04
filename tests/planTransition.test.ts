@@ -301,7 +301,7 @@ describe('planTransition: saída e entrada', () => {
   })
 
   it('sem tempo forte nos 8 s do começo, a próxima entra na primeira batida, num corte', () => {
-    // Sem tempo forte, nenhum trecho de troca de B é conferido: corte na batida (a batida oscila).
+    // Sem tempo forte, nenhum trecho de troca de B é conferido: corte na batida (sem trecho firme).
     const steady = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 1, to: DURATION - 0.5 })
     const downbeats = Float32Array.from([...steady.downbeats].filter((t) => t >= 9))
     const b = side('b', { ...steady, downbeats }, waveformOf(DURATION, STEADY))

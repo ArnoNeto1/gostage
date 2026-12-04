@@ -28,6 +28,11 @@ const ENTRY_LEAD = 0.2
 const ENTRY_TAIL = 0.5
 /** O trecho de A começa este tempo (s) antes da saída. */
 const EXIT_LEAD = 1
+/**
+ * Todo trecho cobre ao menos isto de tempos do lado dele (pelo período da janela): numa troca de um compasso
+ * lento, ou com N curto, o trecho cresce (A para trás, B para a frente) e a grade local ainda tem batidas.
+ */
+const MIN_SPAN_BEATS = 8
 /** Folga para arredondamento de ponto flutuante (s). */
 const EPSILON = 1e-6
 
@@ -76,14 +81,16 @@ export function isSteady(local: LocalGrid | null): local is LocalGrid {
 
 /**
  * Entrada: o primeiro tempo forte de B (na fase da janela, em [from, to]) cujo trecho [d − 0,2, d + `span` +
- * 0,5] é firme, com `span` = o que B toca na troca (s). Vale o ponto da grade local mais perto dele, sem
- * ficar antes do Trim In; `null` sem tempo forte firme que caiba até `latestStart`.
+ * 0,5] é firme, com `span` = o que B toca na troca (s); o trecho vai ao menos até 8 tempos de B depois de d.
+ * Vale o ponto da grade local mais perto dele, sem ficar antes do Trim In; `null` sem tempo forte firme que
+ * caiba até `latestStart`.
  */
 function steadyEntry(b: EntrySide, span: number): { startAt: number; grid: BeatGrid } | null {
+  const minimum = MIN_SPAN_BEATS * (b.metrics.grid?.period ?? 0)
   for (const downbeat of phaseDownbeats(b.rhythm, b.metrics)) {
     if (downbeat < b.from) continue
     if (downbeat > b.to || downbeat > b.latestStart) return null
-    const local = localGrid(b.rhythm, downbeat - ENTRY_LEAD, downbeat + span + ENTRY_TAIL)
+    const local = localGrid(b.rhythm, downbeat - ENTRY_LEAD, downbeat + Math.max(span + ENTRY_TAIL, minimum))
     if (!isSteady(local)) continue
     const startAt = Math.max(b.regionStart, snapToGrid(downbeat, local.grid))
     return startAt <= b.latestStart ? { startAt, grid: local.grid } : null
@@ -95,9 +102,12 @@ function steadyEntry(b: EntrySide, span: number): { startAt: number; grid: BeatG
  * Troca firme em A: a inteira se o trecho [exitAt − 1, exitAt + troca] é firme. Senão, compassos inteiros
  * (de `beatsPerBar` períodos locais) que acabam antes da primeira batida a mais de 40 ms da grade do trecho
  * [exitAt − 1, exitAt + 1 compasso], se ele e o trecho encurtado são firmes. `null` com menos de 1 compasso.
+ * Cada trecho começa ao menos 8 tempos de A (pela janela) antes do fim dele.
  */
 function steadyExit(a: ExitSide, crossfade: number): { crossfade: number; grid: BeatGrid } | null {
-  const span = (length: number): LocalGrid | null => localGrid(a.rhythm, a.exitAt - EXIT_LEAD, a.exitAt + length)
+  const minimum = MIN_SPAN_BEATS * (a.barSeconds / a.beatsPerBar)
+  const span = (length: number): LocalGrid | null =>
+    localGrid(a.rhythm, Math.min(a.exitAt - EXIT_LEAD, a.exitAt + length - minimum), a.exitAt + length)
   const whole = span(crossfade)
   if (isSteady(whole)) return { crossfade, grid: whole.grid }
   const first = span(a.barSeconds)

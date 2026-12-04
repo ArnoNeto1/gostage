@@ -120,13 +120,20 @@ describe('localAlign: entrada de B', () => {
     expect(localAlign(exit(), entry(b), TRADE)).toMatchObject({ kind: 'beat', startAt: expect.closeTo(6.5, 6) })
   })
 
-  it('nenhum tempo forte com trecho firme: corte, a batida oscila', () => {
+  it('nenhum tempo forte com trecho firme: corte, sem trecho firme', () => {
     // Pausa de 2 s (de 6 a 8 s): os trechos que começam em 0,5, 2,5 e 4,5 s passam todos por ela.
     expect(localAlign(exit(), entry(track(0.5, [6.2, 7.8])), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
   })
 
-  it('o tempo forte firme que não deixa B tocar a troca e mais 4 s não vale: corte, a batida oscila', () => {
+  it('o tempo forte firme que não deixa B tocar a troca e mais 4 s não vale: corte, sem trecho firme', () => {
     expect(localAlign(exit(), entry(B120, { latestStart: 0.4 }), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
+  })
+
+  it('B a 60 BPM e troca de 1 compasso (4 s): o trecho da entrada vai até 8 tempos de B, e não só 4,5 s', () => {
+    // Até d + 4,5 s seriam 5 batidas, menos que as 6 da grade local.
+    const a60 = track(1)
+    const trade = { crossfade: 4, rate: 1, octave: 1 }
+    expect(localAlign(exit(a60, { barSeconds: 4 }), entry(track(1)), trade)).toMatchObject({ kind: 'beat', startAt: expect.closeTo(0.5, 6) })
   })
 
   it('a entrada vai para o ponto da grade local, mas nunca para antes do Trim In', () => {
@@ -137,14 +144,23 @@ describe('localAlign: entrada de B', () => {
 })
 
 describe('localAlign: saída de A', () => {
+  // A que freia: batidas de 102,5 s em diante cada vez mais atrasadas (20, 60, 120, 200 ms); a de 103,06 s já está fora.
+  const late = new Map([[102.5, 102.52], [103, 103.06], [103.5, 103.62], [104, 104.2]])
+  const braking = inFours(run(0.5, 119.5, 0.5).map((t) => late.get(t) ?? t))
+
   it('A que freia na troca: compassos inteiros antes da primeira batida a mais de 40 ms da grade do 1º compasso', () => {
-    // Batidas de 102,5 s em diante cada vez mais atrasadas (20, 60, 120, 200 ms): a de 103,06 s já está fora.
-    const late = new Map([[102.5, 102.52], [103, 103.06], [103.5, 103.62], [104, 104.2]])
-    const a = inFours(run(0.5, 119.5, 0.5).map((t) => late.get(t) ?? t))
-    expect(localAlign(exit(a), entry(B120), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(96.5, 6), crossfade: expect.closeTo(6, 6) })
+    expect(localAlign(exit(braking), entry(B120), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(96.5, 6), crossfade: expect.closeTo(6, 6) })
   })
 
-  it('A fora da grade já no primeiro compasso: corte, a batida oscila', () => {
+  it('em 2/4 a 120 BPM, a grade do 1º compasso também tem 8 batidas: a troca encurta em vez de cortar', () => {
+    // Só [exitAt − 1, exitAt + 1 compasso de 1 s] seriam 5 batidas; com 8 tempos, de exitAt − 3 s.
+    expect(localAlign(exit(braking, { beatsPerBar: 2, barSeconds: 1 }), entry(B120), TRADE)).toMatchObject({
+      kind: 'beat',
+      crossfade: expect.closeTo(6, 6),
+    })
+  })
+
+  it('A fora da grade já no primeiro compasso: corte, sem trecho firme', () => {
     const a = inFours(run(0.5, 119.5, 0.5).map((t) => (t === 97 ? 97.06 : t)))
     expect(localAlign(exit(a), entry(B120), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
   })
