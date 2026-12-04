@@ -296,3 +296,45 @@ describe('seleção', () => {
     }
   })
 })
+
+describe('roteiro que emenda (chave do evento)', () => {
+  const calls = (): Cue[] => vi.mocked(engine.playCue).mock.calls.map((call) => call[0])
+  const sequenceOn = (): void => {
+    const project = useProjectStore.getState().project!
+    useProjectStore.setState({
+      project: { ...project, settings: { ...project.settings, sequenceFollow: true, sequenceFollowSeconds: 9, sequenceSmartFollow: false } },
+    })
+  }
+
+  it('com a chave ligada, o motor recebe a emenda do roteiro em GO e TOCAR direto', () => {
+    sequenceOn()
+    controller.go()
+    controller.playNow(useProjectStore.getState().project!.cues[2])
+    expect(calls()).toHaveLength(2)
+    for (const cue of calls()) expect(cue).toMatchObject({ autoFollow: true, autoFollowSeconds: 9, smartFollow: false })
+  })
+
+  it('com a chave ligada, Tocar juntas e a emenda automática também entregam a faixa efetiva', () => {
+    sequenceOn()
+    useUiStore.setState({ markedCueIds: ['a', 'b'], selectedCueId: 'c' })
+    controller.playMarked()
+    useUiStore.setState({ selectedCueId: 'c' })
+    vi.advanceTimersByTime(500)
+    controller.followNext('b', 'ch-b', { crossfade: 4, plan: null } as FollowDue)
+    expect(calls().length).toBeGreaterThanOrEqual(3)
+    for (const cue of calls()) expect(cue).toMatchObject({ autoFollow: true, autoFollowSeconds: 9 })
+  })
+
+  it('selecionar arma o motor com a faixa efetiva', () => {
+    sequenceOn()
+    controller.selectCue('b')
+    expect(vi.mocked(engine.armCue).mock.calls.at(-1)![0]).toMatchObject({ id: 'b', autoFollow: true, autoFollowSeconds: 9 })
+  })
+
+  it('com a chave desligada, o motor recebe a própria faixa, igual', () => {
+    const cue = useProjectStore.getState().project!.cues[0]
+    controller.go()
+    expect(calls()[0]).toBe(cue)
+    expect(calls()[0].autoFollow).toBe(false)
+  })
+})

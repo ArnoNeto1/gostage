@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import type { ChecklistInput, PadReadiness } from '../../app/checklist'
+import { smartFollowApplies, type ChecklistInput, type PadReadiness } from '../../app/checklist'
 import type { AssetMeta } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
@@ -142,7 +142,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
     },
     cues: (project?.cues ?? []).map((cue, index, all) => {
       const meta = cue.assetId ? assets[cue.assetId] : undefined
-      const smartFollow = cue.autoFollow && cue.smartFollow && !cue.loop
+      const smartFollow = project ? smartFollowApplies(cue, project.settings) : false
       const nextAssetId = all[index + 1]?.assetId
       const { length } = playRegion(meta?.duration ?? 0, cue.trimIn, cue.trimOut)
       return {

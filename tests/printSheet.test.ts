@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildPrintSheet, cueEnters, cueExits, regionDuration, seconds } from '../src/app/printSheet'
-import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
 import type { AssetMeta } from '../src/domain/types'
 
 const asset = (id: string, duration: number): AssetMeta => ({
@@ -45,18 +45,28 @@ describe('como a faixa entra e sai', () => {
 
   it('sai: Repetir, Emendar na próxima, Saída gradual no Fim do trecho, ou Até o fim', () => {
     // Repetindo, a faixa não termina: a emenda não vale (como no editor).
-    expect(cueExits(createCue({ loop: true, autoFollow: true }), 120)).toBe('Repetir (até abaixar)')
-    expect(cueExits(createCue({ autoFollow: true, autoFollowSeconds: 6 }), 120)).toBe('Emendar na próxima (6 s)')
-    expect(cueExits(createCue({ trimOut: 35, fadeOut: 4 }), 120)).toBe('Saída gradual (4 s)')
+    expect(cueExits(createCue({ loop: true, autoFollow: true }), 120, DEFAULT_SETTINGS)).toBe('Repetir (até abaixar)')
+    expect(cueExits(createCue({ autoFollow: true, autoFollowSeconds: 6 }), 120, DEFAULT_SETTINGS)).toBe('Emendar na próxima (6 s)')
+    expect(cueExits(createCue({ trimOut: 35, fadeOut: 4 }), 120, DEFAULT_SETTINGS)).toBe('Saída gradual (4 s)')
     // Trecho curto: a saída gradual fica na metade dele, como no motor.
-    expect(cueExits(createCue({ trimIn: 10, trimOut: 14, fadeOut: 8 }), 120)).toBe('Saída gradual (2 s)')
+    expect(cueExits(createCue({ trimIn: 10, trimOut: 14, fadeOut: 8 }), 120, DEFAULT_SETTINGS)).toBe('Saída gradual (2 s)')
     // Sem Fim do trecho, ou com ele no fim do arquivo: termina sozinha.
-    expect(cueExits(createCue({ fadeOut: 3 }), 120)).toBe('Até o fim')
-    expect(cueExits(createCue({ trimOut: 120, fadeOut: 4 }), 120)).toBe('Até o fim')
+    expect(cueExits(createCue({ fadeOut: 3 }), 120, DEFAULT_SETTINGS)).toBe('Até o fim')
+    expect(cueExits(createCue({ trimOut: 120, fadeOut: 4 }), 120, DEFAULT_SETTINGS)).toBe('Até o fim')
   })
 })
 
 describe('folha do evento', () => {
+  it('com a chave do roteiro ligada, a saída mostra os segundos do roteiro (e Repetir continua mandando)', () => {
+    const on = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceFollowSeconds: 4.5 }
+    expect(cueExits(createCue({ autoFollow: false }), 120, on)).toBe('Emendar na próxima (4,5 s)')
+    expect(cueExits(createCue({ loop: true }), 120, on)).toBe('Repetir (até abaixar)')
+    const project = createProject('Evento')
+    project.settings = on
+    project.cues.push(createCue({ name: 'Solta', assetId: 'a1' }))
+    expect(buildPrintSheet(project, { a1: asset('a1', 100) }, new Date(2026, 5, 1)).cues[0].exits).toBe('Emendar na próxima (4,5 s)')
+  })
+
   it('cabeçalho, faixas na ordem do roteiro e efeitos por banco e tecla', () => {
     const project = createProject('Formatura 9º ano')
     project.cues.push(

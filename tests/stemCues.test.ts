@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCue } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
 import { buildStemCues, emendsNext, separationReadyNotice } from '../src/services/stemCues'
 
 const source = createCue({ id: 'c1', name: 'Hino', assetId: 'a1', autoFollow: true, autoFollowSeconds: 5, fadeOut: 3, volume: 0.8 })
@@ -13,9 +13,9 @@ describe('faixas da separação', () => {
   })
 
   it('só emenda de verdade quem não está repetindo', () => {
-    expect(emendsNext(source)).toBe(true)
-    expect(emendsNext({ ...source, loop: true })).toBe(false)
-    expect(emendsNext({ ...source, autoFollow: false })).toBe(false)
+    expect(emendsNext(source, DEFAULT_SETTINGS)).toBe(true)
+    expect(emendsNext({ ...source, loop: true }, DEFAULT_SETTINGS)).toBe(false)
+    expect(emendsNext({ ...source, autoFollow: false }, DEFAULT_SETTINGS)).toBe(false)
   })
 })
 
@@ -24,7 +24,7 @@ describe('aviso de separação pronta', () => {
   const ready = 'Separação pronta: “Hino (instrumental)” e “Hino (voz)” entraram no roteiro, logo depois da original.'
 
   it('original que emenda na próxima: avisa que agora ela emenda no instrumental, pede para conferir e fica na tela', () => {
-    expect(separationReadyNotice(source, cues)).toEqual({
+    expect(separationReadyNotice(source, cues, DEFAULT_SETTINGS)).toEqual({
       level: 'warning',
       message: `${ready} Atenção: “Hino” emenda na próxima e agora vai emendar em “Hino (instrumental)”. Confira a ordem do roteiro.`,
       sticky: true,
@@ -33,8 +33,14 @@ describe('aviso de separação pronta', () => {
 
   it('original que não emenda (ou repete, ou saiu do roteiro): o aviso de sempre, que some sozinho', () => {
     const plain = { level: 'info', message: ready, sticky: false }
-    expect(separationReadyNotice({ ...source, autoFollow: false }, cues)).toEqual(plain)
-    expect(separationReadyNotice({ ...source, loop: true }, cues)).toEqual(plain)
-    expect(separationReadyNotice(undefined, cues)).toEqual(plain)
+    expect(separationReadyNotice({ ...source, autoFollow: false }, cues, DEFAULT_SETTINGS)).toEqual(plain)
+    expect(separationReadyNotice({ ...source, loop: true }, cues, DEFAULT_SETTINGS)).toEqual(plain)
+    expect(separationReadyNotice(undefined, cues, DEFAULT_SETTINGS)).toEqual(plain)
+  })
+
+  it('com a chave do roteiro ligada, emenda quem não tem emenda própria (menos quem repete)', () => {
+    const on = { ...DEFAULT_SETTINGS, sequenceFollow: true }
+    expect(emendsNext({ ...source, autoFollow: false }, on)).toBe(true)
+    expect(emendsNext({ ...source, autoFollow: false, loop: true }, on)).toBe(false)
   })
 })

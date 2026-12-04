@@ -3,7 +3,8 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { hasOpenInput, isSoundLive } from '../audio/liveSound'
 import { analyzeRhythm } from '../audio/rhythm/rhythmAnalysis'
 import { RHYTHM_VERSION } from '../domain/rhythm'
-import type { AssetMeta, AssetRhythm, Cue } from '../domain/types'
+import { effectiveFollow } from '../domain/sequence'
+import type { AssetMeta, AssetRhythm, Cue, ProjectSettings } from '../domain/types'
 import { getAsset, saveAssetRhythm, toAssetMeta } from '../persistence/assetRepo'
 import { deleteKv, getKv, setKv } from '../persistence/db'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -58,16 +59,17 @@ export interface RhythmQueueOptions {
 
 /**
  * Áudios que precisam do ritmo, na ordem do roteiro e sem repetir: o de cada faixa com a troca
- * inteligente valendo ("Emendar na próxima" ligado e sem "Repetir") e o da faixa logo depois dela.
+ * inteligente valendo ("Emendar na próxima" ligado, na faixa ou no roteiro, e sem "Repetir") e o da faixa logo depois dela.
  * Faixa sem áudio (ou com o áudio fora do evento) fica fora.
  */
-export function rhythmTargets(cues: readonly Cue[], assets: Record<string, AssetMeta>): string[] {
+export function rhythmTargets(cues: readonly Cue[], assets: Record<string, AssetMeta>, settings: ProjectSettings): string[] {
   const targets: string[] = []
   const add = (assetId: string | null | undefined): void => {
     if (assetId && assets[assetId] && !targets.includes(assetId)) targets.push(assetId)
   }
   cues.forEach((cue, index) => {
-    if (!cue.autoFollow || !cue.smartFollow || cue.loop) return
+    const follow = effectiveFollow(cue, settings)
+    if (!follow.autoFollow || !follow.smartFollow || cue.loop) return
     add(cue.assetId)
     add(cues[index + 1]?.assetId)
   })
@@ -186,7 +188,7 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
   const next = (): AssetMeta | null => {
     const { project, assets } = useProjectStore.getState()
     const { failed, priority } = useRhythmQueue.getState()
-    const targets = rhythmTargets(project?.cues ?? [], assets)
+    const targets = project ? rhythmTargets(project.cues, assets, project.settings) : []
     const waiting = (id: string): boolean => needsRhythm(assets[id]) && !failed[id] && !unsaved.has(id)
     const id = priority.find((item) => targets.includes(item) && waiting(item)) ?? targets.find(waiting)
     return id === undefined ? null : assets[id]

@@ -2,6 +2,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
+import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -14,6 +15,12 @@ import { planMarkedPlay } from './markedPlay'
 const engine = (): AudioEngine => AudioEngine.get()
 const currentCues = (): readonly Cue[] => useProjectStore.getState().project?.cues ?? []
 
+/** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave do evento está ligada. */
+function effective(cue: Cue): Cue {
+  const settings = useProjectStore.getState().project?.settings
+  return settings ? withEffectiveFollow(cue, settings) : cue
+}
+
 /** GO tem trava própria: dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
 const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
 
@@ -21,7 +28,7 @@ const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
 export function selectCue(id: string | null): void {
   const cue = id === null ? null : (currentCues().find((c) => c.id === id) ?? null)
   useUiStore.getState().selectCue(cue ? cue.id : null)
-  engine().armCue(cue)
+  engine().armCue(cue ? effective(cue) : null)
 }
 
 export function selectRelative(delta: 1 | -1): void {
@@ -48,7 +55,7 @@ export function go(): boolean {
     selectCue(nextId)
     return false
   }
-  if (engine().playCue(cue) === null) return false
+  if (engine().playCue(effective(cue)) === null) return false
   selectCue(nextId)
   return true
 }
@@ -71,7 +78,7 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   if (!next || useUiStore.getState().selectedCueId !== next.id) return false
   const plan = due.plan?.nextCueId === next.id ? due.plan : null
   if (plan && isAlignedPlan(plan) && next.assetId) {
-    return engine().playCue(next, { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
+    return engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
   }
   if (!goGuard('go')) return false
   const afterNext = index + 2 < list.length ? list[index + 2].id : null
@@ -80,7 +87,7 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
     selectCue(afterNext)
     return false
   }
-  if (engine().playCue(next, { from: fromChannelId, crossfade: due.crossfade, plan }) === null) return false
+  if (engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) === null) return false
   selectCue(afterNext)
   return true
 }
@@ -114,7 +121,7 @@ export function startAutoFollow(): () => void {
 
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
 export function playNow(cue: Cue): void {
-  engine().playCue(cue)
+  engine().playCue(effective(cue))
 }
 
 /**
@@ -131,7 +138,7 @@ export function playMarked(): boolean {
   if (!goGuard('go')) return false
   for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
   let started = false
-  for (const cue of plan.play) if (engine().playCue(cue) !== null) started = true
+  for (const cue of plan.play) if (engine().playCue(effective(cue)) !== null) started = true
   if (plan.nextSelectedId !== undefined) selectCue(plan.nextSelectedId)
   ui.clearMarked()
   return started

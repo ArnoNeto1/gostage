@@ -3,7 +3,7 @@ import { AudioEngine } from '../src/audio/AudioEngine'
 import type { FollowPlan } from '../src/audio/followPlan'
 import type { ChannelInfo } from '../src/audio/types'
 import { createCue, createProject } from '../src/domain/defaults'
-import type { AssetMeta, Cue } from '../src/domain/types'
+import type { AssetMeta, Cue, ProjectSettings } from '../src/domain/types'
 import { startSmartFollowSync, transitionSide, useSmartFollow } from '../src/app/smartFollowSync'
 import { useRhythmQueue } from '../src/services/rhythmQueue'
 import { usePlaybackStore } from '../src/store/playbackStore'
@@ -190,6 +190,39 @@ describe('smartFollowSync', () => {
     expect(vi.mocked(planTransition).mock.calls.length).toBe(calls)
     expect(setPlan).toHaveBeenCalledTimes(1)
     expect(useSmartFollow.getState().plans).toBe(plans)
+  })
+
+  describe('chave do roteiro ligada', () => {
+    const sequence = (patch: Partial<ProjectSettings>): void => {
+      const project = useProjectStore.getState().project!
+      useProjectStore.setState({ project: { ...project, settings: { ...project.settings, ...patch } } })
+    }
+
+    it('faixa sem troca inteligente própria recebe o plano', () => {
+      setCues([smart({ autoFollow: false, smartFollow: false }), next(), createCue({ id: 'c', assetId: 'y' })])
+      setChannels([channel()])
+      expect(setPlan).not.toHaveBeenCalled()
+      sequence({ sequenceFollow: true, sequenceSmartFollow: true, sequenceFollowSeconds: 6 })
+      expect(lastPlan()).toMatchObject({ kind: 'beat', nextCueId: 'b' })
+    })
+
+    it('troca inteligente do roteiro desligada tira o plano, mesmo com a da faixa ligada', () => {
+      setChannels([channel()])
+      expect(lastPlan()).toMatchObject({ nextCueId: 'b' })
+      sequence({ sequenceFollow: true, sequenceSmartFollow: false })
+      expect(lastPlan()).toBeNull()
+    })
+
+    it('mudar os segundos do roteiro recalcula; o fader mestre continua não recalculando', () => {
+      sequence({ sequenceFollow: true, sequenceSmartFollow: true, sequenceFollowSeconds: 6 })
+      setChannels([channel()])
+      const calls = vi.mocked(planTransition).mock.calls.length
+      sequence({ masterVolume: 0.4 })
+      expect(vi.mocked(planTransition).mock.calls.length).toBe(calls)
+      sequence({ sequenceFollowSeconds: 10 })
+      expect(vi.mocked(planTransition).mock.calls.length).toBeGreaterThan(calls)
+      expect(vi.mocked(planTransition).mock.calls.at(-1)![2]).toBe(10)
+    })
   })
 
   it('só volume/nível do canal mudou: não recalcula', () => {

@@ -1,6 +1,7 @@
 import { autoEndFade, playRegion } from '../audio/decisions'
 import { PAD_MODE_LABEL, TAGS, padHotkey } from '../domain/defaults'
-import type { AssetMeta, Cue, Pad, PadBank, Project } from '../domain/types'
+import { effectiveFollow } from '../domain/sequence'
+import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings } from '../domain/types'
 import { formatDuration } from '../lib/time'
 
 // Roteiro para imprimir (funções puras, testadas em tests/printSheet.test.ts): o que vai na folha
@@ -69,11 +70,13 @@ export function cueEnters(cue: Pick<Cue, 'transition' | 'fadeIn' | 'crossfadeDur
  * sozinha; com o Fim do trecho antes do fim do arquivo, sai com a saída gradual; senão, toca até o fim.
  */
 export function cueExits(
-  cue: Pick<Cue, 'loop' | 'autoFollow' | 'autoFollowSeconds' | 'trimIn' | 'trimOut' | 'fadeOut'>,
+  cue: Cue,
   duration: number,
+  settings: ProjectSettings,
 ): string {
   if (cue.loop) return 'Repetir (até abaixar)'
-  if (cue.autoFollow) return `Emendar na próxima (${seconds(cue.autoFollowSeconds)})`
+  const follow = effectiveFollow(cue, settings)
+  if (follow.autoFollow) return `Emendar na próxima (${seconds(follow.autoFollowSeconds)})`
   const fade = autoEndFade(playRegion(duration, cue.trimIn, cue.trimOut), cue.trimOut, duration, cue.fadeOut)
   return fade > 0 ? `Saída gradual (${seconds(fade)})` : 'Até o fim'
 }
@@ -92,7 +95,7 @@ const durationOf = (assets: Assets, assetId: string | null): number => (assetId 
 const cueLength = (cue: Cue, assets: Assets): number =>
   playRegion(durationOf(assets, cue.assetId), cue.trimIn, cue.trimOut).length
 
-function printCue(cue: Cue, index: number, assets: Assets): PrintCue {
+function printCue(cue: Cue, index: number, assets: Assets, settings: ProjectSettings): PrintCue {
   return {
     number: String(index + 1).padStart(2, '0'),
     name: cue.name.trim() || 'Sem nome',
@@ -101,7 +104,7 @@ function printCue(cue: Cue, index: number, assets: Assets): PrintCue {
     hasAudio: cue.assetId !== null,
     duration: regionDuration(cueLength(cue, assets)),
     enters: cueEnters(cue),
-    exits: cueExits(cue, durationOf(assets, cue.assetId)),
+    exits: cueExits(cue, durationOf(assets, cue.assetId), settings),
   }
 }
 
@@ -135,7 +138,7 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date): Pr
     printedAt: `${date}, ${time}`,
     cueCount: project.cues.length === 1 ? '1 faixa' : `${project.cues.length} faixas`,
     totalDuration: formatDuration(total),
-    cues: project.cues.map((cue, index) => printCue(cue, index, assets)),
+    cues: project.cues.map((cue, index) => printCue(cue, index, assets, project.settings)),
     pads,
   }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildChecklist, checklistSummary, listNames, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
+import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
+import { buildChecklist, checklistSummary, listNames, smartFollowApplies, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
 
 const NOW = new Date(2026, 11, 3, 18, 0).getTime()
 const GB = 1024 ** 3
@@ -293,6 +294,16 @@ describe('checagem antes do evento', () => {
     })
     expect(item(on([true], true), 'smartFollow').text).toBe('1 troca inteligente ainda sem análise: "Faixa 0". Até lá, usa a emenda comum.')
     expect(item(on([false, false], true), 'smartFollow')).toMatchObject({ tone: 'ok', text: 'As 2 trocas inteligentes estão prontas.' })
+  })
+
+  it('a troca inteligente vale pela emenda efetiva da faixa (sem Repetir)', () => {
+    const plain = createCue({ autoFollow: false })
+    const on = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceSmartFollow: true }
+    expect(smartFollowApplies(plain, DEFAULT_SETTINGS)).toBe(false)
+    expect(smartFollowApplies(createCue({ autoFollow: true, smartFollow: true }), DEFAULT_SETTINGS)).toBe(true)
+    expect(smartFollowApplies(plain, on)).toBe(true)
+    expect(smartFollowApplies(createCue({ loop: true }), on)).toBe(false)
+    expect(smartFollowApplies(createCue({ autoFollow: true, smartFollow: true }), { ...on, sequenceSmartFollow: false })).toBe(false)
   })
 
   it('lista de nomes: aspas, "e" no fim e "e mais N"', () => {

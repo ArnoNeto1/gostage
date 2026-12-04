@@ -3,6 +3,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import type { FollowPlan } from '../audio/followPlan'
 import { planTransition, type TransitionSide } from '../audio/transition/planTransition'
 import { createChannelTiming, type ChannelInfo } from '../audio/types'
+import { effectiveFollow } from '../domain/sequence'
 import type { AssetMeta, Cue } from '../domain/types'
 import { useRhythmQueue } from '../services/rhythmQueue'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -54,10 +55,12 @@ function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTi
   const cues = project.project?.cues ?? []
   const index = cues.findIndex((c) => c.id === channel.cueId)
   const a = cues[index]
+  const settings = project.project?.settings
   const b = index >= 0 ? cues[index + 1] : undefined
-  if (!a || !b) return null
+  if (!a || !b || !settings) return null
+  const follow = effectiveFollow(a, settings)
   // "Repetir" do canal (além do da faixa): em loop o motor não emenda, então não há plano.
-  if (channel.loop || !a.autoFollow || !a.smartFollow || a.loop || a.tag === 'hino') return null
+  if (channel.loop || !follow.autoFollow || !follow.smartFollow || a.loop || a.tag === 'hino') return null
   if (!b.assetId || useUiStore.getState().selectedCueId !== b.id) return null
   if (!AudioEngine.get().readChannelTiming(channel.id, timing)) return null
   const { regionStart, regionEnd } = timing
@@ -70,7 +73,7 @@ function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTi
     trimmedIn: regionStart > TRIM_EPSILON,
     trimmedOut: regionEnd < (metaA?.duration ?? 0) - TRIM_EPSILON,
   }
-  return planTransition(sideA, transitionSide(b, project.assets[b.assetId]), a.autoFollowSeconds).plan
+  return planTransition(sideA, transitionSide(b, project.assets[b.assetId]), follow.autoFollowSeconds).plan
 }
 
 /** Liga a sincronização dos planos aos canais que tocam. Retorna a função que desliga. */
@@ -141,6 +144,10 @@ function snapshot(): unknown[] {
     channelsKey(),
     useUiStore.getState().selectedCueId,
     project.project?.cues,
+    // Só o que do evento muda a emenda efetiva (o Geral, como o fader mestre, fica de fora).
+    project.project?.settings.sequenceFollow,
+    project.project?.settings.sequenceFollowSeconds,
+    project.project?.settings.sequenceSmartFollow,
     project.assets,
     useRhythmQueue.getState().unavailable,
   ]

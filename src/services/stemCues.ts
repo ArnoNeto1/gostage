@@ -1,4 +1,5 @@
-import type { Cue } from '../domain/types'
+import { effectiveFollow } from '../domain/sequence'
+import type { Cue, ProjectSettings } from '../domain/types'
 import { normalizeCue } from '../domain/validation'
 import { newId } from '../lib/ids'
 import { quoted } from '../store/editLabels'
@@ -22,7 +23,7 @@ export function buildStemCues(source: Cue, instrumentalAssetId: string, vocalAss
 }
 
 /** A faixa emenda na próxima de verdade? (Repetindo, a emenda não vale: ela só sai quando o operador abaixar.) */
-export const emendsNext = (cue: Cue): boolean => cue.autoFollow && !cue.loop
+export const emendsNext = (cue: Cue, settings: ProjectSettings): boolean => effectiveFollow(cue, settings).autoFollow && !cue.loop
 
 /**
  * Aviso de separação pronta. A original não é mudada; se ela emenda na próxima, a próxima agora é o
@@ -32,9 +33,10 @@ export const emendsNext = (cue: Cue): boolean => cue.autoFollow && !cue.loop
 export function separationReadyNotice(
   original: Cue | undefined,
   [instrumental, vocal]: readonly [Cue, Cue],
+  settings: ProjectSettings,
 ): { level: ToastLevel; message: string; sticky: boolean } {
   const ready = `Separação pronta: “${instrumental.name}” e “${vocal.name}” entraram no roteiro, logo depois da original.`
-  if (!original || !emendsNext(original)) return { level: 'info', message: ready, sticky: false }
+  if (!original || !emendsNext(original, settings)) return { level: 'info', message: ready, sticky: false }
   return {
     level: 'warning',
     message: `${ready} Atenção: “${original.name}” emenda na próxima e agora vai emendar em “${instrumental.name}”. Confira a ordem do roteiro.`,

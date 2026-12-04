@@ -1,7 +1,7 @@
 import { deleteDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
-import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
 import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import type { AssetLoudness, AssetRecord, AssetRhythm, AssetWaveform, Cue } from '../src/domain/types'
 import { getAsset, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
@@ -142,20 +142,30 @@ afterEach(async () => {
 describe('fila de ritmo: o que entra', () => {
   it('alvos: as faixas com a troca inteligente (emendar ligado, sem repetir) e a próxima de cada, na ordem, sem repetir', () => {
     const assets = Object.fromEntries(['a1', 'a2', 'a3', 'a4', 'a5'].map((id, i) => [id, toAssetMeta(record(id, i + 1))]))
-    expect(rhythmTargets([smart('c1', 'a1'), plain('c2', 'a2'), plain('c3', 'a3')], assets)).toEqual(['a1', 'a2'])
+    expect(rhythmTargets([smart('c1', 'a1'), plain('c2', 'a2'), plain('c3', 'a3')], assets, DEFAULT_SETTINGS)).toEqual(['a1', 'a2'])
     // Opção desligada, sem "Emendar na próxima" ou com "Repetir": nada.
     const off = [plain('c1', 'a1', { autoFollow: true }), smart('c2', 'a2', { autoFollow: false }), smart('c3', 'a3', { loop: true }), plain('c4', 'a4')]
-    expect(rhythmTargets(off, assets)).toEqual([])
+    expect(rhythmTargets(off, assets, DEFAULT_SETTINGS)).toEqual([])
     // Sem repetir: c3 traz a3 e a próxima dele (a1, que já está).
-    expect(rhythmTargets([smart('c1', 'a1'), plain('c2', 'a2'), smart('c3', 'a3'), plain('c4', 'a1')], assets)).toEqual(['a1', 'a2', 'a3'])
+    expect(rhythmTargets([smart('c1', 'a1'), plain('c2', 'a2'), smart('c3', 'a3'), plain('c4', 'a1')], assets, DEFAULT_SETTINGS)).toEqual(['a1', 'a2', 'a3'])
     // A última faixa não tem próxima.
-    expect(rhythmTargets([plain('c1', 'a1'), smart('c2', 'a2')], assets)).toEqual(['a2'])
+    expect(rhythmTargets([plain('c1', 'a1'), smart('c2', 'a2')], assets, DEFAULT_SETTINGS)).toEqual(['a2'])
+  })
+
+  it('com a chave do roteiro ligada, valem as faixas sem emenda própria; sem a troca inteligente do roteiro, nenhuma', () => {
+    const assets = Object.fromEntries(['a1', 'a2', 'a3'].map((id, i) => [id, toAssetMeta(record(id, i + 1))]))
+    const cues = [plain('c1', 'a1'), plain('c2', 'a2'), plain('c3', 'a3')]
+    const on = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceSmartFollow: true }
+    expect(rhythmTargets(cues, assets, on)).toEqual(['a1', 'a2', 'a3'])
+    expect(rhythmTargets(cues, assets, { ...on, sequenceSmartFollow: false })).toEqual([])
+    // "Repetir" da faixa continua valendo mais que o roteiro.
+    expect(rhythmTargets([plain('c1', 'a1', { loop: true }), plain('c2', null)], assets, on)).toEqual([])
   })
 
   it('faixa sem áudio (ou com o áudio fora do evento) fica fora; a próxima dela, com áudio, entra', () => {
     const assets = Object.fromEntries(['a1', 'a2', 'a3'].map((id, i) => [id, toAssetMeta(record(id, i + 1))]))
     const cues = [smart('c1', null), plain('c2', 'a2'), smart('c3', 'a3'), plain('c4', null), smart('c5', 'sumiu'), plain('c6', 'a1')]
-    expect(rhythmTargets(cues, assets)).toEqual(['a2', 'a3', 'a1'])
+    expect(rhythmTargets(cues, assets, DEFAULT_SETTINGS)).toEqual(['a2', 'a3', 'a1'])
   })
 
   it('precisa de ritmo: sem ritmo e com o volume e a forma de onda prontos (a fila de medição vai primeiro)', () => {

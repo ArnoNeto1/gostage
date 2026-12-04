@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
+import { DEFAULT_SETTINGS } from '../domain/defaults'
 import { encodeWavInParts } from '../audio/wav'
 import type { AssetMeta, Cue } from '../domain/types'
 import { newId } from '../lib/ids'
@@ -233,7 +234,7 @@ async function separate(source: Cue, host: SeparationHost, deps: SeparationDeps,
     useStemSeparation.setState(IDLE)
     // A original como está agora no roteiro (o operador pode ter mexido nela durante a separação).
     const original = useProjectStore.getState().project?.cues.find((cue) => cue.id === source.id)
-    const notice = separationReadyNotice(original, cues)
+    const notice = separationReadyNotice(original, cues, useProjectStore.getState().project?.settings ?? DEFAULT_SETTINGS)
     useUiStore.getState().pushToast(notice.level, notice.message, notice.sticky)
   } catch (err) {
     if (requested) {
