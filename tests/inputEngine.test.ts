@@ -134,3 +134,59 @@ describe('motor: mesa de entradas', () => {
     expect(engine.getSnapshot().lastNotice?.scope).toBe('input')
   })
 })
+
+// O que o fone Bluetooth fez no ensaio: a trilha termina, o fone some da lista, volta, abrir demora, e o
+// Windows dispara mais `devicechange` enquanto o fone troca de perfil. A tela tem de receber 'ok' no fim.
+describe('motor: fone Bluetooth desligado e religado', () => {
+  it('o snapshot publicado volta a ok, com os canais do aparelho', async () => {
+    let present = true
+    const media = new EventTarget()
+    const mono = () => {
+      const s = new FakeStream()
+      Object.assign(s.tracks[0], { getSettings: () => ({ channelCount: 1 }) })
+      return s as unknown as MediaStream
+    }
+    const pending: ((s: MediaStream) => void)[] = []
+    const gum = vi.fn(
+      (): Promise<MediaStream> =>
+        gum.mock.calls.length === 1 ? Promise.resolve(mono()) : new Promise((resolve) => pending.push(resolve)),
+    )
+    vi.stubGlobal('navigator', {
+      mediaDevices: Object.assign(media, {
+        enumerateDevices: async () => [
+          { ...dev('mic', 'Notebook'), kind: 'audioinput' },
+          ...(present ? [{ ...dev('bt', 'Headset JBL'), kind: 'audioinput' }] : []),
+        ],
+        getUserMedia: gum,
+      }),
+    })
+    const engine = AudioEngine.get()
+    engine.inputs.load([{ ...cfg('a', 'bt'), name: 'Entrada 1' }])
+    await engine.activate()
+    await flush()
+    const published = () => engine.getSnapshot().inputs.channels[0]
+    expect(published()).toMatchObject({ connection: 'ok', deviceChannels: 1 })
+    const first = (await gum.mock.results[0].value) as unknown as FakeStream
+
+    present = false
+    first.tracks[0].dispatchEvent(new Event('ended'))
+    media.dispatchEvent(new Event('devicechange'))
+    await flush()
+    expect(published()).toMatchObject({ connection: 'desconectado' })
+
+    present = true
+    media.dispatchEvent(new Event('devicechange'))
+    await flush()
+    media.dispatchEvent(new Event('devicechange'))
+    await flush()
+    expect(pending).toHaveLength(1)
+    pending[0](mono())
+    await flush()
+    media.dispatchEvent(new Event('devicechange'))
+    await flush()
+
+    expect(engine.inputs.snapshot.channels[0]).toMatchObject({ connection: 'ok', deviceChannels: 1 })
+    expect(published()).toMatchObject({ connection: 'ok', deviceChannels: 1 })
+    expect(engine.getSnapshot().lastNotice?.message).toBe('Entrada reconectada: Entrada 1')
+  })
+})
