@@ -208,6 +208,9 @@ function Badge({ icon, title, children }: { icon?: ReactNode; title?: string; ch
 
 function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; tagColor: string }) {
   const trimmed = cue.trimIn > 0 || cue.trimOut !== null
+  const sequenceOn = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
+  const sequenceSeconds = useProjectStore((s) => s.project?.settings.sequenceFollowSeconds ?? 6)
+  const follow = sequenceOn ? { autoFollow: true, autoFollowSeconds: sequenceSeconds } : cue
   return (
     <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs font-medium">
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
@@ -220,8 +223,8 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
         </Badge>
       )}
       {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Repetir</Badge>}
-      {cue.autoFollow && !cue.loop && (
-        <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(cue.autoFollowSeconds)}</Badge>
+      {follow.autoFollow && !cue.loop && (
+        <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(follow.autoFollowSeconds)}</Badge>
       )}
       {cue.transition === 'fadeOutOthers' && (
         <Badge icon={<TrendingDown size={12} aria-hidden />}>Abaixar as anteriores</Badge>

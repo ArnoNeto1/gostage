@@ -6,6 +6,7 @@ import { ChecklistDialog } from './checklist/ChecklistDialog'
 import { TextButton } from './common/buttons'
 import { CueEditor } from './cues/CueEditor'
 import { CueListPanel } from './cues/CueListPanel'
+import { SequenceDialog } from './cues/SequenceDialog'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
 import { ShortcutsDialog } from './help/ShortcutsDialog'
@@ -56,6 +57,7 @@ export function AppShell() {
       <ShortcutsDialog />
       <PrintDialog />
       <ChecklistDialog />
+      <SequenceDialog />
       <StemSeparationDialog />
       <InputChannelDialog />
       <Toasts />

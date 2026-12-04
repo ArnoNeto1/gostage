@@ -4,6 +4,7 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { levelingGainDb } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
 import type { AssetLoudness, Cue, TagId, TransitionMode } from '../../domain/types'
+import { sequenceLockText } from '../../domain/sequence'
 import { LIMITS } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
 import { useLoudnessQueue } from '../../services/loudnessQueue'
@@ -54,6 +55,8 @@ const TRANSITIONS: ReadonlyArray<ChoiceOption<TransitionMode>> = [
 export function CueEditor() {
   const editingId = useUiStore((s) => s.editingCueId)
   const cue = useProjectStore((s) => (editingId ? s.project?.cues.find((c) => c.id === editingId) : undefined))
+  const locked = useProjectStore((s) => (s.project ? sequenceLockText(s.project.settings) : null))
+  const sequence = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
   const close = useCallback(() => {
     AudioEngine.get().stopPreview()
     useUiStore.getState().closeEditor()
@@ -191,13 +194,13 @@ export function CueEditor() {
               description={
                 cue.loop
                   ? 'Faixa que repete não termina: desligue o Repetir para emendar.'
-                  : 'Perto do fim, a próxima faixa do roteiro entra sozinha, em transição cruzada (só se ela ainda for a próxima).'
+                  : (locked ?? 'Perto do fim, a próxima faixa do roteiro entra sozinha, em transição cruzada (só se ela ainda for a próxima).')
               }
-              checked={cue.autoFollow && !cue.loop}
-              disabled={cue.loop}
+              checked={(sequence || cue.autoFollow) && !cue.loop}
+              disabled={cue.loop || locked !== null}
               onChange={(autoFollow) => update({ autoFollow })}
             />
-            {cue.autoFollow && !cue.loop && (
+            {!sequence && cue.autoFollow && !cue.loop && (
               <SliderField
                 label="Duração da transição ao emendar"
                 hint="A próxima entra quando falta este tempo para acabar."
@@ -209,7 +212,9 @@ export function CueEditor() {
                 onChange={(autoFollowSeconds) => update({ autoFollowSeconds })}
               />
             )}
-            {cue.autoFollow && !cue.loop && <SmartFollowField cue={cue} update={update} />}
+            {(sequence || cue.autoFollow) && !cue.loop && (
+              <SmartFollowField cue={cue} update={update} />
+            )}
           </div>
         </div>
       </div>

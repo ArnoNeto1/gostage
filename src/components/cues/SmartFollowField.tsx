@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { transitionSide } from '../../app/smartFollowSync'
 import { planTransition } from '../../audio/transition/planTransition'
 import { BEATS_CREDIT, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
+import { sequenceLockText, withEffectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
 import { desktopSeparationHost, insideDesktopApp } from '../../services/separationHost'
@@ -13,7 +14,11 @@ import { SwitchField } from '../common/fields'
  * de não poder ligar, a situação da análise das batidas desta faixa e da próxima, e o crédito do modelo.
  * Com a opção ligada, abrir o editor põe os dois áudios na frente da fila de análise.
  */
-export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Partial<Cue>) => void }) {
+export function SmartFollowField({ cue: ownCue, update }: { cue: Cue; update: (patch: Partial<Cue>) => void }) {
+  // Com o roteiro em sequência, valem os ajustes do roteiro (os da faixa ficam guardados, travados).
+  const settings = useProjectStore((s) => s.project?.settings)
+  const cue = settings ? withEffectiveFollow(ownCue, settings) : ownCue
+  const locked = settings ? sequenceLockText(settings) : null
   const next = useProjectStore((s) => {
     const cues = s.project?.cues ?? []
     return cues[cues.findIndex((c) => c.id === cue.id) + 1] ?? null
@@ -49,9 +54,9 @@ export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Pa
     <div className="flex flex-col gap-1.5">
       <SwitchField
         label="Troca inteligente"
-        description="Escolhe o momento da troca: no fim de uma frase da música e, quando dá, em cima da batida."
+        description={locked ?? 'Escolhe o momento da troca: no fim de uma frase da música e, quando dá, em cima da batida.'}
         checked={cue.smartFollow}
-        disabled={block !== null}
+        disabled={block !== null || locked !== null}
         onChange={(smartFollow) => update({ smartFollow })}
       />
       {block && <p className="text-xs text-warn">{block}</p>}

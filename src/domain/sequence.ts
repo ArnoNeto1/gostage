@@ -19,3 +19,15 @@ export function withEffectiveFollow(cue: Cue, settings: ProjectSettings): Cue {
   if (!settings.sequenceFollow) return cue
   return { ...cue, ...effectiveFollow(cue, settings) }
 }
+
+const seconds = (value: number): string => `${value.toLocaleString('pt-BR')} s`
+
+/** Selo do cabeçalho do roteiro: "Em sequência (6 s)"; `null` com a chave desligada. */
+export function sequenceBadge(settings: ProjectSettings): string | null {
+  return settings.sequenceFollow ? `Em sequência (${seconds(settings.sequenceFollowSeconds)})` : null
+}
+
+/** Motivo dos interruptores da faixa ficarem travados; `null` com a chave desligada. */
+export function sequenceLockText(settings: ProjectSettings): string | null {
+  return settings.sequenceFollow ? `Pelo roteiro em sequência (${seconds(settings.sequenceFollowSeconds)})` : null
+}

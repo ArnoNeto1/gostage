@@ -1,12 +1,13 @@
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ListMusic, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react'
+import { CornerRightDown, ListMusic, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { redoEdit, undoEdit } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
 import { addCuesFromFiles } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
 import type { Cue } from '../../domain/types'
+import { sequenceBadge } from '../../domain/sequence'
 import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
@@ -28,6 +29,7 @@ export function CueListPanel() {
   const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
   const assets = useProjectStore((s) => s.assets)
   const live = useUiStore((s) => s.mode === 'live')
+  const chip = useProjectStore((s) => (s.project ? sequenceBadge(s.project.settings) : null))
   const selectedId = useUiStore((s) => s.selectedCueId)
   const listRef = useRef<HTMLOListElement>(null)
   const dragDepth = useRef(0)
@@ -114,9 +116,16 @@ export function CueListPanel() {
         </h2>
         {/* Em tela estreita o resumo vira dica do título: os botões cabem na mesma linha. */}
         <span className="hidden text-sm text-dim xl:inline">{summary}</span>
+        {chip && (
+          <span className="flex items-center gap-1 rounded bg-go/15 px-1.5 py-0.5 text-xs font-medium text-go">
+            <CornerRightDown size={12} aria-hidden />
+            {chip}
+          </span>
+        )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!live && <UndoRedoButtons />}
           {!live && <ResetPlayedButton />}
+          {!live && <SequenceButton />}
           <PrintButton />
           {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
@@ -229,5 +238,18 @@ function EmptyState({ live, progress, onFiles }: { live: boolean; progress: stri
       </p>
       {!live && <AddAudioButton progress={progress} onFiles={onFiles} />}
     </div>
+  )
+}
+
+function SequenceButton() {
+  return (
+    <TextButton
+      icon={<CornerRightDown size={16} aria-hidden />}
+      title="Sequência do roteiro: faixas emendando uma na outra, com os mesmos ajustes"
+      compactBelow="2xl"
+      onClick={() => useUiStore.getState().openDialog('sequence')}
+    >
+      Sequência
+    </TextButton>
   )
 }
