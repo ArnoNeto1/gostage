@@ -228,7 +228,7 @@ internal sealed class MainForm : Form
     private void RecreateWebView()
     {
         // Os processos novos do WebView2 (onde o som toca) herdam a prioridade deste ao nascer: nunca a
-        // prioridade baixa de uma separação que ainda esteja parando.
+        // prioridade baixa de uma separação ou análise das batidas que ainda esteja parando.
         SystemResources.EnsureNormalPriority();
         Controls.Remove(_web);
         _web.Dispose();

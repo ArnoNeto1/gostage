@@ -8,7 +8,8 @@ import { isJobId, type BufferInfo, type HostMessage } from './separationProtocol
 // Ida e volta, como a da separação de voz: a página pede ("start", com os trechos), o app cria um
 // buffer compartilhado e o entrega ({ type: "…buffer", id, chunks }), a página grava os trechos do
 // espectrograma e avisa ("input-ready"); o app manda o progresso por trecho e, no fim, "done"
-// ({ chunks }), "canceled" ou "error" (com `fatal: true` quando não adianta tentar de novo).
+// ({ chunks }), "canceled" ou "error" (com `fatal: true` quando não adianta tentar de novo, ou
+// `busy: true` na recusa passageira: é só esperar e pedir de novo).
 // O buffer tem chunks·1500·(128 + 2) float32: primeiro as entradas (trecho, quadro, 128 faixas),
 // depois as batidas (trecho, quadro) e por fim os tempos fortes (trecho, quadro).
 
@@ -46,8 +47,12 @@ export function readBeatHostMessage(data: unknown): HostMessage | null {
       const { message } = fields
       if (typeof message !== 'string' || message.trim() === '') return null
       const text = message.trim().slice(0, MAX_ERROR_LENGTH)
-      // Só `fatal: true` conta: modelo ausente ou danificado, ou motor de IA que não carrega.
-      return fields.fatal === true ? { kind: 'error', id, message: text, fatal: true } : { kind: 'error', id, message: text }
+      const error: Extract<HostMessage, { kind: 'error' }> = { kind: 'error', id, message: text }
+      // Só `true` conta. `fatal`: modelo ausente ou danificado, ou motor de IA que não carrega.
+      // `busy`: outra análise rodando (ou parando) ou a separação ocupada.
+      if (fields.fatal === true) error.fatal = true
+      if (fields.busy === true) error.busy = true
+      return error
     }
     default:
       return null

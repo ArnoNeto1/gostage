@@ -54,6 +54,18 @@ describe('batidas: mensagens do app conferidas', () => {
     }
   })
 
+  it('erro com `busy`: recusa passageira (outra análise ou a separação ocupada); só `busy: true` conta', () => {
+    expect(readBeatHostMessage({ type: type('error'), id: ID, message: 'Outra análise ou separação em andamento.', busy: true })).toStrictEqual({
+      kind: 'error',
+      id: ID,
+      message: 'Outra análise ou separação em andamento.',
+      busy: true,
+    })
+    for (const busy of [false, 'sim', 1, null]) {
+      expect(readBeatHostMessage({ type: type('error'), id: ID, message: 'Falhou.', busy })).toStrictEqual({ kind: 'error', id: ID, message: 'Falhou.' })
+    }
+  })
+
   it('erro longo demais é cortado', () => {
     const message = readBeatHostMessage({ type: type('error'), id: ID, message: 'x'.repeat(5000), fatal: true })
     expect(message?.kind === 'error' && message.message.length).toBe(300)

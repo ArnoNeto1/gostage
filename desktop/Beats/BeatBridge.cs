@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.Web.WebView2.Core;
+using GoStage.Desktop.Separation;
 
 namespace GoStage.Desktop.Beats;
 
@@ -82,9 +83,10 @@ internal sealed class BeatBridge
     private void Start(CoreWebView2 core, JsonElement root, string id)
     {
         // Um pedido por vez (o anterior, mesmo cancelado, pode ainda estar parando) e nunca junto da separação.
+        // Recusa passageira: vai com "busy" para a página esperar e pedir de novo.
         if (_job is not null || _separationBusy())
         {
-            PostError(core, id, BusyMessage);
+            PostBusy(core, id);
             return;
         }
         if (!TryReadLong(root, "chunks", out var chunks) || chunks < 1 || chunks > MaxChunks
@@ -167,6 +169,8 @@ internal sealed class BeatBridge
     {
         Failure? failure = null;
         var canceled = false;
+        // O processo todo abaixo do normal enquanto analisa (as threads do ONNX Runtime também), como na separação.
+        var priority = SystemResources.LowerProcessPriority();
         try
         {
             var buffer = new BeatBuffer(address, size, job.Chunks);
@@ -181,6 +185,10 @@ internal sealed class BeatBridge
         catch (Exception ex)
         {
             failure = Describe(ex);
+        }
+        finally
+        {
+            SystemResources.RestoreProcessPriority(priority); // sucesso, erro ou cancelamento
         }
         OnUi(() => Complete(job, canceled, failure));
     }
@@ -280,6 +288,10 @@ internal sealed class BeatBridge
         if (fatal) Post(core, new { type = Prefix + "error", id, message, fatal = true });
         else Post(core, new { type = Prefix + "error", id, message });
     }
+
+    /// <summary>Recusa passageira (outra análise rodando ou parando, ou a separação ocupada): a página tenta de novo depois.</summary>
+    private static void PostBusy(CoreWebView2 core, string id) =>
+        Post(core, new { type = Prefix + "error", id, message = BusyMessage, busy = true });
 
     private static void Post(CoreWebView2 core, object message)
     {

@@ -23,17 +23,24 @@ const EVENT_TIMEOUT_MS = 30_000
 
 const PROTOCOL: JobProtocol = { readMessage: readBeatHostMessage, readBuffer: readBeatBufferInfo }
 
-/**
- * Erro do app na análise das batidas, com a frase dele. `fatal`: o modelo falta ou está danificado, ou
- * o motor de IA não carrega — não adianta tentar de novo nesta sessão.
- */
+/** Que tipo de erro do app é (os dois ausentes = erro comum). */
+export interface BeatHostErrorKind {
+  /** O modelo falta ou está danificado, ou o motor de IA não carrega: não adianta tentar de novo nesta sessão. */
+  fatal?: boolean
+  /** Recusa passageira: outra análise ainda rodando (ou parando) ou a separação ocupada. Tentar de novo depois. */
+  busy?: boolean
+}
+
+/** Erro do app na análise das batidas, com a frase dele. */
 export class BeatHostError extends Error {
   readonly fatal: boolean
+  readonly busy: boolean
 
-  constructor(message: string, fatal = false) {
+  constructor(message: string, { fatal = false, busy = false }: BeatHostErrorKind = {}) {
     super(message)
     this.name = 'BeatHostError'
     this.fatal = fatal
+    this.busy = busy
   }
 }
 
@@ -55,7 +62,7 @@ export function createBeatModelRunner(host: SeparationHost): BeatModelRunner {
 /** O app encerrou o pedido sem resultado (erro ou cancelado): o erro que a página recebe. */
 function appFailure(event: Extract<JobEvent, { kind: 'error' | 'canceled' }>): BeatHostError {
   return event.kind === 'error'
-    ? new BeatHostError(event.message, event.fatal === true)
+    ? new BeatHostError(event.message, { fatal: event.fatal === true, busy: event.busy === true })
     : new BeatHostError('O app interrompeu a análise das batidas.')
 }
 

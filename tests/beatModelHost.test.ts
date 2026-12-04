@@ -25,7 +25,7 @@ interface AppOptions {
   /** Depois do primeiro trecho, para e só responde ao cancelar. */
   hold?: boolean
   /** Recusa o pedido com este erro (no lugar do buffer). */
-  refuse?: { message: string; fatal?: boolean }
+  refuse?: { message: string; fatal?: boolean; busy?: boolean }
   /** Falha com esta frase depois do primeiro trecho. */
   failMidway?: string
 }
@@ -128,18 +128,20 @@ describe('modelo de batidas no app: caminho feliz', () => {
 })
 
 describe('modelo de batidas no app: erros', () => {
-  it('erro do app vira BeatHostError com o `fatal` certo; nada fica preso', async () => {
+  it('erro do app vira BeatHostError com o `fatal` e o `busy` certos; nada fica preso', async () => {
     const cases = [
-      { refuse: { message: 'O modelo de batidas está danificado. Reinstale o GoStage.', fatal: true }, fatal: true },
-      { refuse: { message: 'Outra análise ou separação em andamento.' }, fatal: false },
+      { refuse: { message: 'O modelo de batidas está danificado. Reinstale o GoStage.', fatal: true }, fatal: true, busy: false },
+      { refuse: { message: 'Pedido de análise das batidas inválido.' }, fatal: false, busy: false },
+      // Recusa passageira (outra análise ainda parando ou a separação ocupada): a fila tenta de novo depois.
+      { refuse: { message: 'Outra análise ou separação em andamento.', busy: true }, fatal: false, busy: true },
     ]
-    for (const { refuse, fatal } of cases) {
+    for (const { refuse, fatal, busy } of cases) {
       const host = new FakeHost()
       fakeBeatApp(host, { refuse })
       const fill = vi.fn()
       const error = await createBeatModelRunner(host)(1, fill, never).catch((err: unknown) => err)
       expect(error).toBeInstanceOf(BeatHostError)
-      expect(error).toMatchObject({ name: 'BeatHostError', message: refuse.message, fatal })
+      expect(error).toMatchObject({ name: 'BeatHostError', message: refuse.message, fatal, busy })
       expect(fill).not.toHaveBeenCalled()
       expect(sentTypes(host)).toEqual(['stagecue:beats:start']) // o app já encerrou o pedido: nada a cancelar
       expect(host.released).toEqual([])
@@ -152,7 +154,7 @@ describe('modelo de batidas no app: erros', () => {
     const app = fakeBeatApp(host, { failMidway: 'O motor de IA falhou: sem memória.' })
     const error = await createBeatModelRunner(host)(2, fillKnown, never).catch((err: unknown) => err)
     expect(error).toBeInstanceOf(BeatHostError)
-    expect(error).toMatchObject({ message: 'O motor de IA falhou: sem memória.', fatal: false })
+    expect(error).toMatchObject({ message: 'O motor de IA falhou: sem memória.', fatal: false, busy: false })
     expect(host.released).toEqual([app.buffer])
     expect(host.listening).toBe(false)
   })
@@ -168,7 +170,7 @@ describe('modelo de batidas no app: erros', () => {
     }
     const error = await createBeatModelRunner(host)(1, fillKnown, never).catch((err: unknown) => err)
     expect(error).toBeInstanceOf(BeatHostError)
-    expect(error).toMatchObject({ fatal: false })
+    expect(error).toMatchObject({ fatal: false, busy: false })
     expect(host.released).toHaveLength(1)
     expect(host.listening).toBe(false)
   })
