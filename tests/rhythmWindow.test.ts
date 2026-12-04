@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { snapToGrid, windowMetrics } from '../src/audio/transition/rhythmWindow'
+import { phaseDownbeats, snapToGrid, windowMetrics } from '../src/audio/transition/rhythmWindow'
 import type { AnalyzedRhythm } from '../src/domain/rhythm'
 import { gridRhythm } from './rhythmFixtures'
 
@@ -43,8 +43,9 @@ describe('windowMetrics', () => {
     expect(m.beatsPerBar).toBeNull()
   })
   it('compassos desiguais dão pulse', () => {
+    // Índices da grade 0, 5, 7, 12, 17, 20: nenhuma fase passa de 50% em mod 4, 3 ou 2.
     const base = gridRhythm({ bpm: 100, beatsPerBar: 4, from: 0, to: 40 })
-    const downbeats = Float32Array.from([0, 2.4, 3.6, 8.4, 9.6])
+    const downbeats = Float32Array.from([0, 3, 4.2, 7.2, 10.2, 12])
     expect(windowMetrics({ ...base, downbeats }, 0, 40).confidence).toBe('pulse')
   })
   it('ignora batida extra ~80 ms antes de cada terceira (saída real do modelo)', () => {
@@ -86,5 +87,48 @@ describe('windowMetrics', () => {
     expect(windowMetrics(none, 0, 10).confidence).toBe('none')
     const empty: AnalyzedRhythm = { ...none, beats: new Float32Array(0), downbeats: new Float32Array(0), strength: new Uint8Array(0) }
     expect(windowMetrics(empty, 0, 10).confidence).toBe('none')
+  })
+
+  describe('análise tolerante', () => {
+    it('1 batida a cada 3 pulada (intervalos 1× e 2×) segue com bpm 136', () => {
+      const base = gridRhythm({ bpm: 136, beatsPerBar: 4, from: 0, to: 60 })
+      const rhythm = {
+        ...base,
+        beats: base.beats.filter((_, i) => i % 3 !== 2),
+        strength: base.strength.filter((_, i) => i % 3 !== 2),
+      }
+      const m = windowMetrics(rhythm, 0, 60)
+      expect(m.confidence).not.toBe('none')
+      expect(Math.abs((m.bpm ?? 0) - 136)).toBeLessThan(1)
+    })
+    it('30% dos tempos fortes deslocados 1 batida: compasso 4 e barPhase certa', () => {
+      const base = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0.5, to: 90 })
+      const period = 0.5
+      const downbeats = Float32Array.from(base.downbeats, (t, i) => (i % 10 < 3 ? t + period : t))
+      const m = windowMetrics({ ...base, downbeats }, 0, 90)
+      expect(m.confidence).toBe('beat')
+      expect(m.beatsPerBar).toBe(4)
+      const grid = m.grid
+      if (!grid) throw new Error('sem grade')
+      expect(m.barPhase).toBe((((Math.round((0.5 - grid.origin) / grid.period) % 4) + 4) % 4))
+    })
+    it('phaseDownbeats tira os deslocados e mantém os da fase', () => {
+      const base = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0.5, to: 90 })
+      const downbeats = Float32Array.from(base.downbeats, (t, i) => (i % 10 < 3 ? t + 0.5 : t))
+      const rhythm = { ...base, downbeats }
+      const kept = phaseDownbeats(rhythm, windowMetrics(rhythm, 0, 90))
+      const expected = base.downbeats.filter((_, i) => i % 10 >= 3)
+      expect(Array.from(kept)).toEqual(Array.from(expected))
+    })
+    it('phaseDownbeats sem compasso devolve os do modelo', () => {
+      const base = gridRhythm({ bpm: 100, beatsPerBar: 4, from: 0, to: 30 })
+      const rhythm = { ...base, downbeats: new Float32Array(0) }
+      expect(phaseDownbeats(rhythm, windowMetrics(rhythm, 0, 30))).toBe(rhythm.downbeats)
+    })
+    it('tempos fortes a cada 2 batidas dão compasso 2 (share4 < 0,6)', () => {
+      const m = windowMetrics(gridRhythm({ bpm: 100, beatsPerBar: 2, from: 0, to: 60 }), 0, 60)
+      expect(m.beatsPerBar).toBe(2)
+      expect(m.barPhase).toBe(0)
+    })
   })
 })

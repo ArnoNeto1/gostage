@@ -3,7 +3,7 @@ import type { AssetRhythm, AssetWaveform, TagId } from '../../domain/types'
 import { PREROLL_SECONDS, type FollowKind, type FollowPlan } from '../followPlan'
 import { musicEnd, musicStart, pauseNear } from './energy'
 import { phraseExit } from './phrases'
-import { snapToGrid, windowMetrics, type BeatGrid, type WindowMetrics } from './rhythmWindow'
+import { phaseDownbeats, snapToGrid, windowMetrics, type BeatGrid, type WindowMetrics } from './rhythmWindow'
 
 // Planejador da troca do "Emendar inteligente" (função pura, testada em tests/planTransition.test.ts).
 // A partir das análises da faixa que sai (A) e da próxima (B), escolhe o jeito de trocar e os pontos
@@ -123,8 +123,9 @@ function firmBeat(metrics: WindowMetrics): FirmBeat | null {
  * Saída alinhada: o fim de frase de A levado à grade (tempo forte), sem passar do ponto de hoje.
  * `null` sem tempo forte na janela.
  */
-function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat): number | null {
-  const exit = phraseExit(a.rhythm, a.waveform, from, todayPoint, todayPoint, beat.barSeconds)
+function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat, metrics: WindowMetrics): number | null {
+  const rhythm = { ...a.rhythm, downbeats: phaseDownbeats(a.rhythm, metrics) }
+  const exit = phraseExit(rhythm, a.waveform, from, todayPoint, todayPoint, beat.barSeconds)
   if (exit === null) return null
   const snapped = snapToGrid(exit, beat.grid)
   // A grade pode levar o tempo forte uns ms para depois do ponto de hoje: aí vale o do compasso anterior.
@@ -136,9 +137,16 @@ function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat)
  * batida nesses 8 s), levado à grade, sem passar para antes do Trim In. Só vale até `latestStart`,
  * para B ainda tocar a troca e mais 4 s; `null` sem isso.
  */
-function beatEntry(rhythm: AnalyzedRhythm, startBase: number, regionStart: number, latestStart: number, beat: FirmBeat): number | null {
+function beatEntry(
+  rhythm: AnalyzedRhythm,
+  startBase: number,
+  regionStart: number,
+  latestStart: number,
+  beat: FirmBeat,
+  metrics: WindowMetrics,
+): number | null {
   const near = (t: number): boolean => t >= startBase && t <= startBase + ENTRY_SEARCH_SECONDS
-  const first = rhythm.downbeats.find(near) ?? rhythm.beats.find(near)
+  const first = phaseDownbeats(rhythm, metrics).find(near) ?? rhythm.beats.find(near)
   if (first === undefined) return null
   const at = Math.max(regionStart, snapToGrid(first, beat.grid))
   return at <= latestStart ? at : null
@@ -229,10 +237,10 @@ export function planTransition(
   let clearA = beatA !== null
   let clearB = beatB !== null
   if (aligned && beatA && beatB) {
-    const exitAt = beatExit(analysisA, windowStart, todayPoint, beatA)
+    const exitAt = beatExit(analysisA, windowStart, todayPoint, beatA, metricsA)
     // Como na conta de `short`: depois de entrar, B toca a troca (N s) e mais 4 s.
     const latestStart = b.regionEnd - (followSeconds + MIN_EXTRA_B)
-    const startAt = beatEntry(analysisB.rhythm, startBase, b.regionStart, latestStart, beatB)
+    const startAt = beatEntry(analysisB.rhythm, startBase, b.regionStart, latestStart, beatB, metricsB)
     if (exitAt !== null && startAt !== null) {
       const choice = alignedKind(beatA, beatB, followSeconds, a.regionEnd - exitAt - END_MARGIN)
       const plan: FollowPlan = {
@@ -251,7 +259,8 @@ export function planTransition(
   }
 
   // Suave na frase: no fim de frase de A (com batida) ou numa pausa, sem alinhar as batidas.
-  const phraseEnd = beatA ? phraseExit(analysisA.rhythm, analysisA.waveform, windowStart, todayPoint, todayPoint, beatA.barSeconds) : null
+  const phraseRhythm = { ...analysisA.rhythm, downbeats: phaseDownbeats(analysisA.rhythm, metricsA) }
+  const phraseEnd = beatA ? phraseExit(phraseRhythm, analysisA.waveform, windowStart, todayPoint, todayPoint, beatA.barSeconds) : null
   const exitAt = phraseEnd ?? pauseNear(analysisA.waveform, windowStart, todayPoint, todayPoint)
   if (exitAt === null) return plain('no-exit', metricsA.bpm, metricsB.bpm)
   const reason: PlanReason = clearA && clearB ? 'unaligned' : clearA ? 'no-beat-b' : clearB ? 'no-beat-a' : 'no-beat-both'
