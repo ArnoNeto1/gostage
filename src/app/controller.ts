@@ -1,7 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
-import type { FollowDue } from '../audio/followPlan'
+import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -60,12 +60,19 @@ export function go(): boolean {
  * a trava de toque duplo (TOCAR apertado junto com a emenda não pula duas faixas).
  * O plano da troca inteligente só vale para a faixa para quem foi feito: se a próxima mudou depois
  * dele, a próxima de agora entra sem plano, na duração avisada.
+ * Plano alinhado (na batida, corte na batida): a seleção NÃO anda aqui — armar outra cue cancelaria a
+ * troca pendente e a trava de toque duplo ficaria presa antes da hora. Quem anda é `followCommitted`,
+ * quando o motor confirma o compromisso.
  */
 export function followNext(fromCueId: string, fromChannelId: string, due: FollowDue): boolean {
   const list = currentCues()
   const index = list.findIndex((c) => c.id === fromCueId)
   const next = index >= 0 ? list[index + 1] : undefined
   if (!next || useUiStore.getState().selectedCueId !== next.id) return false
+  const plan = due.plan?.nextCueId === next.id ? due.plan : null
+  if (plan && isAlignedPlan(plan) && next.assetId) {
+    return engine().playCue(next, { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
+  }
   if (!goGuard('go')) return false
   const afterNext = index + 2 < list.length ? list[index + 2].id : null
   if (!next.assetId) {
@@ -73,10 +80,23 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
     selectCue(afterNext)
     return false
   }
-  const plan = due.plan?.nextCueId === next.id ? due.plan : null
   if (engine().playCue(next, { from: fromChannelId, crossfade: due.crossfade, plan }) === null) return false
   selectCue(afterNext)
   return true
+}
+
+/**
+ * Compromisso da troca alinhada: a próxima (`cueId`) vai soar em instantes. Agora a seleção anda para
+ * a seguinte (`null` no fim do roteiro), com a trava de toque duplo — se o operador já escolheu outra
+ * cue, nada muda.
+ */
+export function followCommitted(cueId: string): void {
+  if (!goGuard('go')) return
+  if (useUiStore.getState().selectedCueId !== cueId) return
+  const list = currentCues()
+  const index = list.findIndex((c) => c.id === cueId)
+  if (index < 0) return
+  selectCue(index + 1 < list.length ? list[index + 1].id : null)
 }
 
 /** Liga a emenda automática do motor ao roteiro. Retorna a função que desliga. */
@@ -84,7 +104,11 @@ export function startAutoFollow(): () => void {
   engine().setFollowHandler((cueId, channelId, due) => {
     followNext(cueId, channelId, due)
   })
-  return () => engine().setFollowHandler(null)
+  engine().setFollowCommitHandler(followCommitted)
+  return () => {
+    engine().setFollowHandler(null)
+    engine().setFollowCommitHandler(null)
+  }
 }
 
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */

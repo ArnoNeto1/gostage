@@ -159,6 +159,58 @@ describe('Emendar na próxima', () => {
   })
 })
 
+describe('Pré-rolo invisível: a seleção anda no compromisso', () => {
+  const beatFor = (nextCueId: string): FollowPlan => ({ kind: 'beat', exitAt: 50, crossfade: 3, startAt: 2, preroll: 1, nextCueId })
+
+  it('followNext com plano alinhado: toca com o plano e a seleção fica na próxima', () => {
+    useUiStore.setState({ selectedCueId: 'b' })
+    const plan = beatFor('b')
+    expect(controller.followNext('a', 'ch-a', { crossfade: 3, plan })).toBe(true)
+    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 3, plan })
+    expect(selected()).toBe('b')
+    expect(engine.armCue).not.toHaveBeenCalled()
+  })
+
+  it('um go() logo depois ainda dispara: a trava não foi consumida', () => {
+    useUiStore.setState({ selectedCueId: 'b' })
+    controller.followNext('a', 'ch-a', { crossfade: 3, plan: beatFor('b') })
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(true)
+    expect(played).toEqual(['B', 'B'])
+  })
+
+  it('followCommitted com a cue selecionada: a seleção vai para a seguinte e um go() em 400 ms é recusado', () => {
+    useUiStore.setState({ selectedCueId: 'b' })
+    controller.followCommitted('b')
+    expect(selected()).toBe('c')
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(false)
+    expect(played).toEqual([])
+  })
+
+  it('followCommitted na última cue: a seleção vai para o fim do roteiro', () => {
+    useUiStore.setState({ selectedCueId: 'c' })
+    controller.followCommitted('c')
+    expect(selected()).toBeNull()
+  })
+
+  it('followCommitted com outra cue selecionada: a seleção não muda', () => {
+    useUiStore.setState({ selectedCueId: 'a' })
+    controller.followCommitted('b')
+    expect(selected()).toBe('a')
+  })
+
+  it('startAutoFollow liga os dois handlers e a função de parar desliga os dois', () => {
+    const setHandler = vi.spyOn(engine, 'setFollowHandler')
+    const setCommit = vi.spyOn(engine, 'setFollowCommitHandler')
+    const stop = controller.startAutoFollow()
+    expect(setCommit).toHaveBeenLastCalledWith(controller.followCommitted)
+    stop()
+    expect(setHandler).toHaveBeenLastCalledWith(null)
+    expect(setCommit).toHaveBeenLastCalledWith(null)
+  })
+})
+
 describe('pads pelo teclado', () => {
   it('a tecla dispara o pad daquele slot no banco à mostra', () => {
     const triggered: string[] = []
