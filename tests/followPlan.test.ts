@@ -174,11 +174,9 @@ describe('motor: emenda com plano', () => {
       expect(audioB.currentTime).toBe(4)
       expect(audioB.paused).toBe(true)
       expect(fadeB.ramps).toEqual([])
-      // Pelos canais, não pelo `infos()`: antes do compromisso a próxima fica fora dele (tests/preRoll.test.ts).
-      expect([id, idB].map((ch) => [ch, player.get(ch)?.status])).toEqual([
-        [id, 'playing'],
-        [idB, 'loading'],
-      ])
+      // Antes do compromisso a próxima existe (parada), mas fica fora do `infos()` (tests/preRoll.test.ts).
+      expect(player.infos().map((ch) => [ch.id, ch.status])).toEqual([[id, 'playing']])
+      expect(player.get(idB)?.status).toBe('loading')
     })
 
     it('a entrada antes de 2 s depois do Trim In: abre no Trim In', async () => {

@@ -43,8 +43,9 @@ const LEFT_ALONE: ReadonlySet<ChannelStatus> = new Set<ChannelStatus>(['ended', 
  * agendado no relógio do áudio junto com a descida de A.
  * Esse agendamento é o compromisso (`SCHEDULE_LEAD` antes de B soar, `onCommit`): só a partir dele a
  * troca vale. Até lá ela está pendente, e o operador a desfaz (`abort`): se ele pausa, para ou abaixa A,
- * B para sem som e A volta a poder emendar. Depois do compromisso, se ele mexe em B, a entrada sai; se
- * tira A da troca agendada, B segue subindo. No fim, a velocidade de B sempre volta a 1.
+ * B para sem som e A volta a poder emendar. Se A acaba ou falha sozinha antes dele, B entra já, com a
+ * troca do plano, e esse é o compromisso. Depois do compromisso, se o operador mexe em B, a entrada sai;
+ * se tira A da troca agendada, B segue subindo. No fim, a velocidade de B sempre volta a 1.
  */
 export class AlignedEntry {
   private readonly a: EntryChannel
@@ -81,9 +82,19 @@ export class AlignedEntry {
     const { a, b, plan } = this
     if (LEFT_ALONE.has(b.status)) return this.finish()
     if (!this.scheduled && !a.followable) {
-      // A pausou, parou, acabou ou abaixou antes do compromisso: a troca é desfeita.
-      this.abort()
-      return true
+      if (a.status !== 'ended' && a.status !== 'error') {
+        // A pausou, parou ou abaixou antes do compromisso: a troca é desfeita.
+        this.abort()
+        return true
+      }
+      // A acabou ou falhou sozinha (arquivo cortado, erro de mídia; o comando do operador desfaz antes de
+      // chegar aqui): B entra já, com a troca do plano, como na emenda, e esse é o compromisso.
+      this.setRate(1)
+      if (!b.isStarted) b.startHeld()
+      b.enterAt(now, plan.crossfade)
+      this.scheduled = true
+      this.onCommit()
+      return this.finish()
     }
     const aPosition = a.readPosition()
     if (this.scheduled && (a.status !== 'fading' || aPosition === null || aPosition < plan.exitAt - SCHEDULE_LEAD)) {

@@ -218,12 +218,15 @@ export class CuePlayer {
         console.error('[GoStage] watchdog', err)
       }
     }
-    for (const entry of this.entries.keys()) {
+    for (const [entry, pair] of this.entries) {
       try {
         if (entry.tick(now)) this.entries.delete(entry)
       } catch (err) {
         this.entries.delete(entry)
         console.error('[GoStage] entrada alinhada', err)
+        // Pendente que falhou: a próxima não pode ficar escondida e muda para sempre. Para, sem rearmar A
+        // (a falha voltaria a cada aviso).
+        if (!entry.committed) this.stopQuietly(pair.to)
       }
     }
   }
@@ -305,10 +308,15 @@ export class CuePlayer {
   private commit(cue: Cue, from: string, channel: CueChannel): void {
     this.hidden.delete(channel)
     this.guard(cue.id)
-    this.fadeOthers(planTransition(cue).others, from, channel.id)
     // Fora do vigia, como a emenda: o controlador anda a seleção (e arma a seguinte).
     queueMicrotask(() => this.opts.onFollowCommitted(cue.id))
     this.opts.onChange()
+    try {
+      this.fadeOthers(planTransition(cue).others, from, channel.id)
+    } catch (err) {
+      // A troca já vale: uma falha ao abaixar as outras não segura a seleção nem o alinhamento de B.
+      console.error('[GoStage] transição da entrada alinhada', err)
+    }
   }
 
   /** Desfaz as trocas alinhadas ainda pendentes que `match` escolhe (todas, sem ele); as confirmadas seguem. */
@@ -331,6 +339,15 @@ export class CuePlayer {
       if (!ch.isActive || except.includes(ch.id)) continue
       if (others.kind === 'fixed') ch.fadeOut(others.duration, 'manual', 'equalPower')
       else ch.fadeOut(ch.fadeOutDefault)
+    }
+  }
+
+  /** Stop que nunca lança (caminho de erro do vigia). */
+  private stopQuietly(ch: CueChannel): void {
+    try {
+      ch.stop()
+    } catch (err) {
+      console.error('[GoStage] stop: canal', err)
     }
   }
 

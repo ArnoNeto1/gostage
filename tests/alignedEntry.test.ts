@@ -1,95 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { AlignedEntry, type EntryChannel } from '../src/audio/alignedEntry'
+import { AlignedEntry } from '../src/audio/alignedEntry'
 import { ALIGN_TOLERANCE } from '../src/audio/beatAlign'
 import type { FollowPlan } from '../src/audio/followPlan'
-import type { ChannelStatus } from '../src/audio/types'
+import { BEAT, FakeChannel, noCommit } from './support/fakeEntryChannel'
 
-/** Na batida: sai de A em 40 s, com troca de 3 s; B entra em 6 s e abre 2 s antes (em 4 s). */
-const BEAT: FollowPlan = { kind: 'beat', exitAt: 40, crossfade: 3, startAt: 6, preroll: 2, nextCueId: 'b' }
-
-interface Fade {
-  duration: number
-  kind: string
-  curve: string
-  at: number | undefined
-}
-
-/** A entrada sem ninguém ouvindo o compromisso. */
-const noCommit = (): void => undefined
-
-/** Canal de mentira: guarda tudo o que a entrada pediu a ele. */
-class FakeChannel implements EntryChannel {
-  status: ChannelStatus
-  fadeKind: 'auto' | 'manual' | null = null
-  seeking = false
-  isStarted: boolean
-  readonly openAt: number
-  position: number | null
-  rate = 1
-  starts = 0
-  stops = 0
-  /** Quantas vezes a emenda foi rearmada (a troca pendente desfeita). */
-  rearms = 0
-  readonly seeks: number[] = []
-  readonly rates: number[] = []
-  readonly entries: Array<{ at: number; duration: number }> = []
-  readonly fades: Fade[] = []
-
-  constructor(init: { status?: ChannelStatus; position?: number | null; openAt?: number; started?: boolean } = {}) {
-    this.status = init.status ?? 'playing'
-    this.position = init.position === undefined ? 0 : init.position
-    this.openAt = init.openAt ?? 0
-    this.isStarted = init.started ?? true
-  }
-
-  get followable(): boolean {
-    return this.status === 'playing' || (this.status === 'fading' && this.fadeKind === 'auto')
-  }
-
-  /** Quantas vezes a entrada mexeu na faixa (começar, buscar, subir, abaixar, parar ou rearmar a emenda). */
-  get touched(): number {
-    return this.starts + this.stops + this.rearms + this.seeks.length + this.entries.length + this.fades.length
-  }
-
-  readPosition(): number | null {
-    return this.position
-  }
-
-  startHeld(): void {
-    this.starts++
-    this.isStarted = true
-    this.status = 'loading'
-  }
-
-  seek(position: number): void {
-    this.seeks.push(position)
-    this.seeking = true
-  }
-
-  setRate(rate: number): void {
-    this.rates.push(rate)
-    this.rate = rate
-  }
-
-  enterAt(at: number, duration: number): void {
-    this.entries.push({ at, duration })
-  }
-
-  fadeOut(duration: number, kind: 'manual', curve: 'equalPower', at?: number): void {
-    this.fades.push({ duration, kind, curve, at })
-    this.status = 'fading'
-    this.fadeKind = kind
-  }
-
-  stop(): void {
-    this.stops++
-    this.status = 'stopping'
-  }
-
-  rearmFollow(): void {
-    this.rearms++
-  }
-}
+// O canal de mentira e o plano de exemplo: tests/support/fakeEntryChannel.ts. O compromisso e o resgate
+// quando a que sai some sozinha: tests/alignedEntryCommit.test.ts.
 
 const STEP = 0.02
 
@@ -249,7 +165,6 @@ describe('AlignedEntry: o operador continua mandando', () => {
   it.each([
     ['pausada', 'paused'],
     ['parada', 'stopping'],
-    ['acabada', 'ended'],
     ['abaixada pelo operador', 'fading'],
   ] as const)('A %s no pré-rolo: a troca é desfeita (B para sem soar, A volta a poder emendar), na velocidade normal', (_, status) => {
     const a = new FakeChannel({ position: 38.5 })
@@ -395,85 +310,5 @@ describe('AlignedEntry: a velocidade de B sempre volta a 1 no fim', () => {
     a.position = 41
     expect(entry.tick(902)).toBe(true)
     expect(b.rate).toBe(1)
-  })
-})
-
-describe('AlignedEntry: o compromisso (até ele, a troca é só pendente)', () => {
-  it('é o passo que agenda as rampas: onCommit uma vez, com as duas já agendadas, e committed vira true', () => {
-    const a = new FakeChannel({ position: 39.9375 })
-    const b = new FakeChannel({ position: 5.9375, openAt: 4 })
-    const seen: Array<{ committed: boolean; ramps: number }> = []
-    const entry: AlignedEntry = new AlignedEntry(a, b, BEAT, () =>
-      seen.push({ committed: entry.committed, ramps: a.fades.length + b.entries.length }),
-    )
-    expect(entry.tick(1300)).toBe(false)
-    expect(seen).toEqual([]) // faltam 62,5 ms: ainda pendente
-    expect(entry.committed).toBe(false)
-    a.position = 39.96875
-    b.position = 5.96875
-    expect(entry.tick(1300)).toBe(false)
-    expect(seen).toEqual([{ committed: true, ramps: 2 }])
-    expect(entry.committed).toBe(true)
-    a.position = 39.98875
-    b.position = 5.98875
-    entry.tick(1300.02)
-    expect(seen).toHaveLength(1)
-  })
-
-  it('A já passou do ponto (o vigia chegou tarde): o compromisso é já, também uma vez', () => {
-    let commits = 0
-    const a = new FakeChannel({ position: 41.5 })
-    const b = new FakeChannel({ position: 4.5, openAt: 4 })
-    const entry = new AlignedEntry(a, b, BEAT, () => commits++)
-    expect(entry.tick(1400)).toBe(true) // agenda na hora e acaba (1 s depois do ponto)
-    expect(b.entries).toEqual([{ at: 1400, duration: 3 }])
-    expect(commits).toBe(1)
-    expect(entry.committed).toBe(true)
-    entry.tick(1400.02)
-    expect(commits).toBe(1)
-  })
-
-  it('abort() no pré-rolo: B para sem soar, A volta a poder emendar, velocidade 1; depois não mexe em mais nada', () => {
-    let commits = 0
-    const a = new FakeChannel({ position: 38.5 })
-    const b = new FakeChannel({ position: 4.55, openAt: 4 }) // 50 ms adiantada
-    const entry = new AlignedEntry(a, b, BEAT, () => commits++)
-    expect(entry.tick(1500)).toBe(false)
-    expect(b.rate).toBe(0.9)
-    entry.abort()
-    expect([b.stops, a.rearms, b.rate]).toEqual([1, 1, 1])
-    entry.abort()
-    a.position = 39.96875
-    expect(entry.tick(1500.02)).toBe(true)
-    expect([b.stops, a.rearms]).toEqual([1, 1])
-    expect(a.fades).toEqual([])
-    expect(b.entries).toEqual([])
-    expect(commits).toBe(0)
-  })
-
-  it('abort() depois do compromisso não faz nada: B segue subindo e alinhando', () => {
-    const a = new FakeChannel({ position: 39.96875 })
-    const b = new FakeChannel({ position: 5.96875, openAt: 4 })
-    const entry = new AlignedEntry(a, b, BEAT, noCommit)
-    expect(entry.tick(1600)).toBe(false)
-    expect(entry.committed).toBe(true)
-    entry.abort()
-    expect([b.stops, a.rearms]).toEqual([0, 0])
-    expect(entry.tick(1600.02)).toBe(false) // ainda alinhando
-    expect(b.entries).toHaveLength(1)
-  })
-
-  it('B com erro antes do compromisso: acaba sem rearmar A (senão o aviso refaria B a cada passo)', () => {
-    let commits = 0
-    const a = new FakeChannel({ position: 38.5 })
-    const b = new FakeChannel({ position: 4.55, openAt: 4 })
-    const entry = new AlignedEntry(a, b, BEAT, () => commits++)
-    expect(entry.tick(1700)).toBe(false)
-    b.status = 'error'
-    expect(entry.tick(1700.02)).toBe(true)
-    expect([b.stops, a.rearms, b.rate]).toEqual([0, 0, 1])
-    entry.abort() // acabada: nem o abort rearma A
-    expect(a.rearms).toBe(0)
-    expect(commits).toBe(0)
   })
 })

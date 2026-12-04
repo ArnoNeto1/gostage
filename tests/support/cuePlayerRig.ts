@@ -156,7 +156,7 @@ export async function playingA() {
     await flush()
     return due.length
   }
-  return { player, id, due, committed, notices, watchAt, ctx, fadeA: gains[fadeA].gain }
+  return { player, id, due, committed, notices, watchAt, ctx, audioA, fadeA: gains[fadeA].gain }
 }
 
 /** Sai de A em 80 s, com troca de 3 s; B entra em 6 s (abre em 4 s, 2 s antes, e começa quando A passa de 77,97 s). */

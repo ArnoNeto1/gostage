@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import type { Cue } from '../src/domain/types'
 import {
@@ -22,9 +22,15 @@ import {
 /** O envelope nunca saiu de 0: a faixa nunca soou. */
 const silent = (param: FakeParam): boolean => param.value === 0 && param.ramps.every((ramp) => ramp.value === 0)
 
+/** Espera o stop de um canal terminar (micro-fade de 20 ms + a folga de 30 ms do timer do canal). */
+const afterStop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80))
+
 describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () => {
   beforeEach(installFakeAudio)
-  afterEach(removeFakeAudio)
+  afterEach(() => {
+    removeFakeAudio()
+    vi.restoreAllMocks()
+  })
 
   /** A tocando com o plano na batida: o aviso sai em 78 s e B entra pendente (ainda parada). */
   async function preRoll(b: Cue = trackB) {
@@ -89,6 +95,8 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     expect(player.get(idB)?.status).toBe('stopping')
     await flush()
     expect(player.infos().filter((ch) => ch.cueId === 'b').map((ch) => ch.id)).toEqual([manual])
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined() // a escondida saiu dos canais
     await watchAt(79.97)
     expect(silent(fadeB)).toBe(true)
     expect(committed).toEqual([])
@@ -104,6 +112,8 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     expect(silent(fadeB)).toBe(true)
     expect(player.get(id)?.status).toBe('playing')
     expect(fadeA.ramps).toHaveLength(rampsA)
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined()
     expect(await watchAt(78.1)).toBe(2)
     expect(due[1]).toEqual({ cueId: 'a', channelId: id, due: { crossfade: 3, plan: beat } })
     expect(committed).toEqual([])
@@ -115,6 +125,8 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     if (command === 'fadeAll') player.fadeAll(2)
     else player.stopAll()
     expect(player.get(idB)?.status).toBe('stopping')
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined()
     await watchAt(79.97)
     expect(silent(fadeB)).toBe(true)
     expect(committed).toEqual([])
@@ -125,6 +137,8 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     await watchAt(78.02)
     player.arm(trackC)
     expect(player.get(idB)?.status).toBe('stopping')
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined()
     await watchAt(79.97)
     expect(silent(fadeB)).toBe(true)
     expect(committed).toEqual([])
@@ -150,6 +164,60 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     expect(due).toHaveLength(1)
     expect(player.get(id)?.status).toBe('playing')
     expect(committed).toEqual([])
+  })
+
+  it.each(['erro de mídia', 'fim do arquivo'] as const)(
+    'A some sozinha no pré-rolo (%s): B entra já, à vista, e esse é o compromisso',
+    async (how) => {
+      const { player, id, idB, fadeB, audioA, watchAt, committed } = await preRoll()
+      await watchAt(78.02) // B começa, muda
+      if (how === 'erro de mídia') audioA.dispatchEvent(new Event('error'))
+      else audioA.ended = true
+      await watchAt(78.04)
+      expect(player.get(id)).toBeUndefined()
+      expect(player.infos().map((ch) => [ch.id, ch.status])).toEqual([[idB, 'playing']])
+      expect(committed).toEqual(['b'])
+      expect(fadeB.ramps.at(-1)).toEqual({ value: 1, time: 13 }) // sobe já, na troca do plano (3 s)
+    },
+  )
+
+  it('entrada que falha antes do compromisso: B para e sai dos canais (não fica escondida e muda), e A não é rearmada', async () => {
+    const { player, id, idB, watchAt, committed } = await preRoll()
+    await watchAt(78.02) // B começa, muda
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(player.get(id)!, 'readPosition').mockImplementation(() => {
+      throw new Error('falha no vigia')
+    })
+    await watchAt(78.04)
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(player.get(idB)?.status).toBe('stopping')
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined()
+    expect(await watchAt(78.06)).toBe(1) // ainda na janela, e nenhum aviso novo: A não foi rearmada
+    expect(committed).toEqual([])
+  })
+
+  it('falha ao abaixar as outras no compromisso: o aviso de compromisso vem mesmo assim, e B segue alinhando', async () => {
+    const rig = await playingA()
+    const idC = rig.player.play(trackC) ?? ''
+    await flush()
+    rig.player.setFollowPlan(rig.id, beat)
+    expect(await rig.watchAt(78)).toBe(1)
+    const { idB, audioB } = followBeat(rig.player, rig.id, { ...trackB, transition: 'fadeOutOthers' })
+    await flush()
+    await rig.watchAt(78.02)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(rig.player.get(idC)!, 'fadeOut').mockImplementation(() => {
+      throw new Error('falha ao abaixar')
+    })
+    audioB.currentTime = 5.95 // 20 ms atrasada
+    await rig.watchAt(79.97) // o compromisso
+    expect(rig.committed).toEqual(['b'])
+    expect(rig.player.infos().map((ch) => ch.id)).toContain(idB)
+    expect(audioB.playbackRate).toBe(1.1) // a entrada seguiu: empurrou B
+    audioB.currentTime = 6
+    await rig.watchAt(80)
+    expect(audioB.playbackRate).toBe(1) // e a devolveu à velocidade normal
   })
 
   it('sem a faixa que sai: a próxima entra já, à vista, e o compromisso também', async () => {
