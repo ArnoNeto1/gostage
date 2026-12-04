@@ -1,0 +1,15 @@
+# Ferramentas para converter o modelo de batidas Beat This! (MIT) para ONNX e gerar as respostas de
+# referência dos testes. Só no computador de quem desenvolve, uma vez: o GoStage não precisa de Python.
+# Ambiente isolado (apague a pasta .cache/beat-model quando não precisar mais):
+#   uv venv .cache/beat-model/venv --python 3.13
+#   uv pip install --python .cache/beat-model/venv -r scripts/beat-model/requirements.txt
+beat-this==1.1.0
+torch==2.15.0
+torchaudio==2.11.1
+onnx==1.23.2
+onnxscript==0.7.2
+onnxruntime==1.32.0
+numpy==2.5.5
+soxr==1.2.0
+einops==0.8.2
+rotary-embedding-torch==0.9.2

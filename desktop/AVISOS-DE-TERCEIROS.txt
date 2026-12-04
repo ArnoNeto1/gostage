@@ -217,3 +217,46 @@ plano pago, que dá direito de uso comercial pelos termos de uso dela:
 
   contagem-falada.ogg
     Fala com a voz "Rômulo Franklin" (modelo eleven_v4).
+
+7. Modelo de batidas Beat This! (pasta ia\)
+-------------------------------------------
+
+Modelo "small0" do Beat This!, de Francesco Foscarin, Jan Schlüter e Gerhard
+Widmer, do Institute of Computational Perception da Universidade Johannes
+Kepler de Linz (Áustria), licença MIT. A "Troca inteligente" usa esse modelo
+para achar as batidas e os tempos fortes das músicas, no próprio computador.
+https://github.com/CPJKU/beat_this
+
+De onde vem a permissão: o README do Beat This! (seção "License") diz que o
+código e os pesos publicados do modelo têm a licença MIT, reproduzida abaixo.
+
+O arquivo original é o da distribuição oficial dos autores:
+https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/small0.ckpt
+SHA-256: 6074BE2C4D490C5F6101FCC374A1EC72AE93456E23BB6019783B849F5DC7D47B
+
+O GoStage converteu esse arquivo para o formato ONNX, sem mudar os pesos, com
+o script scripts/beat-model/exportar_modelo.py do código do GoStage:
+ia\beat_this_small0.onnx
+SHA-256: 5B6ADDDAC6539B0964B1FAC7939CD20EF602C497981C28AD577382AF4556B1E7
+
+MIT License
+
+Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

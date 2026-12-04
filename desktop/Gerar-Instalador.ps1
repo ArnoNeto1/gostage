@@ -30,6 +30,11 @@ Write-Host "GoStage $version"
 $modelName = 'UVR-MDX-NET-Inst_HQ_4.onnx'
 $modelUrl = 'https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx'
 $modelSha256 = '3C4B5B9B05090FDF238F38BA5046813982D50E2A652E9CB3324EA79720C3C9C8'
+# Modelo de batidas da "Troca inteligente" (Beat This!, convertido para ONNX por
+# scripts\beat-model\exportar_modelo.py): vem do repositório (desktop\ia) pelo csproj; aqui só se
+# confere que ele entrou inteiro no app (9.917.527 bytes).
+$beatModelName = 'beat_this_small0.onnx'
+$beatModelSha256 = '5B6ADDDAC6539B0964B1FAC7939CD20EF602C497981C28AD577382AF4556B1E7'
 # DLLs do Visual C++ que o onnxruntime.dll importa (msvcp140, msvcp140_1, vcruntime140, vcruntime140_1).
 $vcRuntime = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 # Versão mínima delas: o onnxruntime.dll 1.32 precisa do msvcp140 14.40 ou mais novo (Visual Studio 2022
@@ -133,6 +138,7 @@ $ia = Join-Path $app 'ia'
 New-Item -ItemType Directory -Force $ia | Out-Null
 Copy-Item $model $ia
 if (-not (Test-Sha256 (Join-Path $ia $modelName) $modelSha256)) { throw 'O modelo copiado para ia\ não confere.' }
+if (-not (Test-Sha256 (Join-Path $ia $beatModelName) $beatModelSha256)) { throw 'O modelo de batidas não entrou no app (ou não confere).' }
 foreach ($dll in $vcRuntime) { Copy-Item (Join-Path $crt $dll) $app }
 
 $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'

@@ -40,6 +40,9 @@
     <None Include="AVISOS-DE-TERCEIROS.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="TERMOS-DE-USO.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(NuGetPackageRoot)microsoft.ml.onnxruntime\$(OnnxRuntimeVersion)\ThirdPartyNotices.txt" Link="licencas\onnxruntime\ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(NuGetPackageRoot)' != ''" />
+    <!-- Modelo de batidas da "Troca inteligente" (Beat This!, licença MIT; AVISOS-DE-TERCEIROS.txt),
+         convertido para ONNX por scripts\beat-model\exportar_modelo.py: vai no repositório e no app. -->
+    <None Include="ia\beat_this_small0.onnx" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- O pacote do WebView2 também referencia a versão WPF (sem condição). Num app WinForms ela só
