@@ -35,7 +35,10 @@ export function separationReadyNotice(
   [instrumental, vocal]: readonly [Cue, Cue],
   settings: ProjectSettings,
 ): { level: ToastLevel; message: string; sticky: boolean } {
-  const ready = `Separação pronta: “${instrumental.name}” e “${vocal.name}” entraram no roteiro, logo depois da original.`
+  const chain = settings.sequenceFollow
+    ? ` Com o roteiro em sequência, “${instrumental.name}” também vai emendar em “${vocal.name}”.`
+    : ''
+  const ready = `Separação pronta: “${instrumental.name}” e “${vocal.name}” entraram no roteiro, logo depois da original.${chain}`
   if (!original || !emendsNext(original, settings)) return { level: 'info', message: ready, sticky: false }
   return {
     level: 'warning',

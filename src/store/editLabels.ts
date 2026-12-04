@@ -102,10 +102,11 @@ export function padEdit(pad: Pad, changed: ReadonlyArray<keyof Pad>): EditInfo {
 }
 
 /** Nome do passo quando só o roteiro em sequência mudou; os demais ajustes são "Ajustes do evento". */
-const SEQUENCE_LABELS: Readonly<Partial<Record<keyof ProjectSettings, string>>> = {
-  sequenceFollow: 'Tocar o roteiro em sequência',
-  sequenceFollowSeconds: 'Segundos da emenda do roteiro',
-  sequenceSmartFollow: 'Troca inteligente do roteiro',
+const onOff = (on: boolean): string => (on ? 'Ligar' : 'Desligar')
+const SEQUENCE_LABELS: Readonly<Partial<Record<keyof ProjectSettings, (after: ProjectSettings | undefined) => string>>> = {
+  sequenceFollow: (after) => `${onOff(after?.sequenceFollow ?? true)} o roteiro em sequência`,
+  sequenceFollowSeconds: () => 'Segundos da emenda do roteiro',
+  sequenceSmartFollow: (after) => `${onOff(after?.sequenceSmartFollow ?? true)} a troca inteligente do roteiro`,
 }
 
 /** Aplicar a emenda do roteiro a todas as faixas (um passo só). */
@@ -119,6 +120,6 @@ export function settingsEdit(
 ): EditInfo | null {
   const edited = changed.filter((field) => field !== 'masterVolume')
   if (edited.length === 0) return null
-  const label = (edited.length === 1 && SEQUENCE_LABELS[edited[0]]) || 'Ajustes do evento'
+  const label = (edited.length === 1 && SEQUENCE_LABELS[edited[0]]?.(after)) || 'Ajustes do evento'
   return { label, key: groupKey('ajustes', edited, before, after) }
 }

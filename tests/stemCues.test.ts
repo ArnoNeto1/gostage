@@ -38,6 +38,14 @@ describe('aviso de separação pronta', () => {
     expect(separationReadyNotice(undefined, cues, DEFAULT_SETTINGS)).toEqual(plain)
   })
 
+  it('com a chave do roteiro ligada, o aviso diz que o instrumental também vai emendar na voz', () => {
+    const on = { ...DEFAULT_SETTINGS, sequenceFollow: true }
+    const extra = 'Com o roteiro em sequência, “Hino (instrumental)” também vai emendar em “Hino (voz)”.'
+    expect(separationReadyNotice({ ...source, autoFollow: false }, cues, on).message).toContain(extra)
+    expect(separationReadyNotice(undefined, cues, on).message).toBe(`${ready} ${extra}`)
+    expect(separationReadyNotice(source, cues, DEFAULT_SETTINGS).message).not.toContain('Com o roteiro em sequência')
+  })
+
   it('com a chave do roteiro ligada, emenda quem não tem emenda própria (menos quem repete)', () => {
     const on = { ...DEFAULT_SETTINGS, sequenceFollow: true }
     expect(emendsNext({ ...source, autoFollow: false }, on)).toBe(true)

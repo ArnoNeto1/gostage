@@ -331,6 +331,15 @@ describe('roteiro que emenda (chave do evento)', () => {
     expect(vi.mocked(engine.armCue).mock.calls.at(-1)![0]).toMatchObject({ id: 'b', autoFollow: true, autoFollowSeconds: 9 })
   })
 
+  it('com a chave ligada, faixa com Repetir segue com a emenda dela', () => {
+    sequenceOn()
+    const project = useProjectStore.getState().project!
+    const cues = project.cues.map((c, i) => (i === 0 ? { ...c, loop: true, autoFollow: false, autoFollowSeconds: 2 } : c))
+    useProjectStore.setState({ project: { ...project, cues } })
+    controller.playNow(useProjectStore.getState().project!.cues[0])
+    expect(calls().at(-1)).toMatchObject({ loop: true, autoFollow: false, autoFollowSeconds: 2 })
+  })
+
   it('com a chave desligada, o motor recebe a própria faixa, igual', () => {
     const cue = useProjectStore.getState().project!.cues[0]
     controller.go()

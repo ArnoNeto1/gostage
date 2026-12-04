@@ -22,6 +22,7 @@ import { playRegion } from '../../audio/decisions'
 import type { ChannelInfo } from '../../audio/types'
 import { playNow, selectCue } from '../../app/controller'
 import { TAGS } from '../../domain/defaults'
+import { effectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { isFlatEq } from '../../domain/validation'
 import { useChannelTimeline } from '../../hooks/useChannelTimeline'
@@ -208,9 +209,8 @@ function Badge({ icon, title, children }: { icon?: ReactNode; title?: string; ch
 
 function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; tagColor: string }) {
   const trimmed = cue.trimIn > 0 || cue.trimOut !== null
-  const sequenceOn = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
-  const sequenceSeconds = useProjectStore((s) => s.project?.settings.sequenceFollowSeconds ?? 6)
-  const follow = sequenceOn ? { autoFollow: true, autoFollowSeconds: sequenceSeconds } : cue
+  const settings = useProjectStore((s) => s.project?.settings)
+  const follow = settings ? effectiveFollow(cue, settings) : cue
   return (
     <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs font-medium">
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>

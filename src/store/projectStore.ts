@@ -307,7 +307,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       if (!project) return 0
       const { sequenceFollowSeconds: autoFollowSeconds, sequenceSmartFollow: smartFollow } = project.settings
       const target = { autoFollow: true, autoFollowSeconds, smartFollow }
-      const cues = project.cues.map((c) => normalizeCue({ ...c, ...target }))
+      // Faixa com Repetir fica fora da sequência: não é mudada nem contada.
+      const cues = project.cues.map((c) => (c.loop ? c : normalizeCue({ ...c, ...target })))
       const changedCount = cues.filter((c, i) => changedFields(project.cues[i], c).length > 0).length
       if (changedCount === 0) return 0
       mutate((p) => ({ ...p, cues }), APPLY_FOLLOW_EDIT)

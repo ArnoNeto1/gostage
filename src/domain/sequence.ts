@@ -8,16 +8,25 @@ export interface EffectiveFollow {
 }
 
 export function effectiveFollow(cue: Cue, settings: ProjectSettings): EffectiveFollow {
-  if (!settings.sequenceFollow) {
+  // Faixa com Repetir fica fora da sequência (ela só sai quando o operador abaixar); o hino emenda
+  // normalmente, mas nunca usa a troca inteligente.
+  if (!settings.sequenceFollow || cue.loop) {
     return { autoFollow: cue.autoFollow, autoFollowSeconds: cue.autoFollowSeconds, smartFollow: cue.smartFollow }
   }
-  return { autoFollow: true, autoFollowSeconds: settings.sequenceFollowSeconds, smartFollow: settings.sequenceSmartFollow }
+  return { autoFollow: true, autoFollowSeconds: settings.sequenceFollowSeconds, smartFollow: settings.sequenceSmartFollow && cue.tag !== 'hino' }
 }
 
 /** A faixa com a emenda efetiva; sem a chave ligada, devolve o mesmo objeto. */
 export function withEffectiveFollow(cue: Cue, settings: ProjectSettings): Cue {
   if (!settings.sequenceFollow) return cue
   return { ...cue, ...effectiveFollow(cue, settings) }
+}
+
+/** Aviso depois de "Emendar todas": quantas faixas mudaram, ou por que nenhuma mudou. */
+export function applyFollowMessage(changed: number, total: number): string {
+  if (changed === 1) return 'Emenda ligada em 1 faixa'
+  if (changed > 1) return `Emenda ligada em ${changed} faixas`
+  return total === 0 ? 'O roteiro ainda não tem faixas.' : 'Todas as faixas já emendam com estes ajustes.'
 }
 
 const seconds = (value: number): string => `${value.toLocaleString('pt-BR')} s`

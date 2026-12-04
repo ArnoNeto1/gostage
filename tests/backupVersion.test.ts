@@ -82,8 +82,7 @@ async function zipOf(manifest: unknown): Promise<Blob> {
 }
 
 describe('versão da cópia de segurança', () => {
-  it('a cópia nova sai com a versão 3, levando o equalizador', async () => {
-    expect(BACKUP_VERSION).toBe(3)
+  it('a cópia nova sai com a versão 3 (sem o roteiro em sequência), levando o equalizador', async () => {
     expect(buildManifest(event(), []).version).toBe(3)
 
     // O arquivo exportado de verdade também.
@@ -135,9 +134,26 @@ describe('versão da cópia de segurança', () => {
     expect(result).toMatchObject({ audioCount: 2, missingAudio: 0 })
   })
 
-  it('recusa a versão 4 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 4))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 4)))).rejects.toThrow(TOO_NEW)
+  it('cópia de evento com o roteiro em sequência sai com a versão 4; sem ele, continua 3 (abre na 0.7.x)', () => {
+    expect(BACKUP_VERSION).toBe(4)
+    expect(buildManifest(event(), []).version).toBe(3)
+    const on = event()
+    on.settings.sequenceFollow = true
+    expect(buildManifest(on, []).version).toBe(4)
+  })
+
+  it('lê as versões 3 e 4 (a 4 com a chave do roteiro ligada)', async () => {
+    const on = event()
+    on.settings.sequenceFollow = true
+    const result3 = await importProjectZip(await zipOf(manifestJson(event(), 3)))
+    expect(result3.project.settings.sequenceFollow).toBe(false)
+    const result4 = await importProjectZip(await zipOf(manifestJson(on, 4)))
+    expect(result4.project.settings.sequenceFollow).toBe(true)
+  })
+
+  it('recusa a versão 5 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 5))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 5)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 

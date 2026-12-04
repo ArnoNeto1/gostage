@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createCue, createProject } from '../src/domain/defaults'
-import { effectiveFollow, withEffectiveFollow } from '../src/domain/sequence'
+import { applyFollowMessage, effectiveFollow, withEffectiveFollow } from '../src/domain/sequence'
 import type { Project, ProjectSettings } from '../src/domain/types'
 import { sanitizeProject } from '../src/domain/validation'
+import { settingsEdit } from '../src/store/editLabels'
 import { useProjectStore } from '../src/store/projectStore'
 
 const state = () => useProjectStore.getState()
@@ -32,6 +33,19 @@ describe('emenda efetiva', () => {
     expect(withEffectiveFollow(own, settings)).toMatchObject({ id: own.id, autoFollow: true, autoFollowSeconds: 8, smartFollow: false })
   })
 
+  it('faixa com Repetir fica fora da sequência: devolve os campos dela mesmo com a chave ligada', () => {
+    const on: ProjectSettings = { ...base, sequenceFollow: true, sequenceFollowSeconds: 8, sequenceSmartFollow: true }
+    const looping = createCue({ loop: true, autoFollow: false, autoFollowSeconds: 3, smartFollow: false })
+    expect(effectiveFollow(looping, on)).toEqual({ autoFollow: false, autoFollowSeconds: 3, smartFollow: false })
+    expect(withEffectiveFollow(looping, on)).toMatchObject({ autoFollow: false, autoFollowSeconds: 3 })
+  })
+
+  it('o hino emenda como as outras, mas nunca usa a troca inteligente', () => {
+    const on: ProjectSettings = { ...base, sequenceFollow: true, sequenceFollowSeconds: 8, sequenceSmartFollow: true }
+    expect(effectiveFollow(createCue({ tag: 'hino' }), on)).toEqual({ autoFollow: true, autoFollowSeconds: 8, smartFollow: false })
+    expect(effectiveFollow(createCue({ tag: 'outro' }), on).smartFollow).toBe(true)
+  })
+
   it('desligada, withEffectiveFollow devolve o mesmo objeto', () => {
     expect(withEffectiveFollow(own, base)).toBe(own)
   })
@@ -58,7 +72,7 @@ describe('ajustes do roteiro em sequência', () => {
   it('ligar a chave entra no Desfazer com rótulo em pt-BR', () => {
     open()
     state().updateSettings({ sequenceFollow: true })
-    expect(undoLabel()).toBe('Tocar o roteiro em sequência')
+    expect(undoLabel()).toBe('Ligar o roteiro em sequência')
     state().undo()
     expect(project().settings.sequenceFollow).toBe(false)
   })
@@ -82,11 +96,41 @@ describe('applyFollowToAll', () => {
     expect(project().cues.map((c) => c.autoFollowSeconds)).toEqual([6, 6, 6])
   })
 
+  it('faixa com Repetir não é tocada nem contada', () => {
+    state().addCue({ name: 'A' })
+    state().addCue({ name: 'Fundo', loop: true })
+    expect(state().applyFollowToAll()).toBe(1)
+    const [a, fundo] = project().cues
+    expect(a.autoFollow).toBe(true)
+    expect(fundo).toMatchObject({ loop: true, autoFollow: false })
+  })
+
   it('sem nada a mudar, devolve 0 e não grava passo', () => {
     state().addCue({ name: 'A' })
     expect(state().applyFollowToAll()).toBe(1)
     state().clearHistory()
     expect(state().applyFollowToAll()).toBe(0)
     expect(state().history.past).toHaveLength(0)
+  })
+})
+
+describe('mensagem de "Emendar todas"', () => {
+  it('diz quantas faixas mudaram, ou por que nenhuma mudou', () => {
+    expect(applyFollowMessage(1, 5)).toBe('Emenda ligada em 1 faixa')
+    expect(applyFollowMessage(3, 5)).toBe('Emenda ligada em 3 faixas')
+    expect(applyFollowMessage(0, 5)).toBe('Todas as faixas já emendam com estes ajustes.')
+    expect(applyFollowMessage(0, 0)).toBe('O roteiro ainda não tem faixas.')
+  })
+})
+
+describe('nome do passo dos ajustes do roteiro em sequência', () => {
+  const before = createProject('x').settings
+  const label = (field: 'sequenceFollow' | 'sequenceSmartFollow', value: boolean) =>
+    settingsEdit([field], before, { ...before, [field]: value })?.label
+  it('diz a direção da chave, pelo valor depois da edição', () => {
+    expect(label('sequenceFollow', true)).toBe('Ligar o roteiro em sequência')
+    expect(label('sequenceFollow', false)).toBe('Desligar o roteiro em sequência')
+    expect(label('sequenceSmartFollow', true)).toBe('Ligar a troca inteligente do roteiro')
+    expect(label('sequenceSmartFollow', false)).toBe('Desligar a troca inteligente do roteiro')
   })
 })
