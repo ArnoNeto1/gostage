@@ -43,7 +43,9 @@ export function describePlan(summary: PlanSummary): string {
     case 'tempo':
       return `Corte na batida (andamentos diferentes: ${rounded(summary.bpmA)} e ${rounded(summary.bpmB)} BPM), ${when}`
     case 'drift':
-      return `Corte na batida (andamentos quase iguais), ${when}`
+      return `Corte na batida (a emenda é mais curta que um compasso), ${when}`
+    case 'unsteady':
+      return `Corte na batida (a batida oscila no trecho da troca), ${when}`
     case 'no-beat-a':
       return `Suave na frase: esta música não tem batida clara, ${when}`
     case 'no-beat-b':

@@ -32,7 +32,20 @@ export interface SteadyWindow {
   to: number
 }
 
+/** Medida de um trecho curto (o da troca): a grade só das batidas dele e o quanto elas fogem dela. */
+export interface LocalGrid {
+  grid: BeatGrid
+  /** A maior distância (s) de uma batida do trecho até a grade. */
+  maxResidual: number
+  /** O maior intervalo entre duas batidas seguidas do trecho, em períodos da grade (2 = uma batida pulada). */
+  maxGapBeats: number
+  /** Batidas do trecho, sem as espúrias. */
+  count: number
+}
+
 const MIN_BEATS = 8
+/** A grade de um trecho curto pede ao menos isto de batidas. */
+const MIN_LOCAL_BEATS = 6
 const INTERVAL_TOLERANCE = 0.08
 const MIN_REGULAR_SHARE = 0.8
 const MIN_STRENGTH = 153
@@ -67,6 +80,27 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = sorted.length >> 1
   return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+}
+
+/** As batidas do modelo em [from, to] e a força de cada uma. */
+function beatsIn(rhythm: AnalyzedRhythm, from: number, to: number): { beats: number[]; strengths: number[] } {
+  const beats: number[] = []
+  const strengths: number[] = []
+  for (let i = 0; i < rhythm.beats.length; i++) {
+    const t = rhythm.beats[i] ?? 0
+    if (t >= from && t <= to) {
+      beats.push(t)
+      strengths.push(rhythm.strength[i] ?? 0)
+    }
+  }
+  return { beats, strengths }
+}
+
+/** Os intervalos entre batidas seguidas. */
+function intervalsOf(times: number[]): number[] {
+  const intervals: number[] = []
+  for (let k = 1; k < times.length; k++) intervals.push((times[k] ?? 0) - (times[k - 1] ?? 0))
+  return intervals
 }
 
 /**
@@ -178,26 +212,15 @@ function steadyEdges(beats: number[], grid: BeatGrid, from: number, to: number):
 
 /** Andamento, compasso e grade de batidas do trecho [from, to] da faixa. */
 export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number): WindowMetrics {
-  const rawBeats: number[] = []
-  const rawStrengths: number[] = []
-  for (let i = 0; i < rhythm.beats.length; i++) {
-    const t = rhythm.beats[i] ?? 0
-    if (t >= from && t <= to) {
-      rawBeats.push(t)
-      rawStrengths.push(rhythm.strength[i] ?? 0)
-    }
-  }
-  if (rawBeats.length < MIN_BEATS) return NONE
-  const rawIntervals: number[] = []
-  for (let k = 1; k < rawBeats.length; k++) rawIntervals.push((rawBeats[k] ?? 0) - (rawBeats[k - 1] ?? 0))
+  const raw = beatsIn(rhythm, from, to)
+  if (raw.beats.length < MIN_BEATS) return NONE
   // Período para a poda: o voto nos intervalos crus (a mediana cairia entre 0,43 e 0,86 s se o modelo
   // pulasse uma batida em mais da metade dos intervalos).
-  const m0 = votePeriod(rawIntervals)
+  const m0 = votePeriod(intervalsOf(raw.beats))
   if (!(m0 > 0)) return NONE
-  const { beats, strengths } = dropSpurious(rawBeats, rawStrengths, m0)
+  const { beats, strengths } = dropSpurious(raw.beats, raw.strengths, m0)
   if (beats.length < MIN_BEATS) return NONE
-  const intervals: number[] = []
-  for (let k = 1; k < beats.length; k++) intervals.push((beats[k] ?? 0) - (beats[k - 1] ?? 0))
+  const intervals = intervalsOf(beats)
   const m = votePeriod(intervals)
   if (!(m > 0)) return NONE
   // Regular: a ±8% de 1× o período, ou de 2× (uma batida pulada).
@@ -289,4 +312,31 @@ export function steadyWindow(rhythm: AnalyzedRhythm, from: number, to: number, s
     if (metrics.confidence === 'beat') return { metrics, from: start, to: end }
   }
   return { metrics: whole, from, to }
+}
+
+/** Grade só das batidas de [from, to] (poda de espúrias, período por voto, fitGrid); null com menos de 6 batidas. */
+export function localGrid(rhythm: AnalyzedRhythm, from: number, to: number): LocalGrid | null {
+  const raw = beatsIn(rhythm, from, to)
+  if (raw.beats.length < MIN_LOCAL_BEATS) return null
+  const m0 = votePeriod(intervalsOf(raw.beats))
+  if (!(m0 > 0)) return null
+  const { beats } = dropSpurious(raw.beats, raw.strengths, m0)
+  if (beats.length < MIN_LOCAL_BEATS) return null
+  const intervals = intervalsOf(beats)
+  const period = votePeriod(intervals)
+  if (!(period > 0)) return null
+  const grid = fitGrid(beats, period)
+  if (!grid) return null
+  let maxResidual = 0
+  for (const t of beats) maxResidual = Math.max(maxResidual, Math.abs(t - snapToGrid(t, grid)))
+  let maxGap = 0
+  for (const d of intervals) maxGap = Math.max(maxGap, d)
+  return { grid, maxResidual, maxGapBeats: maxGap / grid.period, count: beats.length }
+}
+
+/** A primeira batida de [from, to] (sem as espúrias) a mais de `tolerance` s da grade; `null` se nenhuma. */
+export function firstOffGrid(rhythm: AnalyzedRhythm, grid: BeatGrid, from: number, to: number, tolerance: number): number | null {
+  const raw = beatsIn(rhythm, from, to)
+  const { beats } = dropSpurious(raw.beats, raw.strengths, grid.period)
+  return beats.find((t) => Math.abs(t - snapToGrid(t, grid)) > tolerance) ?? null
 }

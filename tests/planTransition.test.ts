@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { PREROLL_SECONDS } from '../src/audio/followPlan'
-import { musicEnd } from '../src/audio/transition/energy'
-import { planTransition, type TransitionSide } from '../src/audio/transition/planTransition'
+import type { TransitionSide } from '../src/audio/transition/planTransition'
 import { steadyWindow } from '../src/audio/transition/rhythmWindow'
 import { RHYTHM_VERSION, type AnalyzedRhythm } from '../src/domain/rhythm'
 import type { AssetRhythm, AssetWaveform } from '../src/domain/types'
+import { DURATION, N, STEADY, planChecked, rock, side, steadyBeats } from './planFixtures'
 import { gridRhythm, waveformOf, type LevelSegment } from './rhythmFixtures'
 
 // Faixas de 120 s. Com A a 120 BPM em 4/4 e N = 8 s: o ponto de hoje é 112 s, a janela de saída vai
 // de 96 a 112 s e, sem virada de energia, o fim de frase é o tempo forte do compasso 48 (96,5 s).
+// As faixas comuns e a conferência das invariantes (`planChecked`) ficam em tests/planFixtures.ts.
 
-const DURATION = 120
-const N = 8
-const STEADY: LevelSegment[] = [{ to: DURATION, db: -12 }]
 const FAILED: AssetRhythm = { status: 'failed', version: RHYTHM_VERSION }
 const SKIPPED: AssetRhythm = { status: 'skipped', version: RHYTHM_VERSION }
 
@@ -27,11 +25,6 @@ function breaths(times: number[], silentFrom = DURATION): LevelSegment[] {
 /** Respiro em 104 s, dentro da janela de saída. */
 const BREATH = breaths([104])
 
-function side(cueId: string, rhythm: AssetRhythm, waveform: AssetWaveform, extra: Partial<TransitionSide> = {}): TransitionSide {
-  const region = { regionStart: 0, regionEnd: waveform.duration, trimmedIn: false, trimmedOut: false }
-  return { cueId, rhythm, waveform, ...region, tag: 'fundo', ...extra }
-}
-
 function rhythmOf(beats: number[], downbeats: number[]): AnalyzedRhythm {
   return {
     status: 'analyzed',
@@ -40,16 +33,6 @@ function rhythmOf(beats: number[], downbeats: number[]): AnalyzedRhythm {
     downbeats: Float32Array.from(downbeats),
     strength: new Uint8Array(beats.length).fill(200),
   }
-}
-
-/** Batidas regulares de 0,5 s até o fim, com tempo forte a cada compasso. */
-function steadyBeats(bpm: number, beatsPerBar = 4): AnalyzedRhythm {
-  return gridRhythm({ bpm, beatsPerBar, from: 0.5, to: DURATION - 0.5 })
-}
-
-/** Música com bateria. */
-function rock(cueId: string, bpm: number, beatsPerBar = 4, levels = STEADY, extra: Partial<TransitionSide> = {}): TransitionSide {
-  return side(cueId, steadyBeats(bpm, beatsPerBar), waveformOf(DURATION, levels), extra)
 }
 
 /** Piano livre: acordes em instantes irregulares (0,7 a 2,3 s), sem batida clara nem tempos fortes. */
@@ -65,49 +48,6 @@ function piano(cueId: string, levels = STEADY, extra: Partial<TransitionSide> = 
 function expectWithin(value: number | undefined, from: number, to: number): void {
   expect(value).toBeGreaterThanOrEqual(from)
   expect(value).toBeLessThanOrEqual(to)
-}
-
-/** Planeja e confere as invariantes que valem em qualquer caso (nunca depois do ponto de hoje, sem NaN). */
-function planChecked(a: TransitionSide, b: TransitionSide, n = N, aligned?: boolean): ReturnType<typeof planTransition> {
-  const result = planTransition(a, b, n, aligned)
-  const { plan, summary } = result
-  for (const value of [summary.bpmA, summary.bpmB, summary.secondsBeforeEnd]) {
-    if (value !== null) expect(Number.isFinite(value)).toBe(true)
-  }
-  expect(plan === null).toBe(summary.kind === 'plain')
-  if (plan === null) {
-    expect(summary.secondsBeforeEnd).toBeNull()
-    expect(summary.rate).toBe(1)
-    return result
-  }
-  expect(plan.kind).toBe(summary.kind)
-  expect(plan.nextCueId).toBe(b.cueId)
-  for (const value of [plan.exitAt, plan.crossfade, plan.startAt, plan.preroll]) expect(Number.isFinite(value)).toBe(true)
-  if (!a.waveform) throw new Error('plano sem a forma de onda de A')
-  const endA = a.trimmedOut ? a.regionEnd : musicEnd(a.waveform, a.regionStart, a.regionEnd)
-  const todayPoint = endA - Math.min(n, (endA - a.regionStart) / 2)
-  expect(plan.exitAt).toBeGreaterThanOrEqual(a.regionStart)
-  expect(plan.exitAt).toBeLessThanOrEqual(todayPoint)
-  expect(todayPoint).toBeLessThanOrEqual(a.regionEnd - Math.min(n, (a.regionEnd - a.regionStart) / 2))
-  expect(plan.crossfade).toBeGreaterThan(0)
-  expect(plan.exitAt + plan.crossfade).toBeLessThanOrEqual(a.regionEnd)
-  expect(plan.startAt).toBeGreaterThanOrEqual(b.regionStart)
-  expect(plan.startAt).toBeLessThan(b.regionEnd)
-  // A próxima dura a troca inteira (sem buraco no fim da troca), também na velocidade dela.
-  expect(plan.startAt + plan.crossfade).toBeLessThanOrEqual(b.regionEnd)
-  expect(plan.startAt + plan.crossfade * plan.rate).toBeLessThanOrEqual(b.regionEnd)
-  expect(plan.preroll).toBe(plan.kind === 'phrase' ? 0 : PREROLL_SECONDS)
-  expect(summary.secondsBeforeEnd).toBe(a.regionEnd - plan.exitAt)
-  // Só na batida a próxima acompanha o andamento (até 8%), e só quando sem isso as batidas se afastariam
-  // mais que 30 ms até o fim da troca; nos outros jeitos, a velocidade normal.
-  if (plan.kind === 'beat' && plan.rate !== 1) {
-    expect(Math.abs(plan.rate - 1)).toBeLessThanOrEqual(0.08)
-    expect(Math.abs(plan.rate - 1) * plan.crossfade).toBeGreaterThan(0.03)
-  } else {
-    expect(plan.rate).toBe(1)
-  }
-  expect(summary.rate).toBe(plan.rate)
-  return result
 }
 
 describe('planTransition: na batida', () => {
@@ -155,11 +95,12 @@ describe('planTransition: na batida', () => {
   it('a grade nunca leva a saída para depois do ponto de hoje: volta um compasso', () => {
     // Grade a partir de 0,004 s; o modelo marcou o tempo forte de 112,004 s em 111,996 s. Levado à
     // grade, o fim de frase passaria do ponto de hoje (112 s): a saída fica no tempo forte anterior.
+    // A saída final vem da grade local do trecho da troca, a menos de 1 ms da grade da janela.
     const beats = Array.from({ length: 239 }, (_, k) => 0.004 + 0.5 * k).map((t) => (Math.abs(t - 112.004) < 1e-6 ? 111.996 : t))
     const a = side('a', rhythmOf(beats, beats.filter((_, k) => k % 4 === 0)), waveformOf(DURATION, STEADY))
     const { plan, summary } = planChecked(a, rock('b', 120))
     expect(summary.kind).toBe('beat')
-    expect(plan?.exitAt).toBeCloseTo(110.004, 3)
+    expect(plan?.exitAt).toBeCloseTo(110.004, 2)
   })
 
   it('a grade nunca leva a entrada para antes do Trim In', () => {
@@ -359,11 +300,14 @@ describe('planTransition: saída e entrada', () => {
     expect(planChecked(piano('a', BREATH), piano('b', silentHead)).plan?.startAt).toBeCloseTo(2, 6)
   })
 
-  it('sem tempo forte nos 8 s do começo, a próxima entra na primeira batida', () => {
+  it('sem tempo forte nos 8 s do começo, a próxima entra na primeira batida, num corte', () => {
+    // Sem tempo forte, nenhum trecho de troca de B é conferido: corte na batida (a batida oscila).
     const steady = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 1, to: DURATION - 0.5 })
     const downbeats = Float32Array.from([...steady.downbeats].filter((t) => t >= 9))
     const b = side('b', { ...steady, downbeats }, waveformOf(DURATION, STEADY))
-    expect(planChecked(rock('a', 120), b).plan?.startAt).toBeCloseTo(1, 6)
+    const { plan, summary } = planChecked(rock('a', 120), b)
+    expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady' })
+    expect(plan?.startAt).toBeCloseTo(1, 6)
   })
 
   it('sem tempo forte nem batida nos 8 s do começo, a próxima entra na frase', () => {
