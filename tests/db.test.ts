@@ -155,7 +155,7 @@ describe('áudios (Blobs) no IndexedDB', () => {
 
     const metas = (await getProjectAssets('p1')).map(toAssetMeta)
 
-    expect(scopes).toEqual([['analysis', 'assets']])
+    expect(scopes).toEqual([['analysis', 'assets', 'rhythm']])
     expect(metas.map((m) => [m.id, m.loudness, m.waveform])).toEqual([
       ['a1', { status: 'silent' }, WAVEFORM],
       ['a2', null, null],
@@ -231,8 +231,8 @@ describe('banco v1 → v2 (análise numa store própria)', () => {
     const records = await getProjectAssets('p1')
 
     const db = await getDb()
-    expect(db.version).toBe(2)
-    expect(Array.from(db.objectStoreNames).sort()).toEqual(['analysis', 'assets', 'kv', 'projects'])
+    expect(db.version).toBe(3)
+    expect(Array.from(db.objectStoreNames).sort()).toEqual(['analysis', 'assets', 'kv', 'projects', 'rhythm'])
     expect(writes).toEqual({ puts: ['analysis', 'analysis'], updates: 0 }) // só cópias para a store nova
     expect(await analysisKeys()).toEqual(['copia', 'dev'])
     const metas = Object.fromEntries(records.map((record) => [record.id, toAssetMeta(record)]))
@@ -258,10 +258,45 @@ describe('banco v1 → v2 (análise numa store própria)', () => {
     expect((await getProject('p1'))?.settings).toMatchObject({ masterVolume: 0.8, levelMusic: false })
   })
 
-  it('banco novo já nasce na v2', async () => {
+  it('banco novo já nasce na v3', async () => {
     const db = await getDb()
-    expect(db.version).toBe(2)
-    expect(Array.from(db.objectStoreNames).sort()).toEqual(['analysis', 'assets', 'kv', 'projects'])
+    expect(db.version).toBe(3)
+    expect(Array.from(db.objectStoreNames).sort()).toEqual(['analysis', 'assets', 'kv', 'projects', 'rhythm'])
+  })
+})
+
+/** Schema v2 de verdade (0.3.0 a 0.6.0), com projeto, áudio e análise gravados por ele. */
+async function createV2(): Promise<void> {
+  const v2 = await openDB(DB_NAME, 2, {
+    upgrade(db) {
+      db.createObjectStore('projects', { keyPath: 'id' })
+      const store = db.createObjectStore('assets', { keyPath: 'id' })
+      store.createIndex('by-project', 'projectId')
+      db.createObjectStore('kv')
+      db.createObjectStore('analysis')
+    },
+  })
+  const tx = v2.transaction(['projects', 'assets', 'analysis', 'kv'], 'readwrite')
+  await tx.objectStore('projects').put({ schemaVersion: 1, id: 'p1', name: 'Formatura', createdAt: 1, updatedAt: 1, cues: [], pads: [], settings: {} })
+  await tx.objectStore('assets').put(asset('a1', 'p1', [9, 8]))
+  await tx.objectStore('analysis').put({ loudness: MEASURED, waveform: WAVEFORM }, 'a1')
+  await tx.objectStore('kv').put('p1', 'lastProjectId')
+  await tx.done
+  v2.close()
+}
+
+describe('banco v2 → v3 (ritmo numa store própria)', () => {
+  it('sobe para a v3 mantendo projetos, áudios, análise e preferências; o ritmo começa vazio', async () => {
+    await createV2()
+    const db = await getDb()
+    expect(db.version).toBe(3)
+    expect(Array.from(db.objectStoreNames).sort()).toEqual(['analysis', 'assets', 'kv', 'projects', 'rhythm'])
+    expect((await getProject('p1'))?.name).toBe('Formatura')
+    expect(await getKv('lastProjectId')).toBe('p1')
+    const record = await getAsset('a1')
+    expect(await bytesOf(record)).toEqual([9, 8])
+    expect(record && toAssetMeta(record)).toMatchObject({ loudness: MEASURED, waveform: WAVEFORM, rhythm: null })
+    expect(await db.count('rhythm')).toBe(0)
   })
 })
 

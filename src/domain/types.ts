@@ -51,6 +51,11 @@ export interface Cue {
   /** Duração da transição ao emendar (s, 1–12): a próxima entra quando falta isto. */
   autoFollowSeconds: number
   /**
+   * Troca inteligente: ao emendar, a próxima entra no compasso (nas batidas do ritmo analisado).
+   * Só vale com `autoFollow` e sem `loop`. Evento de versão anterior (sem o campo) = desligada.
+   */
+  smartFollow: boolean
+  /**
    * Equalizador da faixa: em cada disparo, depois do volume e antes do barramento das músicas.
    * Vale também na prévia do editor. Evento de versão anterior (sem o campo) = 0 dB.
    */
@@ -150,6 +155,16 @@ export interface AssetWaveform {
   rms: Uint8Array
 }
 
+/**
+ * Ritmo de um áudio (batidas e tempos fortes), calculado em segundo plano e guardado só neste
+ * computador. `skipped` = longo demais ou sem duração conhecida; `failed` = a análise derrubou o app
+ * duas vezes seguidas (não tenta de novo). Tempos em segundos, em ordem crescente.
+ */
+export type AssetRhythm =
+  | { status: 'analyzed'; version: number; beats: Float32Array; downbeats: Float32Array; strength: Uint8Array }
+  | { status: 'skipped'; version: number }
+  | { status: 'failed'; version: number }
+
 /** Análise de um áudio (uma decodificação só): o volume medido e a forma de onda. */
 export interface AssetAnalysis {
   loudness: AssetLoudness
@@ -174,6 +189,11 @@ export interface AssetMeta {
    * Fica só no banco deste computador: não vai na cópia de segurança (é recalculada ao importar).
    */
   waveform?: AssetWaveform | null
+  /**
+   * Ritmo do áudio (Emendar inteligente); `null` ou ausente = ainda não analisado (a fila cuida dele).
+   * Fica só no banco deste computador: não vai na cópia de segurança (é recalculado ao importar).
+   */
+  rhythm?: AssetRhythm | null
 }
 
 /**

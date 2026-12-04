@@ -84,6 +84,7 @@ export function createCue(partial: Partial<Cue> = {}): Cue {
     crossfadeDuration: 3,
     autoFollow: false,
     autoFollowSeconds: 6,
+    smartFollow: false,
     eq: { ...FLAT_EQ },
     ...partial,
   }

@@ -1,4 +1,5 @@
-import type { AssetAnalysis, AssetMeta, AssetRecord } from '../domain/types'
+import type { AssetAnalysis, AssetMeta, AssetRecord, AssetRhythm } from '../domain/types'
+import { sanitizeRhythm } from '../domain/rhythm'
 import { sanitizeLoudness } from '../domain/validation'
 import { sanitizeWaveform } from '../domain/waveform'
 import { getDb, type StoredAsset } from './db'
@@ -18,6 +19,7 @@ export function toAssetMeta(record: AssetRecord): AssetMeta {
     createdAt: record.createdAt,
     loudness: sanitizeLoudness(record.loudness),
     waveform: sanitizeWaveform(record.waveform),
+    rhythm: sanitizeRhythm(record.rhythm),
   }
 }
 
@@ -25,14 +27,14 @@ export function toAssetMeta(record: AssetRecord): AssetMeta {
  * Junta o registro do áudio (store `assets`) com a análise dele (store `analysis`, a única fonte: o
  * que um registro antigo traz dentro é ignorado). Sem análise, ou com dado estranho, = "não medido".
  */
-function withAnalysis(stored: StoredAsset, analysis: unknown): AssetRecord {
+function withAnalysis(stored: StoredAsset, analysis: unknown, rhythm: unknown): AssetRecord {
   const raw = typeof analysis === 'object' && analysis !== null ? (analysis as Record<string, unknown>) : {}
-  return { ...stored, loudness: sanitizeLoudness(raw.loudness), waveform: sanitizeWaveform(raw.waveform) }
+  return { ...stored, loudness: sanitizeLoudness(raw.loudness), waveform: sanitizeWaveform(raw.waveform), rhythm: sanitizeRhythm(rhythm) }
 }
 
 /** Separa um áudio entre as duas stores: o registro (arquivo e metadados) e a análise, se houver. */
 export function splitAsset(record: AssetRecord): { stored: StoredAsset; analysis: AssetAnalysis | null } {
-  const { loudness, waveform, ...stored } = record
+  const { loudness, waveform, rhythm: _rhythm, ...stored } = record
   return { stored, analysis: loudness ? { loudness, waveform: waveform ?? null } : null }
 }
 
@@ -52,9 +54,14 @@ export async function putAsset(record: AssetRecord): Promise<void> {
 /** Um áudio, com a análise dele (numa transação só). */
 export async function getAsset(id: string): Promise<AssetRecord | undefined> {
   const db = await getDb()
-  const tx = db.transaction(['assets', 'analysis'], 'readonly')
-  const [stored, analysis] = await Promise.all([tx.objectStore('assets').get(id), tx.objectStore('analysis').get(id), tx.done])
-  return stored && withAnalysis(stored, analysis)
+  const tx = db.transaction(['assets', 'analysis', 'rhythm'], 'readonly')
+  const [stored, analysis, rhythm] = await Promise.all([
+    tx.objectStore('assets').get(id),
+    tx.objectStore('analysis').get(id),
+    tx.objectStore('rhythm').get(id),
+    tx.done,
+  ])
+  return stored && withAnalysis(stored, analysis, rhythm)
 }
 
 /**
@@ -71,24 +78,42 @@ export async function saveAssetAnalysis(id: string, analysis: AssetAnalysis): Pr
 }
 
 /**
+ * Grava o ritmo do áudio na store própria (o registro com o arquivo não é regravado). `false` se o
+ * áudio não existe mais (apagado na limpeza, por exemplo).
+ */
+export async function saveAssetRhythm(id: string, rhythm: AssetRhythm): Promise<boolean> {
+  const db = await getDb()
+  const tx = db.transaction(['assets', 'rhythm'], 'readwrite')
+  const exists = (await tx.objectStore('assets').getKey(id)) !== undefined
+  if (exists) await tx.objectStore('rhythm').put(rhythm, id)
+  await tx.done
+  return exists
+}
+
+/**
  * Todos os áudios de um projeto, cada um com a sua análise, numa transação só. No Chrome, os Blobs
  * vindos do IndexedDB são referências a disco: listar não carrega os bytes na RAM.
  */
 export async function getProjectAssets(projectId: string): Promise<AssetRecord[]> {
   const db = await getDb()
-  const tx = db.transaction(['assets', 'analysis'], 'readonly')
+  const tx = db.transaction(['assets', 'analysis', 'rhythm'], 'readonly')
   const analysisStore = tx.objectStore('analysis')
+  const rhythmStore = tx.objectStore('rhythm')
   const stored = await tx.objectStore('assets').index('by-project').getAll(projectId)
-  const analyses = await Promise.all(stored.map((record) => analysisStore.get(record.id)))
+  const [analyses, rhythms] = await Promise.all([
+    Promise.all(stored.map((record) => analysisStore.get(record.id))),
+    Promise.all(stored.map((record) => rhythmStore.get(record.id))),
+  ])
   await tx.done
-  return stored.map((record, index) => withAnalysis(record, analyses[index]))
+  return stored.map((record, index) => withAnalysis(record, analyses[index], rhythms[index]))
 }
 
-/** Apaga vários áudios, com a análise de cada um, numa transação só. */
+/** Apaga vários áudios, com a análise e o ritmo de cada um, numa transação só. */
 export async function deleteAssets(ids: readonly string[]): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['assets', 'analysis'], 'readwrite')
+  const tx = db.transaction(['assets', 'analysis', 'rhythm'], 'readwrite')
   const assets = tx.objectStore('assets')
   const analysis = tx.objectStore('analysis')
-  await Promise.all([...ids.flatMap((id) => [assets.delete(id), analysis.delete(id)]), tx.done])
+  const rhythm = tx.objectStore('rhythm')
+  await Promise.all([...ids.flatMap((id) => [assets.delete(id), analysis.delete(id), rhythm.delete(id)]), tx.done])
 }

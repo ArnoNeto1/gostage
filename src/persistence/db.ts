@@ -1,5 +1,5 @@
 import { openDB, unwrap, type DBSchema, type IDBPDatabase } from 'idb'
-import type { AssetAnalysis, AssetRecord, Project } from '../domain/types'
+import type { AssetAnalysis, AssetRecord, AssetRhythm, Project } from '../domain/types'
 import { sanitizeLoudness } from '../domain/validation'
 import { sanitizeWaveform } from '../domain/waveform'
 
@@ -10,13 +10,15 @@ import { sanitizeWaveform } from '../domain/waveform'
  * builds de desenvolvimento da 0.3.0 ainda trazem `loudness`/`waveform` dentro: a subida para o
  * banco v2 copia isso para a store `analysis`, e daí em diante o que ficou dentro é ignorado.
  */
-export type StoredAsset = Omit<AssetRecord, 'loudness' | 'waveform'>
+export type StoredAsset = Omit<AssetRecord, 'loudness' | 'waveform' | 'rhythm'>
 
 export interface GoStageDB extends DBSchema {
   projects: { key: string; value: Project }
   assets: { key: string; value: StoredAsset; indexes: { 'by-project': string } }
   /** Análise de cada áudio, pela id dele: a única fonte do volume medido e da forma de onda. */
   analysis: { key: string; value: AssetAnalysis }
+  /** Ritmo de cada áudio (Emendar inteligente), pela id dele: calculado depois, só neste computador. */
+  rhythm: { key: string; value: AssetRhythm }
   /** Preferências desta máquina (fora do projeto): último evento aberto, saída de áudio... */
   kv: { key: string; value: unknown }
 }
@@ -26,8 +28,8 @@ export interface GoStageDB extends DBSchema {
  * neste banco. Outro nome abriria um banco vazio e os eventos de quem atualizou sumiriam.
  */
 export const DB_NAME = 'stagecue'
-/** v1: 0.2.0 (projetos, áudios e preferências). v2: a análise dos áudios numa store própria. */
-export const DB_VERSION = 2
+/** v1: 0.2.0 (projetos, áudios e preferências). v2: a análise dos áudios numa store própria. v3: o ritmo (batidas) de cada áudio. */
+export const DB_VERSION = 3
 
 let dbPromise: Promise<IDBPDatabase<GoStageDB>> | null = null
 
@@ -46,6 +48,7 @@ export function getDb(): Promise<IDBPDatabase<GoStageDB>> {
         db.createObjectStore('analysis')
         if (oldVersion >= 1) copyLegacyAnalysis(unwrap(transaction))
       }
+      if (oldVersion < 3) db.createObjectStore('rhythm')
     },
     blocking() {
       // Outra aba precisa atualizar o schema: libera a conexão para não travá-la.
@@ -117,6 +120,8 @@ export async function closeDb(): Promise<void> {
  * `backupLog`: última cópia de cada evento, por id (validada ao ler: backup/autoCopyRules.ts).
  * `analysisPending`: análise de um áudio que começou e não terminou, `{ assetId, attempts }` (trava
  * contra queda; validada ao ler: services/loudnessQueue.ts).
+ * `rhythmPending`: análise de ritmo que começou e não terminou, `{ assetId, attempts }` (trava contra
+ * queda; validada ao ler pela fila de ritmo).
  * As chaves são internas e não mudam com o nome do app: são as preferências já guardadas.
  */
 export type KvKey =
@@ -128,6 +133,7 @@ export type KvKey =
   | 'backupFolder'
   | 'backupLog'
   | 'analysisPending'
+  | 'rhythmPending'
   | 'inputChannels'
 
 export async function getKv(key: KvKey): Promise<unknown> {

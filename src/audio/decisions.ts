@@ -222,6 +222,7 @@ export function padPreviewCue(pad: Pad): Cue {
     crossfadeDuration: 0.5,
     autoFollow: false,
     autoFollowSeconds: 1,
+    smartFollow: false,
     eq: FLAT_EQ,
   }
 }

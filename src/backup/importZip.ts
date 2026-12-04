@@ -81,9 +81,10 @@ export async function importProjectZip(file: Blob, onProgress?: BackupProgress):
       size: data.byteLength,
       duration: entry.duration,
       // O volume medido do manifesto vai para a store da análise (importar não mede de novo). A forma
-      // de onda não vem na cópia: a fila de medição calcula de novo.
+      // de onda e o ritmo não vêm na cópia: a fila de medição calcula de novo.
       loudness: entry.loudness,
       waveform: null,
+      rhythm: null,
       createdAt: now,
       blob: new Blob([data], { type: entry.mimeType }),
     })

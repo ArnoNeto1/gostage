@@ -103,6 +103,16 @@ describe('normalização', () => {
     expect(antigo?.cues[0]).toMatchObject({ autoFollow: false, autoFollowSeconds: 6 })
   })
 
+  it('cue: Troca inteligente nasce desligada; evento antigo (sem o campo) abre com ela desligada', () => {
+    expect(createCue().smartFollow).toBe(false)
+    const antigo = sanitizeProject({ id: 'p1', name: 'Formatura', cues: [{ id: 'c1', name: 'Entrada', autoFollow: true }] })
+    expect(antigo?.cues[0]).toMatchObject({ autoFollow: true, smartFollow: false })
+    const novo = sanitizeProject({ id: 'p1', name: 'Formatura', cues: [{ id: 'c1', name: 'Entrada', autoFollow: true, smartFollow: true }] })
+    expect(novo?.cues[0].smartFollow).toBe(true)
+    expect(normalizeCue(createCue({ smartFollow: true })).smartFollow).toBe(true)
+    expect(normalizeCue({ ...createCue(), smartFollow: 'sim' as unknown as boolean }).smartFollow).toBe(false)
+  })
+
   it('efeito: corte como nas faixas — Fim inválido (≤ Começo) vira "até o fim"; Começo negativo vira 0', () => {
     expect(createPad('A', 0)).toMatchObject({ trimIn: 0, trimOut: null })
     expect(normalizePad(createPad('A', 0, { trimIn: 3, trimOut: 2 })).trimOut).toBeNull()

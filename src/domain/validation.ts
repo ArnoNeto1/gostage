@@ -160,6 +160,7 @@ export function normalizeCue(cue: Cue): Cue {
     crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
     autoFollow: cue.autoFollow === true,
     autoFollowSeconds: clampTo(cue.autoFollowSeconds, LIMITS.autoFollow),
+    smartFollow: cue.smartFollow === true,
     eq: normalizeEq(cue.eq),
   }
 }
@@ -254,6 +255,7 @@ export function sanitizeCue(raw: unknown): Cue | null {
     crossfadeDuration: readNum(raw, 'crossfadeDuration', base.crossfadeDuration),
     autoFollow: readBool(raw, 'autoFollow', false),
     autoFollowSeconds: readNum(raw, 'autoFollowSeconds', base.autoFollowSeconds),
+    smartFollow: readBool(raw, 'smartFollow', false),
     eq: sanitizeEq(raw.eq),
   })
 }

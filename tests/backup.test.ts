@@ -12,8 +12,9 @@ import {
 } from '../src/backup/format'
 import { importProjectZip } from '../src/backup/importZip'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
-import type { AssetRecord } from '../src/domain/types'
-import { getProjectAssets, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
+import { RHYTHM_VERSION } from '../src/domain/rhythm'
+import type { AssetRecord, AssetRhythm } from '../src/domain/types'
+import { getProjectAssets, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb, getDb } from '../src/persistence/db'
 import { getProject, listProjects, saveProject } from '../src/persistence/projectRepo'
 
@@ -240,6 +241,33 @@ describe('exportar e importar .gostage.zip', () => {
     const result = await importProjectZip(blob)
     const [imported] = await getProjectAssets(result.project.id)
     expect(toAssetMeta(imported)).toMatchObject({ loudness: { status: 'measured', lufs: -14, peak: -1 }, waveform: null })
+  })
+
+  it('o ritmo não vai no backup (volta como "não analisado") e a opção Troca inteligente vai', async () => {
+    const rhythm: AssetRhythm = {
+      status: 'analyzed',
+      version: RHYTHM_VERSION,
+      beats: Float32Array.from([0.5, 1, 1.5, 2]),
+      downbeats: Float32Array.from([0.5]),
+      strength: Uint8Array.from([200, 100, 120, 90]),
+    }
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Entrada', assetId: 'a1', autoFollow: true, smartFollow: true }))
+    await saveProject(project)
+    await putAsset(record('a1', project.id, [1, 2]))
+    expect(await saveAssetRhythm('a1', rhythm)).toBe(true)
+
+    const blob = await exportProjectZip(project.id)
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+    const text = (await zip.file(MANIFEST_PATH)?.async('string')) ?? ''
+    expect(text).not.toMatch(/rhythm|beats|downbeats/)
+    expect(Object.keys(JSON.parse(text).assets[0])).not.toContain('rhythm')
+    expect(Object.keys(buildManifest(project, [{ ...toAssetMeta(record('a1', project.id, [1])), rhythm }]).assets[0])).not.toContain('rhythm')
+
+    const result = await importProjectZip(blob)
+    const [imported] = await getProjectAssets(result.project.id)
+    expect(toAssetMeta(imported).rhythm).toBeNull()
+    expect((await getProject(result.project.id))?.cues[0]).toMatchObject({ autoFollow: true, smartFollow: true })
   })
 
   it('áudio ausente no zip: a cue fica sem áudio e o resto do evento entra', async () => {
