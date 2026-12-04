@@ -18,6 +18,7 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 **No dia do evento**
 - Roteiro com o botão **TOCAR**: toca a faixa selecionada e já seleciona a próxima.
 - Transições entre faixas (sobrepor, abaixar as anteriores, transição cruzada) e **Emendar na próxima**.
+- **Troca inteligente** (só no app de Windows): numa faixa com Emendar na próxima, a inteligência artificial acha as batidas e os fins de frase de cada música, no próprio computador, e a troca cai no fim de uma frase e, quando dá, em cima da batida.
 - Mesa com 24 **efeitos** em dois bancos, com teclas de atalho.
 - **Entradas ao vivo**: o microfone do notebook e placas de som USB tocam junto com as músicas, até 8 entradas (canal 1 e canal 2 de cada aparelho), cada uma com volume e medidor. Todas começam cortadas, e **Cortar todas as entradas** corta tudo de uma vez.
 - **Microfone** (abaixa as trilhas enquanto alguém fala), **Abaixar tudo** e **Parar tudo**. Abaixar tudo e Parar tudo valem para as músicas e os efeitos; as entradas seguem como estão.
@@ -82,7 +83,7 @@ Uso interno do titular. O código não está liberado para cópia nem redistribu
 [licença](LICENSE)).
 
 - React, TypeScript, Vite, Tailwind e Zustand na interface; Web Audio no motor de áudio; IndexedDB para os dados.
-- App de Windows em .NET 8 (WinForms + WebView2). A separação de voz usa o ONNX Runtime.
+- App de Windows em .NET 8 (WinForms + WebView2). A separação de voz e a análise das batidas usam o ONNX Runtime.
 
 ```powershell
 npm ci
@@ -100,6 +101,7 @@ site.
 ## Créditos
 
 - Modelo de separação de voz **UVR-MDX-NET-Inst_HQ_4**, da equipe do [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui).
+- Modelo de batidas **Beat This!** (small0), de Francesco Foscarin, Jan Schlüter e Gerhard Widmer, da Universidade Johannes Kepler de Linz ([CPJKU/beat_this](https://github.com/CPJKU/beat_this)), licença MIT.
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) e [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), da Microsoft.
 - Biblioteca de efeitos: gravações em domínio público (CC0) de Sandermotions, eXpl0it3r e do [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) (Versilian Studios), e sons gerados com a [ElevenLabs](https://elevenlabs.io).
 - As licenças de todos os componentes de terceiros estão em `desktop/AVISOS-DE-TERCEIROS.txt`, que também vai na pasta do app instalado.
