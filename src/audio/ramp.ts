@@ -79,6 +79,26 @@ export function rampWith(curve: RampCurve, param: RampableParam, target: number,
 }
 
 /**
+ * Como `rampWith`, mas a rampa só começa em `at` (relógio do AudioContext; passado ou inválido = agora).
+ * Até lá, o ganho fica parado no valor de agora: cancelar só a partir de `at` cortaria no meio uma
+ * rampa em andamento, e o ganho saltaria de volta ao valor do começo dela.
+ * @returns instante (relógio do AudioContext) em que a rampa termina.
+ */
+export function rampWithAt(
+  curve: RampCurve,
+  param: RampableParam,
+  target: number,
+  duration: number,
+  now: number,
+  at: number,
+): number {
+  if (!(at > now)) return rampWith(curve, param, target, duration, now)
+  param.cancelScheduledValues(now)
+  param.setValueAtTime(param.value, now)
+  return rampWith(curve, param, target, duration, at)
+}
+
+/**
  * Fim de uma voz que acaba sozinha em `end` (relógio do AudioContext): rampa de 20 ms até 0
  * terminando nele, agendada logo depois do ataque (de 0 a 1, de `start` a `attackEnd`). Assim um
  * corte que não cai num silêncio não estala. Se o trecho acaba antes do ataque terminar, o ataque

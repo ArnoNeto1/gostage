@@ -53,20 +53,48 @@ describe('followDue com plano (troca na frase)', () => {
     expect(dueAt(55, PHRASE)).toEqual({ crossfade: 5, plan: null })
   })
 
-  it('por enquanto, "na batida" e "corte na batida" também saem no ponto, sem pré-rolo', () => {
+  it('"na batida" e "corte na batida" avisam no começo do pré-rolo (exitAt − 2), com a mesma tolerância de atraso', () => {
     const beat: FollowPlan = { ...PHRASE, kind: 'beat', preroll: 2 }
     const cut: FollowPlan = { ...PHRASE, kind: 'cut', preroll: 2 }
-    expect(dueAt(38, beat)).toBeNull()
-    expect(dueAt(40, beat)).toEqual({ crossfade: 3, plan: beat })
-    expect(dueAt(38, cut)).toBeNull()
-    expect(dueAt(40, cut)).toEqual({ crossfade: 3, plan: cut })
+    expect(dueAt(37.98, beat)).toBeNull()
+    expect(dueAt(38, beat)).toEqual({ crossfade: 3, plan: beat })
+    expect(dueAt(38.25, beat)).toEqual({ crossfade: 3, plan: beat })
+    expect(dueAt(38.3, beat)).toBeNull() // pulou para dentro do pré-rolo: vale a regra de hoje (faltam 21,7 s)
+    expect(dueAt(37.98, cut)).toBeNull()
+    expect(dueAt(38, cut)).toEqual({ crossfade: 3, plan: cut })
+  })
+
+  it('"suave na frase" avisa no ponto, sem pré-rolo, mesmo que o plano traga um', () => {
+    const phrase: FollowPlan = { ...PHRASE, preroll: 2 }
+    expect(dueAt(38, phrase)).toBeNull()
+    expect(dueAt(40, phrase)).toEqual({ crossfade: 3, plan: phrase })
+  })
+
+  it('plano cuja troca passa do fim da região do canal (Trim mudou depois do plano): vale a regra de hoje', () => {
+    const past: FollowPlan = { ...PHRASE, exitAt: 57.5 } // 57,5 + 3 > 60
+    expect(dueAt(50, past)).toBeNull()
+    expect(dueAt(54, past)).toEqual({ crossfade: 6, plan: null })
+    expect(dueAt(57.5, past)).toEqual({ crossfade: 2.5, plan: null })
+    const beat: FollowPlan = { ...past, kind: 'beat', preroll: 2 }
+    expect(dueAt(55.5, beat)).toEqual({ crossfade: 4.5, plan: null })
+    // Cabe certinho: vale o plano.
+    const fits: FollowPlan = { ...PHRASE, exitAt: 57 }
+    expect(dueAt(57, fits)).toEqual({ crossfade: 3, plan: fits })
+    // Fim desconhecido: o plano vale.
+    const unknownEnd = Number.POSITIVE_INFINITY
+    expect(followDue({ followSeconds: 6, plan: PHRASE, position: 40, regionLength: unknownEnd, remaining: unknownEnd })).toEqual({
+      crossfade: 3,
+      plan: PHRASE,
+    })
   })
 })
 
 // Web Audio de mentira (os testes rodam no Node): o bastante para tocar faixas no CuePlayer.
 
+/** Parâmetro que guarda as rampas agendadas (só os pontos `linearRamp`, com o valor e a hora). */
 class FakeParam {
   value: number
+  readonly ramps: Array<{ value: number; time: number }> = []
   constructor(value: number) {
     this.value = value
   }
@@ -74,7 +102,9 @@ class FakeParam {
   setValueAtTime(value: number): void {
     this.value = value
   }
-  linearRampToValueAtTime(): void {}
+  linearRampToValueAtTime(value: number, time: number): void {
+    this.ramps.push({ value, time })
+  }
 }
 
 class FakeNode {
@@ -82,16 +112,27 @@ class FakeNode {
   disconnect(): void {}
 }
 
+/** Todos os ganhos criados, em ordem (o envelope de um disparo é o primeiro que ele cria). */
+const gains: FakeGain[] = []
+
 /** GainNode (e os filtros do equalizador da faixa, que só precisam de `gain`). */
 class FakeGain extends FakeNode {
   readonly gain: FakeParam
   constructor(_ctx: unknown, options: { gain?: number } = {}) {
     super()
     this.gain = new FakeParam(options.gain ?? 1)
+    gains.push(this)
   }
 }
 
 const audios: FakeAudio[] = []
+/** Com `holdPlays`, o play() só resolve em `releasePlays()` (o play() demorado do <audio>). */
+let holdPlays = false
+const heldPlays: Array<() => void> = []
+const releasePlays = (): void => {
+  holdPlays = false
+  for (const release of heldPlays.splice(0)) release()
+}
 
 /** <audio> de mentira, de 100 s: pronto na hora, e a busca termina na hora (`seeked`). */
 class FakeAudio extends EventTarget {
@@ -102,6 +143,7 @@ class FakeAudio extends EventTarget {
   ended = false
   duration = 100
   error = null
+  playbackRate = 1
   private time = 0
   constructor() {
     super()
@@ -115,6 +157,14 @@ class FakeAudio extends EventTarget {
     this.dispatchEvent(new Event('seeked'))
   }
   play(): Promise<void> {
+    if (holdPlays) {
+      return new Promise((resolve) => {
+        heldPlays.push(() => {
+          this.paused = false
+          resolve()
+        })
+      })
+    }
     this.paused = false
     return Promise.resolve()
   }
@@ -136,6 +186,9 @@ describe('motor: emenda com plano', () => {
 
   beforeEach(() => {
     audios.length = 0
+    gains.length = 0
+    holdPlays = false
+    heldPlays.length = 0
     vi.stubGlobal('GainNode', FakeGain)
     vi.stubGlobal('BiquadFilterNode', FakeGain)
     vi.stubGlobal('Audio', FakeAudio)
@@ -147,14 +200,18 @@ describe('motor: emenda com plano', () => {
     vi.unstubAllGlobals()
   })
 
-  /** Um roteiro com A já tocando. `watchAt` leva A à posição, roda o vigia e diz quantos avisos de emenda vieram. */
+  /**
+   * Um roteiro com A já tocando (`fadeA` é o envelope dela). `watchAt` leva A à posição, roda o vigia
+   * no relógio de agora (`ctx.currentTime`) e diz quantos avisos de emenda vieram.
+   */
   async function playingA() {
     const due: Array<{ cueId: string; channelId: string; due: FollowDue }> = []
     const registry = new AssetRegistry()
     registry.setBlob('a1', new Blob([new Uint8Array([1])]), 100)
     registry.setBlob('a2', new Blob([new Uint8Array([2])]), 100)
+    const ctx = { currentTime: 10, state: 'running', createMediaElementSource: () => new FakeNode() }
     const player = new CuePlayer({
-      ctx: { currentTime: 10, state: 'running', createMediaElementSource: () => new FakeNode() } as unknown as AudioContext,
+      ctx: ctx as unknown as AudioContext,
       output: new FakeNode() as unknown as AudioNode,
       registry,
       loopCrossfade: () => 1,
@@ -163,16 +220,17 @@ describe('motor: emenda com plano', () => {
       onFollowDue: (cueId, channelId, d) => due.push({ cueId, channelId, due: d }),
     })
     players.push(player)
+    const fadeA = gains.length
     const id = player.play(trackA) ?? ''
     await flush()
     const audioA = audios[audios.length - 1]
     const watchAt = async (position: number): Promise<number> => {
       audioA.currentTime = position
-      player.tick(10)
+      player.tick(ctx.currentTime)
       await flush()
       return due.length
     }
-    return { player, id, due, watchAt }
+    return { player, id, due, watchAt, ctx, fadeA: gains[fadeA].gain }
   }
 
   /** Arma B e emenda nela: a pré-armada foi usada? Em que posição abriu o <audio> novo (`null` = nenhum)? */
@@ -227,5 +285,126 @@ describe('motor: emenda com plano', () => {
     expect(await followInto(b, null)).toEqual({ standbyUsed: true, openedAt: null })
     expect(await followInto(b, { ...plan, startAt: 1.015 })).toEqual({ standbyUsed: true, openedAt: null })
     expect(await followInto(b, { ...plan, startAt: 1.03 })).toEqual({ standbyUsed: false, openedAt: 1.03 })
+  })
+
+  describe('na batida: entrada alinhada', () => {
+    /** Sai de A em 80 s, com troca de 3 s; B entra em 6 s (abre em 4 s, 2 s antes, e começa quando A passa de 77,97 s). */
+    const beat: FollowPlan = { kind: 'beat', exitAt: 80, crossfade: 3, startAt: 6, preroll: 2, nextCueId: 'b' }
+
+    /** Emenda em B na batida; devolve o canal de B e o envelope dele (o primeiro ganho que o disparo cria). */
+    function followBeat(player: CuePlayer, from: string, b: Cue = trackB, followPlan: FollowPlan = beat) {
+      const created = gains.length
+      const idB = player.play(b, { from, crossfade: 3, plan: followPlan }) ?? ''
+      return { idB, fadeB: gains[created].gain, audioB: audios[audios.length - 1] }
+    }
+
+    it('a próxima abre num canal novo (nunca a pré-armada), parada e muda, 2 s antes do ponto de entrada; a que sai continua', async () => {
+      const { player, id } = await playingA()
+      player.arm(trackB)
+      await flush()
+      const { idB, fadeB, audioB } = followBeat(player, id)
+      await flush()
+      expect(player.armedCueId).toBe('b')
+      expect(audios).toHaveLength(3)
+      expect(audioB.currentTime).toBe(4)
+      expect(audioB.paused).toBe(true)
+      expect(fadeB.ramps).toEqual([])
+      expect(player.infos().map((ch) => [ch.id, ch.status])).toEqual([
+        [id, 'playing'],
+        [idB, 'loading'],
+      ])
+    })
+
+    it('a entrada antes de 2 s depois do Trim In: abre no Trim In', async () => {
+      const { player, id } = await playingA()
+      const { audioB } = followBeat(player, id, { ...trackB, trimIn: 1 }, { ...beat, startAt: 2.5 })
+      await flush()
+      expect(audioB.currentTime).toBe(1)
+    })
+
+    it('B começa muda na hora dela; no ponto, A desce e B sobe juntas, agendadas no mesmo instante', async () => {
+      const { player, id, watchAt, fadeA } = await playingA()
+      const { idB, fadeB, audioB } = followBeat(player, id)
+      await flush()
+      await watchAt(77.96)
+      expect(audioB.paused).toBe(true)
+      await watchAt(77.98)
+      expect(audioB.paused).toBe(false)
+      expect(player.get(idB)?.status).toBe('playing')
+      expect(fadeB.ramps).toEqual([]) // tocando, mas muda
+      audioB.currentTime = 5.97 // alinhada
+      await watchAt(79.97)
+      expect(player.infos().map((ch) => ch.status)).toEqual(['fading', 'playing'])
+      const up = fadeB.ramps
+      const down = fadeA.ramps.slice(-up.length)
+      expect(up).toHaveLength(16)
+      expect(up[0].time).toBeCloseTo(10.03 + 3 / 16, 9) // a rampa começa em t0 = agora + (80 − 79,97)
+      expect(up[15]).toEqual({ value: 1, time: up[15].time })
+      expect(up[15].time).toBeCloseTo(13.03, 9)
+      expect(down.map((p) => p.time)).toEqual(up.map((p) => p.time))
+      expect(down[15].value).toBe(0)
+    })
+
+    it('longe e ainda com tempo: busca o ponto certo, e fica ocupada até a busca concluir', async () => {
+      const { player, id, watchAt } = await playingA()
+      const { idB, audioB } = followBeat(player, id)
+      await flush()
+      await watchAt(78) // B começa, em 4 s
+      await watchAt(78.5) // alvo 4,5: B 0,5 s atrasada
+      expect(player.get(idB)?.seeking).toBe(true)
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      expect(audioB.currentTime).toBeCloseTo(4.56, 9)
+      expect(player.get(idB)?.seeking).toBe(false)
+    })
+
+    it('perto do ponto, fora do lugar: empurrada pela velocidade do <audio> (sem busca), que volta a 1', async () => {
+      const { player, id, watchAt } = await playingA()
+      const { audioB } = followBeat(player, id)
+      await flush()
+      await watchAt(78)
+      audioB.currentTime = 5.95 // alvo 6 − (80 − 79,7) = 5,7: 250 ms adiantada, perto demais do ponto para buscar
+      await watchAt(79.7)
+      expect(audioB.playbackRate).toBe(0.9)
+      audioB.currentTime = 6
+      await watchAt(80)
+      expect(audioB.playbackRate).toBe(1)
+    })
+
+    it('B ainda carregando no ponto da troca: as rampas ficam agendadas e B sobe quando o play() resolve', async () => {
+      const { player, id, watchAt, ctx } = await playingA()
+      const { idB, fadeB } = followBeat(player, id)
+      await flush()
+      holdPlays = true
+      await watchAt(78) // B começa, mas o play() não resolve
+      await watchAt(79.97)
+      expect(player.infos().map((ch) => ch.status)).toEqual(['fading', 'loading'])
+      expect(fadeB.ramps).toEqual([])
+      ctx.currentTime = 10.5 // o play() resolve depois de t0 (10,03)
+      releasePlays()
+      await flush()
+      expect(player.get(idB)?.status).toBe('playing')
+      expect(fadeB.ramps).toHaveLength(16)
+      expect(fadeB.ramps[0].time).toBeCloseTo(10.5 + 3 / 16, 9)
+      expect(fadeB.ramps[15]).toEqual({ value: 1, time: 13.5 })
+    })
+
+    it('sem a faixa que sai: a próxima começa e entra já, com a troca do plano', async () => {
+      const { player } = await playingA()
+      const { idB, fadeB } = followBeat(player, 'ch-que-acabou')
+      await flush()
+      expect(player.get(idB)?.status).toBe('playing')
+      expect(fadeB.ramps[15]).toEqual({ value: 1, time: 13 })
+    })
+
+    it('PARAR TUDO no pré-rolo: as duas param, e a próxima, ainda parada, nunca chega a tocar', async () => {
+      const { player, id, watchAt } = await playingA()
+      const { idB, audioB } = followBeat(player, id)
+      await flush()
+      player.stopAll()
+      await watchAt(79.97)
+      expect(player.get(idB)).toBeUndefined()
+      expect(audioB.paused).toBe(true)
+      expect(player.infos().map((ch) => [ch.id, ch.status])).toEqual([[id, 'stopping']])
+    })
   })
 })

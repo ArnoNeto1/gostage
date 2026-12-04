@@ -1,10 +1,11 @@
 import type { Cue, EqBands } from '../domain/types'
 import { clamp } from '../domain/validation'
+import type { EntryChannel } from './alignedEntry'
 import type { AssetRegistry } from './AssetRegistry'
 import { MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
 import { autoEndFade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
 import { followDue, type FollowDue, type FollowPlan } from './followPlan'
-import { rampTo, rampWith, type RampCurve } from './ramp'
+import { rampTo, rampWith, rampWithAt, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
 import { OneShotTimer } from './oneShotTimer'
 import { SegmentDeck } from './SegmentDeck'
@@ -46,11 +47,13 @@ let sequence = 0
  * Fade e volume em nós separados: mexer no fader durante um fade não quebra o fade.
  * O volumeGain leva o volume do operador × o nivelamento; o fader continua mostrando só o volume.
  */
-export class CueChannel {
+export class CueChannel implements EntryChannel {
   readonly id: string
   readonly cueId: string
   readonly assetId: string
   readonly trimIn: number
+  /** Onde o <audio> abre (s, no arquivo): o `startAt` da emenda com plano, ou o Trim In. */
+  readonly openAt: number
   name: string
   status: ChannelStatus = 'loading'
   loop: boolean
@@ -82,6 +85,8 @@ export class CueChannel {
   private pausedFade: { level: number; remaining: number; kind: FadeKind } | null = null
   /** Fade-in de uma cue pausada ainda carregando (aplicado no resume). */
   private pendingFadeIn = 0
+  /** Entrada alinhada pedida antes do play() resolver: sobe assim que ele resolver. */
+  private pendingEntry: { at: number; duration: number } | null = null
   private stopRequestedAt = 0
   private readonly finishTimer = new OneShotTimer()
   private readonly pauseTimer = new OneShotTimer()
@@ -94,6 +99,7 @@ export class CueChannel {
     this.cueId = cue.id
     this.assetId = assetId
     this.trimIn = Math.max(0, cue.trimIn)
+    this.openAt = opts.startAt ?? this.trimIn
     this.name = cue.name
     this.loop = cue.loop
     this.fadeOutDefault = cue.fadeOut
@@ -111,7 +117,7 @@ export class CueChannel {
       registry,
       assetId,
       trimIn: this.trimIn,
-      openAt: opts.startAt,
+      openAt: this.openAt,
       destination: this.fadeGain,
       isRunning: () => this.status === 'playing' || this.status === 'fading',
       isLooping: () => this.loop,
@@ -133,6 +139,18 @@ export class CueChannel {
   get isDisposed(): boolean {
     return this.disposed
   }
+
+  /** O start() já foi pedido (a pré-armada e a próxima da entrada alinhada esperam por ele). */
+  get isStarted(): boolean { return this.started }
+
+  /** Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador). */
+  get followable(): boolean { return this.status === 'playing' || (this.status === 'fading' && this.fadeKind === 'auto') }
+
+  /** Busca (ou giro de loop) em andamento. */
+  get seeking(): boolean { return this.deck.isBusy }
+
+  /** Posição do <audio> principal (s, no arquivo); `null` se ainda não abriu. */
+  readPosition(): number | null { return this.deck.position }
 
   /** Terminado, com erro ou descartado: não aceita mais comandos. */
   private get dead(): boolean {
@@ -156,8 +174,8 @@ export class CueChannel {
     return this.deck.ensureMain().then(() => undefined)
   }
 
-  /** `curve` 'equalPower' nas transições cruzadas (a que sai usa a mesma curva, descendo). */
-  async start(fadeIn: number, curve: RampCurve = 'linear'): Promise<void> {
+  /** `curve` 'equalPower' nas transições cruzadas (a que sai usa a mesma curva, descendo). `hold`: fica muda até o `enterAt`. */
+  async start(fadeIn: number, curve: RampCurve = 'linear', hold = false): Promise<void> {
     if (this.started || this.dead) return
     this.started = true
     this.startedAt = Date.now()
@@ -174,12 +192,33 @@ export class CueChannel {
       if (this.status !== 'loading') return
       this.status = 'playing'
       // Ganho 0 até o play() resolver; só então a rampa sobe — sem estalo mesmo entrando no refrão.
-      rampWith(curve, this.fadeGain.gain, 1, fadeIn, this.ctx.currentTime)
+      if (!hold) rampWith(curve, this.fadeGain.gain, 1, fadeIn, this.ctx.currentTime)
+      else if (this.pendingEntry) this.enterAt(this.pendingEntry.at, this.pendingEntry.duration)
       this.hooks.onChange(this)
     } catch (err) {
       this.fail(err)
     }
   }
+
+  /** Entrada alinhada: começa a tocar muda; só sobe no `enterAt`. */
+  startHeld(): void { void this.start(0, 'equalPower', true) }
+
+  /**
+   * Entrada alinhada: sobe de 0 a 1 em potência constante a partir de `at` (relógio do AudioContext).
+   * Ainda carregando, sobe quando o play() resolver (a partir dele, se `at` já passou).
+   */
+  enterAt(at: number, duration: number): void {
+    if (this.dead) return
+    if (this.status !== 'playing') {
+      this.pendingEntry = { at, duration }
+      return
+    }
+    this.pendingEntry = null
+    rampWithAt('equalPower', this.fadeGain.gain, 1, duration, this.ctx.currentTime, at)
+  }
+
+  /** Velocidade do <audio> (empurrão da entrada alinhada); o tom fica. */
+  setRate(rate: number): void { if (!this.dead) this.deck.setRate(rate) }
 
   pause(): void {
     if (this.dead) return
@@ -295,20 +334,21 @@ export class CueChannel {
     this.hooks.onChange(this)
   }
 
-  /** Fade-out e fim. Se já está em fade, só encurta (nunca alonga). */
-  fadeOut(duration: number, kind: FadeKind = 'manual', curve: RampCurve = 'linear'): void {
+  /** Fade-out e fim. Se já está em fade, só encurta (nunca alonga). Com `at`, a rampa só começa nesse instante. */
+  fadeOut(duration: number, kind: FadeKind = 'manual', curve: RampCurve = 'linear', at?: number): void {
     if (this.dead || this.status === 'stopping') return
     if (this.status === 'loading' || this.status === 'paused') {
       this.stop()
       return
     }
     const now = this.ctx.currentTime
-    const wanted = now + Math.max(duration, MICRO_FADE)
+    const from = Math.max(now, at ?? now)
+    const wanted = from + Math.max(duration, MICRO_FADE)
     if (this.status === 'fading' && this.fadeEndsAt <= wanted) {
       if (kind === 'manual') this.fadeKind = 'manual'
       return
     }
-    const end = rampWith(curve, this.fadeGain.gain, 0, duration, now)
+    const end = rampWithAt(curve, this.fadeGain.gain, 0, duration, now, from)
     this.fadeEndsAt = end
     this.fadeKind = kind === 'manual' || this.fadeKind === 'manual' ? 'manual' : 'auto'
     this.status = 'fading'
@@ -350,7 +390,7 @@ export class CueChannel {
     }
     // Emendar na próxima: avisa uma vez (no ponto do plano, se houver). Fade do operador (botão
     // Abaixar, Abaixar tudo, transição) cancela a emenda; o fade automático do fim do corte não.
-    if (!this.followFired && (this.status === 'playing' || this.fadeKind === 'auto')) {
+    if (!this.followFired && this.followable) {
       const due = followDue({ followSeconds: this.followSeconds, plan: this.followPlan, position, regionLength: region.length, remaining })
       if (due) {
         this.followFired = true

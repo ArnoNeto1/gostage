@@ -1,9 +1,10 @@
 import type { Cue, EqBands } from '../domain/types'
+import { AlignedEntry } from './alignedEntry'
 import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
 import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition } from './decisions'
-import type { FollowDue, FollowPlan } from './followPlan'
+import { isAlignedPlan, type FollowDue, type FollowPlan } from './followPlan'
 import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
 
 const standbyKey = (cue: Cue): string => `${cue.id}|${cue.assetId ?? ''}|${cue.trimIn}`
@@ -38,6 +39,8 @@ export interface FollowStart {
 export class CuePlayer {
   private readonly opts: CuePlayerOptions
   private readonly channels = new Map<string, CueChannel>()
+  /** Entradas alinhadas em andamento (na batida e corte na batida), um passo por vez no vigia. */
+  private readonly entries = new Set<AlignedEntry>()
   private standby: { key: string; channel: CueChannel } | null = null
   private readonly guard = createTriggerGuard(CUE_DEBOUNCE_MS)
   private readonly scratch = createChannelTiming()
@@ -87,6 +90,7 @@ export class CuePlayer {
    * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
    * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando; com o
    * plano da troca inteligente, a partir de `plan.startAt` (a pré-armada só serve se ele cai no Trim In).
+   * Na batida e no corte na batida, a entrada é alinhada (`alignEntry`).
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    */
@@ -106,6 +110,15 @@ export class CuePlayer {
         if (plan.others.kind === 'fixed') ch.fadeOut(plan.others.duration, 'manual', 'equalPower')
         else ch.fadeOut(ch.fadeOutDefault)
       }
+    }
+
+    if (follow?.plan && isAlignedPlan(follow.plan)) {
+      // Nunca a pré-armada: a próxima abre `preroll` s antes do ponto de entrada (sem passar do Trim In).
+      const aligned = this.createChannel(cue, Math.max(cue.trimIn, follow.plan.startAt - follow.plan.preroll))
+      this.channels.set(aligned.id, aligned)
+      this.alignEntry(aligned, follow, follow.plan)
+      this.opts.onChange()
+      return aligned.id
     }
 
     let channel: CueChannel
@@ -194,6 +207,14 @@ export class CuePlayer {
         console.error('[GoStage] watchdog', err)
       }
     }
+    for (const entry of this.entries) {
+      try {
+        if (entry.tick(now)) this.entries.delete(entry)
+      } catch (err) {
+        this.entries.delete(entry)
+        console.error('[GoStage] entrada alinhada', err)
+      }
+    }
   }
 
   activeCount(): number {
@@ -213,6 +234,7 @@ export class CuePlayer {
   }
 
   dispose(): void {
+    this.entries.clear()
     for (const ch of this.channels.values()) ch.dispose()
     this.channels.clear()
     this.disposeStandby()
@@ -230,6 +252,24 @@ export class CuePlayer {
       startAt,
       hooks: this.hooks,
     })
+  }
+
+  /**
+   * Na batida e corte na batida: a próxima fica aberta e parada; a AlignedEntry a começa muda na hora
+   * dela, alinha e a faz subir no ponto da troca, junto com a descida da que sai (que não abaixa agora).
+   * O PARAR TUDO e o Abaixar tudo atingem as duas como sempre, e a entrada termina sozinha.
+   */
+  private alignEntry(channel: CueChannel, follow: FollowStart, plan: FollowPlan): void {
+    const from = this.channels.get(follow.from)
+    if (!from) {
+      // Sem a faixa que sai: a próxima entra já, com a troca do plano.
+      channel.startHeld()
+      channel.enterAt(this.opts.ctx.currentTime, follow.crossfade)
+      return
+    }
+    // Pré-carga sem tocar; se falhar, o start() tenta de novo e avisa.
+    channel.prepare().catch(() => undefined)
+    this.entries.add(new AlignedEntry(from, channel, plan))
   }
 
   private forget(ch: CueChannel): void {

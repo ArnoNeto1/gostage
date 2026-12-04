@@ -97,6 +97,11 @@ export class SegmentDeck {
     return this.current ? this.current.el.play() : Promise.resolve()
   }
 
+  /** Velocidade do segmento principal (empurrão da entrada alinhada); o tom fica (preservesPitch padrão). */
+  setRate(rate: number): void {
+    if (this.current && !this.disposed && Number.isFinite(rate) && rate > 0) this.current.el.playbackRate = rate
+  }
+
   /** Seek no segmento principal: micro-fade, busca, micro-fade de volta. Se ocupado, fica na fila. */
   seek(position: number): void {
     const segment = this.current

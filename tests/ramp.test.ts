@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { FADER_RAMP, MICRO_FADE } from '../src/audio/constants'
-import { primeParam, rampEqualPower, rampTo, scheduleEndRamp, type RampableParam } from '../src/audio/ramp'
+import { primeParam, rampEqualPower, rampTo, rampWith, rampWithAt, scheduleEndRamp, type RampableParam } from '../src/audio/ramp'
 
 type Call = { op: 'cancel' | 'set' | 'ramp'; value?: number; time: number }
 
@@ -99,6 +99,34 @@ describe('rampEqualPower (transição cruzada sem queda de volume)', () => {
       { op: 'set', value: 0.4, time: 3 },
     ])
     expect(end).toBeCloseTo(3 + MICRO_FADE)
+  })
+})
+
+describe('rampWithAt (rampa que começa num instante marcado: a troca na batida)', () => {
+  it('até o instante, o ganho fica parado no valor de agora; então a rampa pedida, a partir dele', () => {
+    const param = new FakeParam(1)
+    const end = rampWithAt('equalPower', param, 0, 2, 10, 10.04)
+    expect(param.calls.slice(0, 4)).toEqual([
+      { op: 'cancel', time: 10 },
+      { op: 'set', value: 1, time: 10 },
+      { op: 'cancel', time: 10.04 },
+      { op: 'set', value: 1, time: 10.04 },
+    ])
+    const ramps = param.calls.slice(4)
+    expect(ramps).toHaveLength(16)
+    expect(ramps[0].time).toBeCloseTo(10.04 + 2 / 16, 9)
+    expect(ramps[15]).toEqual({ op: 'ramp', value: 0, time: 12.04 })
+    expect(end).toBe(12.04)
+  })
+
+  it('instante que já passou (ou inválido): a rampa começa agora, como rampWith', () => {
+    const late = new FakeParam(0)
+    const expected = new FakeParam(0)
+    expect(rampWithAt('linear', late, 1, 0.5, 10, 9.9)).toBe(rampWith('linear', expected, 1, 0.5, 10))
+    expect(late.calls).toEqual(expected.calls)
+    const invalid = new FakeParam(0)
+    rampWithAt('linear', invalid, 1, 0.5, 10, Number.NaN)
+    expect(invalid.calls).toEqual(expected.calls)
   })
 })
 
