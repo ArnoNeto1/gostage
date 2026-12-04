@@ -1,6 +1,6 @@
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { CornerRightDown, ListMusic, Plus, Redo2, RotateCcw, Undo2 } from 'lucide-react'
+import { CornerRightDown, ListMusic, Plus, Redo2, RotateCcw, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { redoEdit, undoEdit } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
@@ -29,7 +29,6 @@ export function CueListPanel() {
   const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
   const assets = useProjectStore((s) => s.assets)
   const live = useUiStore((s) => s.mode === 'live')
-  const chip = useProjectStore((s) => (s.project ? sequenceBadge(s.project.settings) : null))
   const selectedId = useUiStore((s) => s.selectedCueId)
   const listRef = useRef<HTMLOListElement>(null)
   const dragDepth = useRef(0)
@@ -116,16 +115,11 @@ export function CueListPanel() {
         </h2>
         {/* Em tela estreita o resumo vira dica do título: os botões cabem na mesma linha. */}
         <span className="hidden text-sm text-dim xl:inline">{summary}</span>
-        {chip && (
-          <span className="flex items-center gap-1 rounded bg-go/15 px-1.5 py-0.5 text-xs font-medium text-go">
-            <CornerRightDown size={12} aria-hidden />
-            {chip}
-          </span>
-        )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!live && <UndoRedoButtons />}
           {!live && <ResetPlayedButton />}
-          {!live && <SequenceButton />}
+          {/* O botão mostra o estado; no ao vivo ele só aparece ligado, para desligar. */}
+          <SequenceControls live={live} />
           <PrintButton />
           {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
@@ -241,15 +235,36 @@ function EmptyState({ live, progress, onFiles }: { live: boolean; progress: stri
   )
 }
 
-function SequenceButton() {
+/**
+ * "Tocar em sequência" liga a emenda de todas as faixas; ligado, o botão fica verde e vira "Desligar
+ * sequência" (as duas mudanças entram no Desfazer). No ao vivo ele só aparece ligado, para desligar:
+ * ligar fica no modo edição, junto da engrenagem dos ajustes (segundos, troca e "Aplicar a todas").
+ */
+function SequenceControls({ live }: { live: boolean }) {
+  const on = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
+  const badge = useProjectStore((s) => (s.project ? sequenceBadge(s.project.settings) : null))
+  if (live && !on) return null
+  const toggle = (): void => {
+    const settings = useProjectStore.getState().project?.settings
+    if (settings) useProjectStore.getState().updateSettings({ sequenceFollow: !settings.sequenceFollow })
+  }
   return (
-    <TextButton
-      icon={<CornerRightDown size={16} aria-hidden />}
-      title="Sequência do roteiro: faixas emendando uma na outra, com os mesmos ajustes"
-      compactBelow="2xl"
-      onClick={() => useUiStore.getState().openDialog('sequence')}
-    >
-      Sequência
-    </TextButton>
+    <div className="flex items-center gap-1">
+      <TextButton
+        icon={<CornerRightDown size={16} aria-hidden />}
+        tone={on ? 'go' : 'neutral'}
+        pressed={on}
+        title={on && badge ? `${badge}: toda faixa emenda na próxima. Clique para desligar.` : 'Toda faixa emenda na próxima com os mesmos ajustes'}
+        compactBelow="xl"
+        onClick={toggle}
+      >
+        {on ? 'Desligar sequência' : 'Tocar em sequência'}
+      </TextButton>
+      {!live && (
+        <IconButton label="Ajustes da sequência" onClick={() => useUiStore.getState().openDialog('sequence')}>
+          <SlidersHorizontal size={16} aria-hidden />
+        </IconButton>
+      )}
+    </div>
   )
 }

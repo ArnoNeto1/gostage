@@ -2,7 +2,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
-import { withEffectiveFollow } from '../domain/sequence'
+import { effectiveFollow, withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -76,6 +76,10 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   const index = list.findIndex((c) => c.id === fromCueId)
   const next = index >= 0 ? list[index + 1] : undefined
   if (!next || useUiStore.getState().selectedCueId !== next.id) return false
+  // A emenda vale pelo ajuste de agora: "Desligar sequência" (ou desligar a emenda da faixa) com ela
+  // tocando cancela a emenda dela, embora o motor tenha guardado o ajuste de quando ela começou.
+  const settings = useProjectStore.getState().project?.settings
+  if (settings && !effectiveFollow(list[index], settings).autoFollow) return false
   const plan = due.plan?.nextCueId === next.id ? due.plan : null
   if (plan && isAlignedPlan(plan) && next.assetId) {
     return engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null

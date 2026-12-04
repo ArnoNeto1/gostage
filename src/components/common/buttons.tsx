@@ -62,15 +62,18 @@ interface TextButtonProps {
    * para o cabeçalho caber numa linha; o texto (em `children`) vira o nome do botão e a dica.
    */
   compactBelow?: CompactBelow
+  /** Botão de liga/desliga: `true`/`false` vira aria-pressed (a cor vem do `tone`). */
+  pressed?: boolean
 }
 
-export function TextButton({ onClick, children, tone = 'neutral', icon, disabled, title, compactBelow }: TextButtonProps) {
+export function TextButton({ onClick, children, tone = 'neutral', icon, disabled, title, compactBelow, pressed }: TextButtonProps) {
   const name = compactBelow && typeof children === 'string' ? children : undefined
   return (
     <button
       type="button"
       title={title ?? name}
       aria-label={name}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
       className={`flex h-9 items-center gap-1.5 rounded-md border px-3 text-sm font-semibold transition-colors ${DISABLED} ${TONE[tone]}`}

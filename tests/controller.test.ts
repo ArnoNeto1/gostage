@@ -37,10 +37,11 @@ beforeEach(() => {
   })
   vi.spyOn(engine, 'armCue').mockImplementation(() => undefined)
   vi.spyOn(engine, 'notice').mockImplementation(() => undefined)
+  // As faixas emendam: o motor só avisa a emenda de faixa com a opção ligada (ou pela sequência).
   loadCues([
-    createCue({ id: 'a', name: 'A', assetId: 'x' }),
-    createCue({ id: 'b', name: 'B', assetId: 'x' }),
-    createCue({ id: 'c', name: 'C', assetId: 'x' }),
+    createCue({ id: 'a', name: 'A', assetId: 'x', autoFollow: true }),
+    createCue({ id: 'b', name: 'B', assetId: 'x', autoFollow: true }),
+    createCue({ id: 'c', name: 'C', assetId: 'x', autoFollow: true }),
   ])
   useUiStore.setState({ selectedCueId: 'a', mode: 'live' })
 })
@@ -94,6 +95,27 @@ describe('GO', () => {
   })
 })
 
+describe('Desligar a sequência com a faixa tocando', () => {
+  const plain = (crossfade: number): FollowDue => ({ crossfade, plan: null })
+
+  it('a faixa sem emenda própria não emenda mais: o aviso que o motor guardou de quando ela começou é ignorado', () => {
+    useProjectStore.getState().updateCue('a', { autoFollow: false })
+    useProjectStore.getState().updateSettings({ sequenceFollow: true })
+    useUiStore.setState({ selectedCueId: 'b' })
+    useProjectStore.getState().updateSettings({ sequenceFollow: false }) // o operador desligou no meio da faixa
+    expect(controller.followNext('a', 'ch-a', plain(6))).toBe(false)
+    expect(played).toEqual([])
+    expect(selected()).toBe('b')
+  })
+
+  it('a faixa com emenda própria continua emendando', () => {
+    useProjectStore.getState().updateCue('a', { autoFollow: true })
+    useUiStore.setState({ selectedCueId: 'b' })
+    expect(controller.followNext('a', 'ch-a', plain(6))).toBe(true)
+    expect(played).toEqual(['B'])
+  })
+})
+
 describe('Emendar na próxima', () => {
   /** Aviso da emenda de hoje (sem plano): a troca dura `crossfade`. */
   const plain = (crossfade: number): FollowDue => ({ crossfade, plan: null })
@@ -118,7 +140,7 @@ describe('Emendar na próxima', () => {
 
   it('plano feito para outra faixa (a próxima mudou depois dele): a próxima de agora entra sem plano', () => {
     loadCues([
-      createCue({ id: 'a', name: 'A', assetId: 'x' }),
+      createCue({ id: 'a', name: 'A', assetId: 'x', autoFollow: true }),
       createCue({ id: 'c', name: 'C', assetId: 'x' }),
       createCue({ id: 'b', name: 'B', assetId: 'x' }),
     ])
@@ -341,6 +363,7 @@ describe('roteiro que emenda (chave do evento)', () => {
   })
 
   it('com a chave desligada, o motor recebe a própria faixa, igual', () => {
+    useProjectStore.getState().updateCue('a', { autoFollow: false })
     const cue = useProjectStore.getState().project!.cues[0]
     controller.go()
     expect(calls()[0]).toBe(cue)
