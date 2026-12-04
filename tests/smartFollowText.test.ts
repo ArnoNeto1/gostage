@@ -68,11 +68,19 @@ describe('describeRhythm', () => {
   })
 
   describe('por janelas de 30 s (passo de 15 s)', () => {
-    /** Batidas no andamento `bpmAt(t)` de 0,5 s até `to`, no quadro de 20 ms do modelo; tempo forte a cada 4. */
-    function tempoTrack(bpmAt: (t: number) => number, to: number): AssetRhythm {
+    /**
+     * Batidas no andamento `bpmAt(t)` de 0,5 s até `to`, no quadro de 20 ms do modelo; tempo forte a cada 4.
+     * Em `half` (s), o modelo marca só uma batida em cada duas (e mede a metade do andamento).
+     */
+    function tempoTrack(bpmAt: (t: number) => number, to: number, half: [number, number] = [0, 0]): AssetRhythm {
       const beats: number[] = []
-      for (let t = 0.5; t <= to; t += 60 / bpmAt(t)) beats.push(Math.round(t / 0.02) * 0.02)
-      const downbeats = beats.filter((_, i) => i % 4 === 0)
+      const downbeats: number[] = []
+      for (let t = 0.5, k = 0; t <= to; t += 60 / bpmAt(t), k++) {
+        if (k % 2 === 1 && t >= half[0] && t < half[1]) continue
+        const marked = Math.round(t / 0.02) * 0.02
+        beats.push(marked)
+        if (k % 4 === 0) downbeats.push(marked)
+      }
       return { status: 'analyzed', version: 1, beats: Float32Array.from(beats), downbeats: Float32Array.from(downbeats), strength: new Uint8Array(beats.length).fill(255) }
     }
 
@@ -83,6 +91,16 @@ describe('describeRhythm', () => {
 
     it('andamento que vai de 100 a 110 BPM: a faixa dos BPM das janelas', () => {
       expect(describeRhythm(tempoTrack((t) => 100 + (10 * t) / 180, 179.5), 180)).toBe('101–109 BPM, compasso de 4.')
+    })
+
+    it('janelas a 70 e a 140 BPM (o modelo marca uma batida em cada duas): o BPM na oitava da mediana', () => {
+      // 140 BPM; de 90 s em diante, só as batidas pares: 6 janelas a 140 e 5 a 70.
+      expect(describeRhythm(tempoTrack(() => 140, 179.5, [90, 180]), 180)).toBe('140 BPM, compasso de 4.')
+    })
+
+    it('a oitava dobrada não esconde o andamento que varia de verdade: de 150 a 155 BPM, a faixa', () => {
+      // De 149,5 a 155,9 BPM em 180 s; de 60 a 120 s, só as batidas pares (as janelas dali medem ~76).
+      expect(describeRhythm(tempoTrack((t) => 149.5 + (6.4 * t) / 180, 179.5, [60, 120]), 180)).toBe('150–155 BPM, compasso de 4.')
     })
 
     it('batida firme em ao menos metade das janelas; em menos, o pulso, com compasso irregular', () => {

@@ -107,9 +107,25 @@ function commonBar(bars: number[]): number {
 }
 
 /**
- * A batida de uma faixa analisada, pelas janelas: com batida firme em ao menos metade delas, o BPM (a
- * mediana, ou a faixa do menor ao maior se variam mais que 3%) e o compasso mais comum delas; senão, com
- * pulso em alguma, a mediana do BPM dessas; senão, sem batida clara.
+ * Os BPM das janelas na oitava da mediana deles (× 2 ou ÷ 2 até ficar entre mediana/√2 e mediana·√2): a
+ * janela em que o modelo marca uma batida em cada duas mede a metade do andamento, e não outro andamento.
+ */
+function sameOctave(bpms: number[]): number[] {
+  const reference = median(bpms)
+  if (!(reference > 0) || !Number.isFinite(reference)) return bpms
+  return bpms.map((bpm) => {
+    if (!(bpm > 0) || !Number.isFinite(bpm)) return bpm
+    let folded = bpm
+    while (folded < reference / Math.SQRT2) folded *= 2
+    while (folded > reference * Math.SQRT2) folded /= 2
+    return folded
+  })
+}
+
+/**
+ * A batida de uma faixa analisada, pelas janelas, com os BPM delas na mesma oitava: com batida firme em ao
+ * menos metade delas, o BPM (a mediana, ou a faixa do menor ao maior se variam mais que 3%) e o compasso
+ * mais comum delas; senão, com pulso em alguma, a mediana do BPM dessas; senão, sem batida clara.
  */
 function describeAnalyzed(rhythm: AnalyzedRhythm, duration: number): string {
   const windows = trackWindows(rhythm, duration)
@@ -121,7 +137,7 @@ function describeAnalyzed(rhythm: AnalyzedRhythm, duration: number): string {
     if (m.confidence === 'beat' && m.beatsPerBar !== null) firm.push({ bpm: m.bpm, bar: m.beatsPerBar })
   }
   if (firm.length > 0 && 2 * firm.length >= windows.length) {
-    const bpms = firm.map((w) => w.bpm)
+    const bpms = sameOctave(firm.map((w) => w.bpm))
     const bar = commonBar(firm.map((w) => w.bar))
     const low = Math.min(...bpms)
     const high = Math.max(...bpms)
@@ -129,7 +145,7 @@ function describeAnalyzed(rhythm: AnalyzedRhythm, duration: number): string {
     return `${Math.round(low)}–${Math.round(high)} BPM, compasso de ${bar}.`
   }
   if (pulsing.length === 0) return 'Sem batida clara.'
-  return `${Math.round(median(pulsing))} BPM, compasso irregular.`
+  return `${Math.round(median(sameOctave(pulsing)))} BPM, compasso irregular.`
 }
 
 /**
