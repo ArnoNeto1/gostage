@@ -30,6 +30,7 @@ import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { FollowMarker } from './FollowMarker'
 import { useSeekDrag } from './useSeekDrag'
 import { canStep, stepVolume } from './volumeStep'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
@@ -304,6 +305,7 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
             style={{ transform: 'scaleX(0)' }}
           />
         </div>
+        <FollowMarker channelId={channel.id} />
         {seek.preview && (
           <div
             aria-hidden

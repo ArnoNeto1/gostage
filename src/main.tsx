@@ -6,6 +6,7 @@ import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
 import { installDropGuard } from './app/dropGuard'
 import { hotkeyContext, installHotkeys } from './app/hotkeys'
+import { startSmartFollowSync } from './app/smartFollowSync'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
 import { startAutosave } from './persistence/autosave'
@@ -25,6 +26,7 @@ connectEngineToStores()
 startAutosave()
 controller.startSelectionSync()
 controller.startAutoFollow()
+startSmartFollowSync()
 // Mede o volume das faixas em segundo plano (só no modo edição, com tudo em silêncio).
 startLoudnessQueue()
 // Analisa as batidas para a troca inteligente, depois da medição (só no app de Windows, no modo

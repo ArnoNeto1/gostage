@@ -1,0 +1,135 @@
+import { create } from 'zustand'
+import { AudioEngine } from '../audio/AudioEngine'
+import type { FollowPlan } from '../audio/followPlan'
+import { planTransition, type TransitionSide } from '../audio/transition/planTransition'
+import { createChannelTiming, type ChannelInfo } from '../audio/types'
+import type { AssetMeta, Cue } from '../domain/types'
+import { useRhythmQueue } from '../services/rhythmQueue'
+import { usePlaybackStore } from '../store/playbackStore'
+import { useProjectStore } from '../store/projectStore'
+import { useUiStore } from '../store/uiStore'
+
+// Planos do "Emendar inteligente" das faixas que estão tocando: para cada canal ativo, refaz o plano da
+// troca com a próxima do roteiro e entrega ao motor só quando ele muda. Roda só em eventos discretos
+// (canais, seleção, roteiro, áudios, fila de ritmo), nunca por frame.
+
+/** Planos entregues ao motor: id do canal → plano (a barra do canal mostra onde a troca começa). */
+export const useSmartFollow = create<{ plans: Record<string, FollowPlan> }>()(() => ({ plans: {} }))
+
+const ACTIVE: ReadonlySet<ChannelInfo['status']> = new Set(['loading', 'playing', 'paused', 'fading'])
+/** Folga para comparar o Trim com a duração (s). */
+const TRIM_EPSILON = 0.001
+
+/** Um lado da troca a partir do que a faixa tem marcado (Trim In/Out) e da análise do áudio. */
+export function transitionSide(cue: Cue, meta: AssetMeta | undefined): TransitionSide {
+  return {
+    cueId: cue.id,
+    rhythm: meta?.rhythm,
+    waveform: meta?.waveform,
+    regionStart: cue.trimIn,
+    regionEnd: cue.trimOut ?? meta?.duration ?? 0,
+    trimmedIn: cue.trimIn > 0,
+    trimmedOut: cue.trimOut !== null,
+    tag: cue.tag,
+  }
+}
+
+const samePlan = (a: FollowPlan | null, b: FollowPlan | null): boolean =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.kind === b.kind &&
+    a.exitAt === b.exitAt &&
+    a.crossfade === b.crossfade &&
+    a.startAt === b.startAt &&
+    a.preroll === b.preroll &&
+    a.nextCueId === b.nextCueId)
+
+/**
+ * O plano de um canal que toca. A região de A é a que o canal já tem (um canal que toca não pega mudanças
+ * de Trim); B ainda não tocou e vale pelos Trims da faixa. `null` = emenda comum.
+ */
+function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTiming>): FollowPlan | null {
+  const project = useProjectStore.getState()
+  const cues = project.project?.cues ?? []
+  const index = cues.findIndex((c) => c.id === channel.cueId)
+  const a = cues[index]
+  const b = index >= 0 ? cues[index + 1] : undefined
+  if (!a || !b) return null
+  if (!a.autoFollow || !a.smartFollow || a.loop || a.tag === 'hino') return null
+  if (!b.assetId || useUiStore.getState().selectedCueId !== b.id) return null
+  if (!AudioEngine.get().readChannelTiming(channel.id, timing)) return null
+  const { regionStart, regionEnd } = timing
+  if (!Number.isFinite(regionStart) || !Number.isFinite(regionEnd) || regionEnd <= regionStart) return null
+  const metaA = a.assetId ? project.assets[a.assetId] : undefined
+  const sideA: TransitionSide = {
+    ...transitionSide(a, metaA),
+    regionStart,
+    regionEnd,
+    trimmedIn: regionStart > TRIM_EPSILON,
+    trimmedOut: regionEnd < (metaA?.duration ?? 0) - TRIM_EPSILON,
+  }
+  return planTransition(sideA, transitionSide(b, project.assets[b.assetId]), a.autoFollowSeconds).plan
+}
+
+/** Liga a sincronização dos planos aos canais que tocam. Retorna a função que desliga. */
+export function startSmartFollowSync(): () => void {
+  const timing = createChannelTiming()
+  /** O último plano entregue ao motor por canal (`null` = entregue "sem plano"). */
+  const delivered = new Map<string, FollowPlan | null>()
+
+  const sync = (): void => {
+    const engine = AudioEngine.get()
+    const unavailable = useRhythmQueue.getState().unavailable !== null
+    const active = usePlaybackStore.getState().engine.channels.filter((c) => ACTIVE.has(c.status))
+    const alive = new Set(active.map((c) => c.id))
+    for (const id of delivered.keys()) if (!alive.has(id)) delivered.delete(id)
+    const plans: Record<string, FollowPlan> = {}
+    for (const channel of active) {
+      const plan = unavailable ? null : planFor(channel, timing)
+      if (plan) plans[channel.id] = plan
+      // Sem plano e nada entregue antes: o canal já está sem plano, não há o que limpar.
+      const before = delivered.has(channel.id) ? delivered.get(channel.id)! : null
+      if (samePlan(before, plan)) continue
+      delivered.set(channel.id, plan)
+      engine.setFollowPlan(channel.id, plan)
+    }
+    const current = useSmartFollow.getState().plans
+    const ids = Object.keys(plans)
+    if (ids.length !== Object.keys(current).length || ids.some((id) => current[id] !== plans[id])) {
+      useSmartFollow.setState({ plans }, true)
+    }
+  }
+
+  let last = snapshot()
+  const onChange = (): void => {
+    const now = snapshot()
+    if (now.every((value, i) => value === last[i])) return
+    last = now
+    sync()
+  }
+  const unsubscribe = [
+    usePlaybackStore.subscribe(onChange),
+    useUiStore.subscribe(onChange),
+    useProjectStore.subscribe(onChange),
+    useRhythmQueue.subscribe(onChange),
+  ]
+  sync()
+  return () => {
+    for (const off of unsubscribe) off()
+    useSmartFollow.setState({ plans: {} }, true)
+  }
+}
+
+/** O que, ao mudar, pede um novo cálculo (todos valores discretos: nada por frame). */
+function snapshot(): unknown[] {
+  const project = useProjectStore.getState()
+  return [
+    usePlaybackStore.getState().engine.channels,
+    useUiStore.getState().selectedCueId,
+    project.project?.cues,
+    project.project?.settings,
+    project.assets,
+    useRhythmQueue.getState().unavailable,
+  ]
+}

@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
-import { BEATS_CREDIT, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
+import { transitionSide } from '../../app/smartFollowSync'
+import { planTransition } from '../../audio/transition/planTransition'
+import { BEATS_CREDIT, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
 import type { Cue } from '../../domain/types'
 import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
 import { desktopSeparationHost, insideDesktopApp } from '../../services/separationHost'
@@ -32,6 +34,12 @@ export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Pa
   const line = (assetId: string | null, rhythm: typeof own, missing: string): string =>
     assetId === null ? missing : current === assetId ? 'Analisando as batidas…' : describeRhythm(rhythm?.rhythm, rhythm?.duration ?? 0)
 
+  // Com as duas análises prontas, a linha da próxima diz o que a troca vai fazer (a mesma conta do plano).
+  const nextLine =
+    next !== null && nextId !== null && own?.rhythm && following?.rhythm
+      ? describePlan(planTransition(transitionSide(cue, own), transitionSide(next, following), cue.autoFollowSeconds).summary)
+      : null
+
   return (
     <div className="flex flex-col gap-1.5">
       <SwitchField
@@ -48,7 +56,7 @@ export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Pa
           <p>
             {next === null
               ? 'Não há próxima faixa no roteiro.'
-              : `Próxima (${next.name.trim() || 'sem nome'}): ${line(nextId, following, 'A próxima faixa não tem áudio.')}`}
+              : `Próxima (${next.name.trim() || 'sem nome'}): ${nextLine ?? line(nextId, following, 'A próxima faixa não tem áudio.')}`}
           </p>
         </div>
       )}
