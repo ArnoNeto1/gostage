@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { phaseDownbeats, snapToGrid, steadyWindow, windowMetrics } from '../src/audio/transition/rhythmWindow'
+import { phaseDownbeats, snapToGrid, steadyWindow, votePeriod, windowMetrics } from '../src/audio/transition/rhythmWindow'
 import type { AnalyzedRhythm } from '../src/domain/rhythm'
 import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import { gridRhythm } from './rhythmFixtures'
@@ -28,6 +28,79 @@ function run(from: number, to: number, period: number, isDown: (i: number, t: nu
   }
   return { beats, downs }
 }
+
+/** PRNG determinístico (mulberry32): o mesmo `seed` dá sempre a mesma sequência em [0, 1). */
+function random(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/**
+ * O voto de antes (e53cda0): cada intervalo contra todos, O(n²), mais a linha do piso de n1 (25% dos
+ * intervalos). Referência para o voto pelos valores distintos.
+ */
+function referenceVote(intervals: number[]): number {
+  let best: { c: number; n1: number; score: number } | null = null
+  for (const c of intervals) {
+    let n1 = 0
+    let n2 = 0
+    for (const d of intervals) {
+      if (Math.abs(d - c) <= 0.08 * c) n1++
+      else if (Math.abs(d - 2 * c) <= 0.08 * 2 * c) n2++
+    }
+    const score = n1 + n2
+    if (n1 < 0.25 * intervals.length) continue
+    if (!best || score > best.score || (score === best.score && n1 > best.n1)) best = { c, n1, score }
+  }
+  if (!best) return 0
+  const c = best.c
+  const close = intervals.filter((d) => Math.abs(d - c) <= 0.08 * c)
+  return close.reduce((x, y) => x + y, 0) / close.length
+}
+
+/** Intervalos variados: batidas do modelo (Float32, 20 ms) com ruído, puladas, extras, espúrias, ruído puro e empates. */
+function votingCases(): number[][] {
+  const cases: number[][] = [[], [0.5], [0.5, 0.5], [0, 0, 0.5], [1, 2], [2, 1], [0.5, 0.25, 0.25, 0.5], [0.25, 0.5, 0.5, 0.25]]
+  for (let seed = 1; seed <= 40; seed++) {
+    const next = random(seed)
+    const period = 0.3 + next() * 0.9
+    const count = 20 + Math.floor(next() * 300)
+    const times: number[] = []
+    for (let t = 0.5 + next() * 3; times.length < count; t += period) {
+      const roll = next()
+      if (roll < 0.15 * (seed % 4)) continue // batida pulada
+      times.push(t + (next() - 0.5) * 0.06)
+      if (roll > 0.97) times.push(t + period / 2) // batida extra no meio
+      if (roll > 0.94 && roll <= 0.97) times.push(t + 0.08) // espúria colada
+    }
+    const model = Float32Array.from(times.map((t) => Math.round(t / 0.02) * 0.02).sort((x, y) => x - y))
+    const intervals: number[] = []
+    for (let k = 1; k < model.length; k++) intervals.push((model[k] ?? 0) - (model[k - 1] ?? 0))
+    cases.push(intervals)
+    cases.push(Array.from({ length: 5 + seed * 3 }, () => 0.1 + next() * 1.5))
+  }
+  return cases
+}
+
+describe('votePeriod', () => {
+  it('pelos valores distintos dá o mesmo período que o voto intervalo a intervalo, também nos empates', () => {
+    for (const intervals of votingCases()) expect(votePeriod(intervals)).toBe(referenceVote(intervals))
+  })
+
+  it('uma batida extra no meio não ganha o voto: o candidato precisa de 25% dos intervalos perto dele (n1)', () => {
+    // 120 BPM com uma batida extra no meio de dois tempos: 0,25 s teria n1 = 2 e n2 = 58.
+    const intervals = [...Array<number>(29).fill(0.5), 0.25, 0.25, ...Array<number>(29).fill(0.5)]
+    expect(votePeriod(intervals)).toBe(0.5)
+    // Nenhum valor com 25% dos intervalos perto dele: sem período.
+    expect(votePeriod([0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.7])).toBe(0)
+  })
+})
 
 describe('windowMetrics', () => {
   it('120 BPM em 4/4 vira beat (bpm 120, 4, 2 s)', () => {
@@ -172,6 +245,18 @@ describe('windowMetrics', () => {
       expect(m.beatsPerBar).toBe(4)
     })
 
+    it('uma batida extra no meio de dois tempos não vira metade do período (120 e 90 BPM)', () => {
+      for (const bpm of [120, 90]) {
+        const period = 60 / bpm
+        const { beats, downs } = run(0.5, 30.5, period, (i) => i % 4 === 0)
+        // Exatamente no meio; o modelo a marca no quadro de 20 ms mais perto.
+        const extra = (beats[30] ?? 0) + period / 2
+        const m = windowMetrics(rhythmOf([...beats, extra].sort((x, y) => x - y), downs), 0, 31)
+        expect(m.confidence, `${bpm} BPM`).toBe('beat')
+        expect(Math.abs((m.bpm ?? 0) - bpm), `${bpm} BPM`).toBeLessThan(0.5)
+      }
+    })
+
     it('pausa na introdução: as batidas depois da pausa ficam a 15 ms da grade', () => {
       const after = run(5.8, 25.01, 0.5, (i) => i % 4 === 0)
       const beats = [1, 1.5, 2, 2.5, ...after.beats]
@@ -200,6 +285,13 @@ describe('windowMetrics', () => {
       expect(w.to).toBeLessThanOrEqual(22)
       expect(w.metrics.steadyTo).not.toBeNull()
       expect(w.metrics.steadyTo ?? 99).toBeLessThanOrEqual(20.1)
+    })
+
+    it('final mais lento: uma batida que cai na grade por acaso no meio dele não estende o trecho firme', () => {
+      // Em [8, 22], depois de 19,78 s: 20,0 (fora), 20,5 (fora), 21,0 (fora), 21,5 (na grade), 22,0 (fora).
+      const m = windowMetrics(slowEnd(), 8, 22)
+      expect(m.confidence).toBe('beat')
+      expect(m.steadyTo ?? 99).toBeLessThanOrEqual(19.8)
     })
 
     it('fase dos tempos fortes muda no meio: a janela toda dá pulse, o fim dá beat 4', () => {

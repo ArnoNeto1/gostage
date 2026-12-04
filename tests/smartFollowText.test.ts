@@ -67,6 +67,46 @@ describe('describeRhythm', () => {
     expect(describeRhythm(analyzed(124, 4, 10), 60)).toBe('Sem batida clara.')
   })
 
+  describe('por janelas de 30 s (passo de 15 s)', () => {
+    /** Batidas no andamento `bpmAt(t)` de 0,5 s até `to`, no quadro de 20 ms do modelo; tempo forte a cada 4. */
+    function tempoTrack(bpmAt: (t: number) => number, to: number): AssetRhythm {
+      const beats: number[] = []
+      for (let t = 0.5; t <= to; t += 60 / bpmAt(t)) beats.push(Math.round(t / 0.02) * 0.02)
+      const downbeats = beats.filter((_, i) => i % 4 === 0)
+      return { status: 'analyzed', version: 1, beats: Float32Array.from(beats), downbeats: Float32Array.from(downbeats), strength: new Uint8Array(beats.length).fill(255) }
+    }
+
+    it('andamento que oscila 0,4% (a música inteira não cabe numa reta só): o BPM das janelas', () => {
+      const wobble = tempoTrack((t) => 186 * (1 + 0.004 * Math.sin((2 * Math.PI * t) / 120)), 179.5)
+      expect(describeRhythm(wobble, 180)).toBe('186 BPM, compasso de 4.')
+    })
+
+    it('andamento que vai de 100 a 110 BPM: a faixa dos BPM das janelas', () => {
+      expect(describeRhythm(tempoTrack((t) => 100 + (10 * t) / 180, 179.5), 180)).toBe('101–109 BPM, compasso de 4.')
+    })
+
+    it('batida firme em ao menos metade das janelas; em menos, o pulso, com compasso irregular', () => {
+      // Batida só de 0,5 a 31 s: firme em [0, 30] e [15, 45].
+      const intro = tempoTrack(() => 120, 31)
+      expect(describeRhythm(intro, 75)).toBe('120 BPM, compasso de 4.')
+      expect(describeRhythm(intro, 90)).toBe('120 BPM, compasso irregular.')
+    })
+
+    it('faixa com menos de 30 s: uma janela só, a faixa toda', () => {
+      expect(describeRhythm(tempoTrack(() => 124, 19.5), 20)).toBe('124 BPM, compasso de 4.')
+    })
+
+    it('guarda a descrição por análise: a mesma análise, com a mesma duração, não é medida de novo', () => {
+      // O editor descreve a faixa a cada render. Uma análise não muda depois de pronta (a nova é outro
+      // objeto); enfraquecer as batidas aqui só mostra que a segunda chamada não refez a conta.
+      const rhythm = tempoTrack(() => 124, 59.5)
+      expect(describeRhythm(rhythm, 60)).toBe('124 BPM, compasso de 4.')
+      if (rhythm.status === 'analyzed') rhythm.strength.fill(10)
+      expect(describeRhythm(rhythm, 60)).toBe('124 BPM, compasso de 4.')
+      expect(describeRhythm(rhythm, 61)).toBe('Sem batida clara.')
+    })
+  })
+
   it('o crédito do modelo', () => {
     expect(BEATS_CREDIT).toBe('Batidas por IA no próprio computador, sem internet: modelo Beat This!, da Universidade Johannes Kepler de Linz, licença MIT.')
   })

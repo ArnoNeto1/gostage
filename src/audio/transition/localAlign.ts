@@ -19,8 +19,14 @@ import {
 export const MAX_TEMPO_DIFF = 0.08
 /** Na velocidade normal, as batidas se afastam: até isto (s) no fim da troca, a próxima não iguala o andamento. */
 export const DRIFT_BUDGET = 0.03
-/** Trecho firme: nenhuma batida a mais que isto (s) da grade local... */
+/** Trecho firme: as batidas a até isto (s) da grade local... */
 const MAX_RESIDUAL = 0.04
+/**
+ * ...menos esta quantidade de batidas, que podem ir até este outro limite (s): a batida de uma balada de
+ * piano, cordas ou voz vem medida com ruído (20–30 ms), e uma só fora dos 40 ms não faz o trecho oscilar...
+ */
+const NOISY_BEATS = 1
+const MAX_NOISY_RESIDUAL = 0.07
 /** ...e sem pausa: no máximo isto de tempos entre duas batidas (uma batida pulada passa). */
 const MAX_GAP_BEATS = 2.2
 /** O trecho de B vai deste tempo (s) antes do tempo forte até este depois do fim da troca em B. */
@@ -74,9 +80,13 @@ export type LocalAlign =
 
 const UNSTEADY: LocalAlign = { kind: 'cut', reason: 'unsteady' }
 
-/** Trecho firme: tem grade local, nenhuma batida a mais de 40 ms dela e nenhuma pausa (até 2,2 tempos). */
+/**
+ * Trecho firme: tem grade local, as batidas a até 40 ms dela (no máximo uma entre 40 e 70 ms, nenhuma além)
+ * e nenhuma pausa (até 2,2 tempos).
+ */
 export function isSteady(local: LocalGrid | null): local is LocalGrid {
-  return local !== null && local.maxResidual <= MAX_RESIDUAL && local.maxGapBeats <= MAX_GAP_BEATS
+  if (local === null || local.maxGapBeats > MAX_GAP_BEATS || local.maxResidual > MAX_NOISY_RESIDUAL) return false
+  return local.residuals.filter((residual) => residual > MAX_RESIDUAL).length <= NOISY_BEATS
 }
 
 /**

@@ -1,8 +1,15 @@
+import type { AnalyzedRhythm } from '../../domain/rhythm'
 import type { AssetRhythm, TagId } from '../../domain/types'
 import type { PlanSummary } from './planTransition'
-import { windowMetrics } from './rhythmWindow'
+import { median, windowMetrics, type WindowMetrics } from './rhythmWindow'
 
 // Textos da "Troca inteligente" no editor da faixa (funções puras, testadas em tests/smartFollowText.test.ts).
+
+/** A faixa é descrita por janelas deste tamanho (s), uma a cada este passo (s). */
+const TRACK_WINDOW = 30
+const TRACK_STEP = 15
+/** Andamentos das janelas que ficam dentro desta razão (maior/menor) contam como um andamento só. */
+const SAME_TEMPO_RATIO = 1.03
 
 export const BEATS_CREDIT = 'Batidas por IA no próprio computador, sem internet: modelo Beat This!, da Universidade Johannes Kepler de Linz, licença MIT.'
 
@@ -71,13 +78,74 @@ export function describePlan(summary: PlanSummary): string {
   }
 }
 
+/**
+ * As medidas da faixa em janelas de 30 s, uma a cada 15 s; a última acaba no fim da faixa. Com menos de
+ * 30 s (ou duração inválida), uma janela só, a faixa toda. Uma reta só para a música inteira reprovaria
+ * a batida de quem não toca no metrônomo.
+ */
+function trackWindows(rhythm: AnalyzedRhythm, duration: number): WindowMetrics[] {
+  if (!(duration > TRACK_WINDOW) || !Number.isFinite(duration)) return [windowMetrics(rhythm, 0, duration)]
+  const windows: WindowMetrics[] = []
+  let from = 0
+  for (; from + TRACK_WINDOW <= duration; from += TRACK_STEP) windows.push(windowMetrics(rhythm, from, from + TRACK_WINDOW))
+  if (from - TRACK_STEP + TRACK_WINDOW < duration) windows.push(windowMetrics(rhythm, duration - TRACK_WINDOW, duration))
+  return windows
+}
+
+/** O compasso mais comum das janelas (no empate, o maior). */
+function commonBar(bars: number[]): number {
+  let best = 0
+  let bestCount = 0
+  for (const bar of [4, 3, 2]) {
+    const count = bars.filter((b) => b === bar).length
+    if (count > bestCount) {
+      best = bar
+      bestCount = count
+    }
+  }
+  return best
+}
+
+/**
+ * A batida de uma faixa analisada, pelas janelas: com batida firme em ao menos metade delas, o BPM (a
+ * mediana, ou a faixa do menor ao maior se variam mais que 3%) e o compasso mais comum delas; senão, com
+ * pulso em alguma, a mediana do BPM dessas; senão, sem batida clara.
+ */
+function describeAnalyzed(rhythm: AnalyzedRhythm, duration: number): string {
+  const windows = trackWindows(rhythm, duration)
+  const firm: { bpm: number; bar: number }[] = []
+  const pulsing: number[] = []
+  for (const m of windows) {
+    if (m.bpm === null || m.confidence === 'none') continue
+    pulsing.push(m.bpm)
+    if (m.confidence === 'beat' && m.beatsPerBar !== null) firm.push({ bpm: m.bpm, bar: m.beatsPerBar })
+  }
+  if (firm.length > 0 && 2 * firm.length >= windows.length) {
+    const bpms = firm.map((w) => w.bpm)
+    const bar = commonBar(firm.map((w) => w.bar))
+    const low = Math.min(...bpms)
+    const high = Math.max(...bpms)
+    if (high / low <= SAME_TEMPO_RATIO) return `${Math.round(median(bpms))} BPM, compasso de ${bar}.`
+    return `${Math.round(low)}–${Math.round(high)} BPM, compasso de ${bar}.`
+  }
+  if (pulsing.length === 0) return 'Sem batida clara.'
+  return `${Math.round(median(pulsing))} BPM, compasso irregular.`
+}
+
+/**
+ * A descrição já feita de cada análise (com a duração usada). O editor descreve as faixas a cada render
+ * (cada tecla no nome, cada passo de slider); uma análise não muda depois de pronta (a nova é outro objeto).
+ */
+const described = new WeakMap<AnalyzedRhythm, { duration: number; text: string }>()
+
 /** A situação da análise das batidas de uma faixa, em uma frase. */
 export function describeRhythm(rhythm: AssetRhythm | null | undefined, duration: number): string {
   if (!rhythm) return 'Esperando a análise das batidas (roda no modo edição, com tudo em silêncio).'
   if (rhythm.status === 'skipped') return 'Longa demais para a análise das batidas.'
   if (rhythm.status === 'failed') return 'Não deu para analisar as batidas desta música.'
-  const m = windowMetrics(rhythm, 0, duration)
-  if (m.confidence === 'none' || m.bpm === null) return 'Sem batida clara.'
-  const bpm = Math.round(m.bpm)
-  return m.confidence === 'beat' && m.beatsPerBar ? `${bpm} BPM, compasso de ${m.beatsPerBar}.` : `${bpm} BPM, compasso irregular.`
+  const cached = described.get(rhythm)
+  if (cached !== undefined && cached.duration === duration) return cached.text
+  const text = describeAnalyzed(rhythm, duration)
+  described.set(rhythm, { duration, text })
+  return text
 }

@@ -91,10 +91,16 @@ describe('localGrid', () => {
     expect(local?.maxResidual).toBeLessThan(0.001)
   })
 
-  it('uma batida a 60 ms da grade deixa o trecho instável', () => {
-    const local = localGrid(inFours(run(0.5, 119.5, 0.5).map((t) => (t === 4.5 ? 4.56 : t))), 1, 9)
-    expect(local?.maxResidual).toBeGreaterThan(0.04)
-    expect(isSteady(local)).toBe(false)
+  it('uma batida a 60 ms da grade passa (medida com ruído); duas a mais de 40 ms, ou uma a mais de 70 ms, não', () => {
+    const moved = (shifts: Record<number, number>) => localGrid(inFours(run(0.5, 119.5, 0.5).map((t) => shifts[t] ?? t)), 1, 9)
+    const one = moved({ 4.5: 4.56 })
+    expect(one?.maxResidual).toBeGreaterThan(0.04)
+    expect(one?.maxResidual).toBeLessThanOrEqual(0.07)
+    expect(isSteady(one)).toBe(true)
+    expect(isSteady(moved({ 4.5: 4.56, 6.5: 6.56 }))).toBe(false)
+    const far = moved({ 4.5: 4.6 })
+    expect(far?.maxResidual).toBeGreaterThan(0.07)
+    expect(isSteady(far)).toBe(false)
   })
 
   it('isSteady(null) é falso', () => {
@@ -161,7 +167,8 @@ describe('localAlign: saída de A', () => {
   })
 
   it('A fora da grade já no primeiro compasso: corte, sem trecho firme', () => {
-    const a = inFours(run(0.5, 119.5, 0.5).map((t) => (t === 97 ? 97.06 : t)))
+    // A batida de 97 s a 100 ms da grade (uma só a até 70 ms passaria como ruído de medida).
+    const a = inFours(run(0.5, 119.5, 0.5).map((t) => (t === 97 ? 97.1 : t)))
     expect(localAlign(exit(a), entry(B120), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
   })
 

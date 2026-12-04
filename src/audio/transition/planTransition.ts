@@ -138,8 +138,8 @@ function firmBeat(metrics: WindowMetrics): FirmBeat | null {
  * hoje, ou o fim do trecho firme menos N s). `null` sem tempo forte entre `from` e `latest`.
  */
 function beatExit(a: Analysis, from: number, latest: number, beat: FirmBeat, metrics: WindowMetrics): number | null {
-  const rhythm = { ...a.rhythm, downbeats: phaseDownbeats(a.rhythm, metrics) }
-  const exit = phraseExit(rhythm, a.waveform, from, latest, latest, beat.barSeconds)
+  // Candidatos na fase da janela; os compassos contam dos tempos fortes do modelo (phrases.ts).
+  const exit = phraseExit(a.rhythm, a.waveform, from, latest, latest, beat.barSeconds, phaseDownbeats(a.rhythm, metrics))
   if (exit === null) return null
   const snapped = snapToGrid(exit, beat.grid)
   // A grade pode levar o tempo forte uns ms para depois do limite: aí vale o do compasso anterior.
@@ -229,7 +229,8 @@ export function planTransition(
   followSeconds: number,
   aligned: boolean = ALIGNED_ENTRY,
 ): { plan: FollowPlan | null; summary: PlanSummary } {
-  if (a.tag === 'hino') return plain('hymn')
+  // O hino toca sempre inteiro: não sai antes do fim nem entra num tempo forte, acelerado ou freado.
+  if (a.tag === 'hino' || b.tag === 'hino') return plain('hymn')
   const analysisA = analysisOf(a)
   if (analysisA === 'pending') return plain('pending-a')
   if (analysisA === 'failed') return plain('failed-a')
@@ -293,8 +294,9 @@ export function planTransition(
   }
 
   // Suave na frase: no fim de frase de A (com batida) ou numa pausa, sem alinhar as batidas.
-  const phraseRhythm = { ...analysisA.rhythm, downbeats: phaseDownbeats(analysisA.rhythm, metricsA) }
-  const phraseEnd = beatA ? phraseExit(phraseRhythm, analysisA.waveform, windowStart, todayPoint, todayPoint, beatA.barSeconds) : null
+  const phraseEnd = beatA
+    ? phraseExit(analysisA.rhythm, analysisA.waveform, windowStart, todayPoint, todayPoint, beatA.barSeconds, phaseDownbeats(analysisA.rhythm, metricsA))
+    : null
   const exitAt = phraseEnd ?? pauseNear(analysisA.waveform, windowStart, todayPoint, todayPoint)
   if (exitAt === null) return plain('no-exit', metricsA.bpm, metricsB.bpm)
   const reason: PlanReason = clearA && clearB ? 'unaligned' : clearA ? 'no-beat-b' : clearB ? 'no-beat-a' : 'no-beat-both'

@@ -24,6 +24,14 @@ describe('phraseExit', () => {
     // 1 + 16k: 17, 33, 49...; os múltiplos de 8 contados de 0,0 seriam 16, 32...
     expect(phraseExit(spurious, wf, 30, 36, 31, 2)).toBeCloseTo(33, 3)
   })
+  it('candidatos filtrados (só os da fase): os compassos contam dos tempos fortes do modelo', () => {
+    const wf = waveformOf(120, [{ to: 120, db: -12 }])
+    // Contados do primeiro candidato (42 s), 58 s cairia em 8 compassos; do primeiro tempo forte (0 s), 56 s em 28.
+    const late = rhythm.downbeats.filter((d) => d >= 42)
+    expect(phraseExit(rhythm, wf, 50, 62, 51, 2, late)).toBeCloseTo(56, 3)
+    // Só os candidatos valem: sem 56 s, nenhum cai em múltiplo de 4 compassos e vence o mais perto do alvo.
+    expect(phraseExit(rhythm, wf, 50, 62, 51, 2, late.filter((d) => d !== 56))).toBeCloseTo(50, 3)
+  })
   it('sem tempo forte na janela dá null', () => {
     const wf = waveformOf(120, [{ to: 120, db: -12 }])
     expect(phraseExit(rhythm, wf, 200, 300, 250, 2)).toBeNull()

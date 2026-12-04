@@ -154,6 +154,36 @@ describe('planTransition: troca de um compasso lento (todo trecho local com ao m
   })
 })
 
+describe('planTransition: balada com batida medida com ruído', () => {
+  /** PRNG determinístico (mulberry32) e ruído gaussiano (Box-Muller) sobre ele. */
+  function gaussian(seed: number): () => number {
+    let a = seed >>> 0
+    const next = (): number => {
+      a = (a + 0x6d2b79f5) >>> 0
+      let t = a
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    return () => Math.sqrt(-2 * Math.log(Math.max(1e-12, next()))) * Math.cos(2 * Math.PI * next())
+  }
+
+  /** 60 BPM em 4/4, cada batida medida com ruído de 20 ms (desvio-padrão) e marcada no quadro de 20 ms. */
+  function ballad(seed: number): AnalyzedRhythm {
+    const noise = gaussian(seed)
+    const beats = run(0.5, DURATION - 0.5, 1).map((t) => t + 0.02 * noise())
+    return rhythmOf(beats, beats.filter((_, i) => i % 4 === 0))
+  }
+
+  it('60 BPM com ruído de 20 ms: na batida com N = 6, 8 e 12 (uma batida entre 40 e 70 ms da grade passa)', () => {
+    // Com estas sementes, cada trecho de entrada nos 8 s do começo de B tem uma batida a mais de 40 ms da grade
+    // local: com 40 ms para todas, nenhum tempo forte servia e a troca virava corte de 0,75 s.
+    for (const n of [6, 8, 12]) {
+      expect(planChecked(track('a', ballad(6)), track('b', ballad(106)), n).summary, `N = ${n}`).toMatchObject({ kind: 'beat', reason: 'match' })
+    }
+  })
+})
+
 describe('finish: as invariantes do plano', () => {
   const a = rock('a', 120)
   const b = rock('b', 120)

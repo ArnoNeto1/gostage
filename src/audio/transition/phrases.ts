@@ -10,7 +10,12 @@ const TIE_DB = 0.5
 const BONUS_8 = 3
 const BONUS_4 = 1.5
 
-/** Melhor tempo forte de `from` a `to` para sair da faixa, perto de `target`; `null` sem tempo forte. */
+/**
+ * Melhor tempo forte de `from` a `to` para sair da faixa, perto de `target`; `null` sem tempo forte. Os
+ * candidatos vêm de `downbeats` (padrão: os tempos fortes do modelo; o planejador passa só os da fase da
+ * janela do fim), mas os compassos contam sempre dos tempos fortes do modelo: o filtro da fase, estendido
+ * para longe da janela, tiraria o começo da música e mudaria a âncora.
+ */
 export function phraseExit(
   rhythm: AnalyzedRhythm,
   waveform: AssetWaveform,
@@ -18,9 +23,10 @@ export function phraseExit(
   to: number,
   target: number,
   barSeconds: number,
+  downbeats: Float32Array = rhythm.downbeats,
 ): number | null {
   const candidates: number[] = []
-  for (const d of rhythm.downbeats) if (d >= from && d <= to) candidates.push(d)
+  for (const d of downbeats) if (d >= from && d <= to) candidates.push(d)
   if (candidates.length === 0) return null
   // Compassos contados do primeiro tempo forte na música (batidas espúrias podem cair no silêncio inicial).
   const musicBegin = musicStart(waveform, 0, waveform.duration) - 0.05

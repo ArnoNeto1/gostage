@@ -131,6 +131,26 @@ describe('planTransition: trecho firme perto da troca', () => {
   })
 })
 
+describe('planTransition: fim de frase contado do começo da música', () => {
+  // A apressada nos primeiros 50 s (0,505 s por batida), depois a 120 BPM; tempo forte a cada 4 batidas.
+  // A grade da janela do fim, estendida para trás, tira da fase os tempos fortes de antes de ~27 s. A
+  // contagem dos compassos parte do primeiro tempo forte da música (0,5 s): o compasso 48 (múltiplo de 8)
+  // começa em 97 s. Contada do primeiro tempo forte que passou no filtro, a saída iria para 107 s.
+  const beats: number[] = []
+  for (let k = 0; k < 239; k++) beats.push(k < 100 ? 0.5 + 0.505 * k : 50.495 + 0.5 * (k - 99))
+  const quantized = beats.map((t) => Math.round(t / 0.02) * 0.02)
+  const rushed = rhythmOf(quantized, quantized.filter((_, k) => k % 4 === 0))
+
+  it('na batida e na frase, a saída cai no compasso 48, como na 0.7.3', () => {
+    const beat = planChecked(side('a', rushed, waveformOf(DURATION, STEADY)), rock('b', 120))
+    expect(beat.summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(beat.plan?.exitAt).toBeCloseTo(97, 2)
+    const phrase = planChecked(side('a', rushed, waveformOf(DURATION, STEADY)), piano('b'))
+    expect(phrase.summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
+    expect(phrase.plan?.exitAt).toBeCloseTo(97, 2)
+  })
+})
+
 describe('planTransition: andamento igualado (a próxima acompanha até 8%)', () => {
   it('133 → 140 em 4/4: na batida, a próxima a 133/140 (toca a 133 BPM na troca), em compassos inteiros até N', () => {
     const { plan, summary } = planChecked(rock('a', 133), rock('b', 140))
@@ -246,6 +266,15 @@ describe('planTransition: emenda comum', () => {
     const plainHymn = { kind: 'plain', reason: 'hymn', bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 }
     expect(planChecked(hymn, rock('b', 120)).summary).toEqual(plainHymn)
     expect(planChecked({ ...hymn, rhythm: null }, rock('b', 120)).summary.reason).toBe('hymn')
+  })
+
+  it('a próxima marcada como hino também: emenda comum, do começo dela e no andamento dela', () => {
+    // A 112 → hino a 120 (7%): na batida, o hino entraria num tempo forte, acelerado ou freado.
+    const plainHymn = { kind: 'plain', reason: 'hymn', bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 }
+    for (const bpmA of [112, 120]) {
+      expect(planChecked(rock('a', bpmA), rock('b', 120, 4, STEADY, { tag: 'hino' })).summary).toEqual(plainHymn)
+    }
+    expect(planChecked(rock('a', 120), { ...rock('b', 120), tag: 'hino', rhythm: null }).summary.reason).toBe('hymn')
   })
 
   it('análise pendente em A ou em B: ritmo ou forma de onda faltando', () => {
