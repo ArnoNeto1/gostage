@@ -9,7 +9,21 @@ import { useRhythmQueue } from '../src/services/rhythmQueue'
 import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
+import { planTransition } from '../src/audio/transition/planTransition'
 import { gridRhythm, waveformOf } from './rhythmFixtures'
+
+// Permite fazer o planejador falhar para um lado A específico (identificado pelo regionStart).
+const planner = vi.hoisted(() => ({ failAtRegionStart: null as number | null }))
+vi.mock('../src/audio/transition/planTransition', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../src/audio/transition/planTransition')>()
+  return {
+    ...original,
+    planTransition: vi.fn((...args: Parameters<typeof original.planTransition>) => {
+      if (planner.failAtRegionStart !== null && args[0].regionStart === planner.failAtRegionStart) throw new Error('boom')
+      return original.planTransition(...args)
+    }),
+  }
+})
 
 const engine = AudioEngine.get()
 const DURATION = 120
@@ -61,6 +75,8 @@ beforeEach(() => {
     Object.assign(out, { position: 20, elapsed: 20, remaining: 100, length: DURATION, regionStart: 0, regionEnd: DURATION })
     return true
   })
+  planner.failAtRegionStart = null
+  vi.mocked(planTransition).mockClear()
   useRhythmQueue.setState({ unavailable: null })
   useProjectStore.setState({
     project: { ...createProject('Teste'), cues: [smart(), next(), createCue({ id: 'c', assetId: 'y' })] },
@@ -155,6 +171,85 @@ describe('smartFollowSync', () => {
     vi.spyOn(engine, 'readChannelTiming').mockReturnValue(false)
     setChannels([channel('loading')])
     expect(setPlan).not.toHaveBeenCalled()
+    // Quando a região fica medida (loading -> playing), o plano chega.
+    vi.spyOn(engine, 'readChannelTiming').mockImplementation((_id, out) => {
+      Object.assign(out, { regionStart: 0, regionEnd: DURATION })
+      return true
+    })
+    setChannels([channel('playing')])
+    expect(setPlan).toHaveBeenCalledTimes(1)
+    expect(lastPlan()).toMatchObject({ nextCueId: 'b' })
+  })
+
+  it('mexer em settings (fader mestre) não refaz nem reentrega planos', () => {
+    setChannels([channel()])
+    const plans = useSmartFollow.getState().plans
+    const calls = vi.mocked(planTransition).mock.calls.length
+    const project = useProjectStore.getState().project!
+    useProjectStore.setState({ project: { ...project, settings: { ...project.settings, masterVolume: 0.5 } } })
+    expect(vi.mocked(planTransition).mock.calls.length).toBe(calls)
+    expect(setPlan).toHaveBeenCalledTimes(1)
+    expect(useSmartFollow.getState().plans).toBe(plans)
+  })
+
+  it('só volume/nível do canal mudou: não recalcula', () => {
+    setChannels([channel()])
+    const plans = useSmartFollow.getState().plans
+    const calls = vi.mocked(planTransition).mock.calls.length
+    setChannels([{ ...channel(), volume: 0.3 }])
+    expect(vi.mocked(planTransition).mock.calls.length).toBe(calls)
+    expect(useSmartFollow.getState().plans).toBe(plans)
+    // mudança real ainda entrega
+    useUiStore.setState({ selectedCueId: 'c' })
+    expect(lastPlan()).toBeNull()
+  })
+
+  it('recalculo sem mudança de plano mantém o mesmo objeto de plans', () => {
+    setChannels([channel()])
+    const plans = useSmartFollow.getState().plans
+    const first = plans['ch-a']
+    // Muda o projeto de forma que não altera o plano (cue C).
+    setCues([smart(), next(), createCue({ id: 'c', assetId: 'y', name: 'outro' })])
+    expect(useSmartFollow.getState().plans).toBe(plans)
+    expect(useSmartFollow.getState().plans['ch-a']).toBe(first)
+  })
+
+  it('canal com Repetir ligado fica sem plano; desligar traz o plano de volta', () => {
+    setChannels([channel()])
+    expect(lastPlan()).not.toBeNull()
+    setChannels([{ ...channel(), loop: true }])
+    expect(lastPlan()).toBeNull()
+    expect(useSmartFollow.getState().plans['ch-a']).toBeUndefined()
+    setChannels([{ ...channel(), loop: false }])
+    expect(lastPlan()).toMatchObject({ nextCueId: 'b' })
+    expect(useSmartFollow.getState().plans['ch-a']).toBeDefined()
+  })
+
+  it('planejador que lança: não propaga, canal fica sem plano e o outro recebe o seu', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(engine, 'readChannelTiming').mockImplementation((id, out) => {
+      Object.assign(out, { regionStart: id === 'ch-bad' ? 7 : 0, regionEnd: DURATION })
+      return true
+    })
+    planner.failAtRegionStart = 7
+    expect(() => setChannels([channel(), { ...channel(), id: 'ch-bad' }])).not.toThrow()
+    const plans = useSmartFollow.getState().plans
+    expect(plans['ch-a']).toBeDefined()
+    expect(plans['ch-bad']).toBeUndefined()
+    expect(setPlan.mock.calls.some((c: unknown[]) => c[0] === 'ch-a' && c[1] !== null)).toBe(true)
+    expect(setPlan.mock.calls.some((c: unknown[]) => c[0] === 'ch-bad')).toBe(false)
+    expect(error).toHaveBeenCalledTimes(1)
+  })
+
+  it('planejador que passa a lançar depois de entregue: entrega null', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    setChannels([channel()])
+    expect(lastPlan()).not.toBeNull()
+    planner.failAtRegionStart = 0
+    useUiStore.setState({ selectedCueId: 'c' })
+    useUiStore.setState({ selectedCueId: 'b' })
+    expect(lastPlan()).toBeNull()
+    expect(useSmartFollow.getState().plans['ch-a']).toBeUndefined()
   })
 
   it('hino e loop ficam sem plano', () => {

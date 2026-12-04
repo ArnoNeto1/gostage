@@ -35,10 +35,15 @@ export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Pa
     assetId === null ? missing : current === assetId ? 'Analisando as batidas…' : describeRhythm(rhythm?.rhythm, rhythm?.duration ?? 0)
 
   // Com as duas análises prontas, a linha da próxima diz o que a troca vai fazer (a mesma conta do plano).
-  const nextLine =
-    next !== null && nextId !== null && own?.rhythm && following?.rhythm
-      ? describePlan(planTransition(transitionSide(cue, own), transitionSide(next, following), cue.autoFollowSeconds).summary)
-      : null
+  // Se o planejador falhar, cai no texto de quando não há plano (o editor não pode quebrar).
+  let nextLine: string | null = null
+  if (next !== null && nextId !== null && own?.rhythm && following?.rhythm) {
+    try {
+      nextLine = describePlan(planTransition(transitionSide(cue, own), transitionSide(next, following), cue.autoFollowSeconds).summary)
+    } catch (error) {
+      console.error('[SmartFollowField] falha ao descrever a troca', error)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-1.5">

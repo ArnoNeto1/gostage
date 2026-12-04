@@ -56,7 +56,8 @@ function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTi
   const a = cues[index]
   const b = index >= 0 ? cues[index + 1] : undefined
   if (!a || !b) return null
-  if (!a.autoFollow || !a.smartFollow || a.loop || a.tag === 'hino') return null
+  // "Repetir" do canal (além do da faixa): em loop o motor não emenda, então não há plano.
+  if (channel.loop || !a.autoFollow || !a.smartFollow || a.loop || a.tag === 'hino') return null
   if (!b.assetId || useUiStore.getState().selectedCueId !== b.id) return null
   if (!AudioEngine.get().readChannelTiming(channel.id, timing)) return null
   const { regionStart, regionEnd } = timing
@@ -84,17 +85,29 @@ export function startSmartFollowSync(): () => void {
     const active = usePlaybackStore.getState().engine.channels.filter((c) => ACTIVE.has(c.status))
     const alive = new Set(active.map((c) => c.id))
     for (const id of delivered.keys()) if (!alive.has(id)) delivered.delete(id)
+    const current = useSmartFollow.getState().plans
     const plans: Record<string, FollowPlan> = {}
     for (const channel of active) {
-      const plan = unavailable ? null : planFor(channel, timing)
-      if (plan) plans[channel.id] = plan
+      let plan: FollowPlan | null = null
+      if (!unavailable) {
+        try {
+          plan = planFor(channel, timing)
+        } catch (error) {
+          // Defensivo: uma falha do planejador não pode derrubar os outros assinantes das stores.
+          console.error(`[smartFollowSync] falha ao planejar a troca do canal ${channel.id} (faixa ${channel.cueId})`, error)
+        }
+      }
       // Sem plano e nada entregue antes: o canal já está sem plano, não há o que limpar.
       const before = delivered.has(channel.id) ? delivered.get(channel.id)! : null
-      if (samePlan(before, plan)) continue
+      if (samePlan(before, plan)) {
+        // Mantém o objeto anterior: nada mudou para a barra do canal.
+        if (before) plans[channel.id] = before
+        continue
+      }
+      if (plan) plans[channel.id] = plan
       delivered.set(channel.id, plan)
       engine.setFollowPlan(channel.id, plan)
     }
-    const current = useSmartFollow.getState().plans
     const ids = Object.keys(plans)
     if (ids.length !== Object.keys(current).length || ids.some((id) => current[id] !== plans[id])) {
       useSmartFollow.setState({ plans }, true)
@@ -125,11 +138,21 @@ export function startSmartFollowSync(): () => void {
 function snapshot(): unknown[] {
   const project = useProjectStore.getState()
   return [
-    usePlaybackStore.getState().engine.channels,
+    channelsKey(),
     useUiStore.getState().selectedCueId,
     project.project?.cues,
-    project.project?.settings,
     project.assets,
     useRhythmQueue.getState().unavailable,
   ]
+}
+
+/**
+ * Só o que o plano de um canal usa dele: id, estado, faixa e Repetir. Volume, níveis, pads e entradas
+ * mudam a cada gesto no fader e não pedem recálculo (o array de canais é recriado a cada snapshot).
+ */
+function channelsKey(): string {
+  return usePlaybackStore
+    .getState()
+    .engine.channels.map((c) => `${c.id}|${c.status}|${c.cueId}|${c.loop ? 1 : 0}`)
+    .join(';')
 }
