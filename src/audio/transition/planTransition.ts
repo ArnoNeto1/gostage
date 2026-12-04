@@ -18,10 +18,10 @@ export const EXIT_WINDOW_SECONDS = 16
 const MIN_EXIT_OFFSET = 5
 /** O andamento de A é medido desde este tempo (s) antes da janela de saída até o fim. */
 const EXIT_METRICS_LEAD = 8
-/** O andamento de B é medido nos primeiros segundos depois do começo dela. */
+/** O andamento de B é medido nos primeiros segundos depois do começo dela (sem passar do fim da região). */
 const ENTRY_METRICS_SECONDS = 20
-/** B entra no primeiro tempo forte até este tempo (s) depois do começo dela. */
-const ENTRY_DOWNBEAT_SECONDS = 8
+/** Na batida, B entra no primeiro tempo forte (sem ele, na primeira batida) até este tempo (s) depois do começo dela. */
+const ENTRY_SEARCH_SECONDS = 8
 /** A mais curta que isto (s, até o fim musical) não escolhe o momento. */
 const MIN_LENGTH_A = 30
 /** B precisa tocar a troca (N s) e mais isto (s). */
@@ -133,15 +133,15 @@ function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat)
 
 /**
  * Entrada alinhada: o primeiro tempo forte de B até 8 s depois do começo dela (sem ele, a primeira
- * batida), levado à grade, sem passar para antes do Trim In. `null` sem nenhum ou fora da região.
+ * batida nesses 8 s), levado à grade, sem passar para antes do Trim In. Só vale até `latestStart`,
+ * para B ainda tocar a troca e mais 4 s; `null` sem isso.
  */
-function beatEntry(rhythm: AnalyzedRhythm, startBase: number, b: TransitionSide, beat: FirmBeat): number | null {
-  const first =
-    rhythm.downbeats.find((t) => t >= startBase && t <= startBase + ENTRY_DOWNBEAT_SECONDS) ??
-    rhythm.beats.find((t) => t >= startBase)
+function beatEntry(rhythm: AnalyzedRhythm, startBase: number, regionStart: number, latestStart: number, beat: FirmBeat): number | null {
+  const near = (t: number): boolean => t >= startBase && t <= startBase + ENTRY_SEARCH_SECONDS
+  const first = rhythm.downbeats.find(near) ?? rhythm.beats.find(near)
   if (first === undefined) return null
-  const at = Math.max(b.regionStart, snapToGrid(first, beat.grid))
-  return at < b.regionEnd ? at : null
+  const at = Math.max(regionStart, snapToGrid(first, beat.grid))
+  return at <= latestStart ? at : null
 }
 
 /**
@@ -170,7 +170,10 @@ function alignedKind(
   return { kind: 'beat', reason: 'match', crossfade: Math.min(bars * beatA.barSeconds, longest) }
 }
 
-/** Confere as invariantes do plano (nunca depois do ponto de hoje, sem NaN); fora delas, a emenda comum. */
+/**
+ * Confere as invariantes do plano (nunca depois do ponto de hoje, a próxima dura a troca, sem NaN);
+ * fora delas, a emenda comum.
+ */
 function finish(
   a: TransitionSide,
   b: TransitionSide,
@@ -188,7 +191,8 @@ function finish(
     crossfade > 0 &&
     exitAt + crossfade <= a.regionEnd &&
     startAt >= b.regionStart &&
-    startAt < b.regionEnd
+    startAt < b.regionEnd &&
+    startAt + crossfade <= b.regionEnd
   if (!valid) return plain('short', bpmA, bpmB)
   return { plan, summary: { kind: plan.kind, reason, bpmA, bpmB, secondsBeforeEnd: a.regionEnd - exitAt } }
 }
@@ -218,7 +222,7 @@ export function planTransition(
 
   const windowStart = Math.max(a.regionStart + MIN_EXIT_OFFSET, todayPoint - EXIT_WINDOW_SECONDS)
   const metricsA = windowMetrics(analysisA.rhythm, windowStart - EXIT_METRICS_LEAD, endA)
-  const metricsB = windowMetrics(analysisB.rhythm, startBase, startBase + ENTRY_METRICS_SECONDS)
+  const metricsB = windowMetrics(analysisB.rhythm, startBase, Math.min(startBase + ENTRY_METRICS_SECONDS, b.regionEnd))
   const beatA = firmBeat(metricsA)
   const beatB = firmBeat(metricsB)
   // Lado com batida clara onde a troca precisa dela (o fim de A, o começo de B).
@@ -226,7 +230,9 @@ export function planTransition(
   let clearB = beatB !== null
   if (aligned && beatA && beatB) {
     const exitAt = beatExit(analysisA, windowStart, todayPoint, beatA)
-    const startAt = beatEntry(analysisB.rhythm, startBase, b, beatB)
+    // Como na conta de `short`: depois de entrar, B toca a troca (N s) e mais 4 s.
+    const latestStart = b.regionEnd - (followSeconds + MIN_EXTRA_B)
+    const startAt = beatEntry(analysisB.rhythm, startBase, b.regionStart, latestStart, beatB)
     if (exitAt !== null && startAt !== null) {
       const choice = alignedKind(beatA, beatB, followSeconds, a.regionEnd - exitAt - END_MARGIN)
       const plan: FollowPlan = {
@@ -239,7 +245,7 @@ export function planTransition(
       }
       return finish(a, b, todayPoint, plan, choice.reason, beatA.bpm, beatB.bpm)
     }
-    // Sem tempo forte para sair (ou batida para entrar): na frase, como se aquele lado não tivesse batida.
+    // Sem tempo forte para sair, ou sem entrada que caiba em B: na frase, como se aquele lado não tivesse batida.
     clearA = exitAt !== null
     clearB = startAt !== null
   }

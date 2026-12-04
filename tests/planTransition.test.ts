@@ -91,6 +91,8 @@ function planChecked(a: TransitionSide, b: TransitionSide, n = N, aligned?: bool
   expect(plan.exitAt + plan.crossfade).toBeLessThanOrEqual(a.regionEnd)
   expect(plan.startAt).toBeGreaterThanOrEqual(b.regionStart)
   expect(plan.startAt).toBeLessThan(b.regionEnd)
+  // A próxima dura a troca inteira (sem buraco no fim da troca).
+  expect(plan.startAt + plan.crossfade).toBeLessThanOrEqual(b.regionEnd)
   expect(plan.preroll).toBe(plan.kind === 'phrase' ? 0 : PREROLL_SECONDS)
   expect(summary.secondsBeforeEnd).toBe(a.regionEnd - plan.exitAt)
   return result
@@ -284,6 +286,25 @@ describe('planTransition: saída e entrada', () => {
     expect(planChecked(rock('a', 120), b).plan?.startAt).toBeCloseTo(1, 6)
   })
 
+  it('sem tempo forte nem batida nos 8 s do começo, a próxima entra na frase', () => {
+    // Introdução sem pulso: a primeira batida vem 10 s depois do começo musical.
+    const b = side('b', gridRhythm({ bpm: 120, beatsPerBar: 4, from: 10, to: DURATION - 0.5 }), waveformOf(DURATION, STEADY))
+    const { plan, summary } = planChecked(rock('a', 120), b)
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
+    expect(plan?.startAt).toBe(0)
+  })
+
+  it('na batida, a próxima precisa durar a troca e mais 4 s depois de entrar: senão, na frase', () => {
+    // N = 12 e B de 16 s com o 1º tempo forte em 6,5 s: na batida, B tocaria de 6,5 a 16 s e acabaria
+    // 2,5 s antes do fim da troca (12 s). Na frase, B entra do começo e dura a troca inteira.
+    const beats = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0.5, to: 15.5 })
+    const downbeats = Float32Array.from([...beats.downbeats].filter((t) => t >= 6.5))
+    const b = side('b', { ...beats, downbeats }, waveformOf(16, STEADY))
+    const { plan, summary } = planChecked(rock('a', 120), b, 12)
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
+    expect(plan).toMatchObject({ startAt: 0, crossfade: 12 })
+  })
+
   it('o ponto de hoje conta do fim musical, sem a cauda em silêncio', () => {
     // A música acaba em 110 s: ponto de hoje em 102 s, e o respiro de 106 s fica fora da janela.
     const { plan } = planChecked(piano('a', breaths([98, 106], 110)), rock('b', 120))
@@ -326,6 +347,15 @@ describe('planTransition: análise estranha (sem exceção nem NaN)', () => {
     const { plan, summary } = planChecked(rock('a', 120), b)
     expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
     expect(plan?.startAt).toBe(0)
+  })
+
+  it('batidas da próxima depois do Trim Out não contam na medida dela', () => {
+    // Região de 14 s com só 7 batidas (0,5 a 3,5 s); depois do Trim Out, a música segue a 120 BPM.
+    const all = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0.5, to: DURATION - 0.5 })
+    const kept = (t: number): boolean => t <= 3.5 || t >= 14.5
+    const rhythm = rhythmOf([...all.beats].filter(kept), [...all.downbeats].filter(kept))
+    const b = side('b', rhythm, waveformOf(DURATION, STEADY), { regionEnd: 14, trimmedOut: true })
+    expect(planChecked(rock('a', 120), b).summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b', bpmB: null })
   })
 
   it('duração 0 ou números inválidos: emenda comum (curta)', () => {
