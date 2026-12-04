@@ -12,6 +12,7 @@ import { startAutosave } from './persistence/autosave'
 import { startAutoBackup } from './services/autoBackup'
 import { startLoudnessQueue } from './services/loudnessQueue'
 import { restoreLastSession } from './services/projectService'
+import { startRhythmQueue } from './services/rhythmQueue'
 import { isSeparationDecisionOpen } from './services/stemSeparation'
 import { loadMachinePreferences } from './services/session'
 import { connectEngineToStores } from './store/engineBridge'
@@ -26,6 +27,9 @@ controller.startSelectionSync()
 controller.startAutoFollow()
 // Mede o volume das faixas em segundo plano (só no modo edição, com tudo em silêncio).
 startLoudnessQueue()
+// Analisa as batidas para a troca inteligente, depois da medição (só no app de Windows, no modo
+// edição, com tudo em silêncio).
+startRhythmQueue()
 // Cópia de segurança automática na pasta escolhida (só no modo edição, com tudo em silêncio).
 startAutoBackup()
 installUnloadGuard()
