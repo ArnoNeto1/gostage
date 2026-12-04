@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as controller from '../src/app/controller'
 import { planMarkedPlay } from '../src/app/markedPlay'
 import { AudioEngine } from '../src/audio/AudioEngine'
@@ -59,7 +59,17 @@ describe('tocar juntas: a próxima do TOCAR', () => {
 describe('tocar juntas: a ação', () => {
   let played: Array<[string, string]> = []
 
+  // Relógio falso (como em controller.test.ts): a trava de 400 ms do TOCAR vale entre os testes.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date'] })
+  })
+
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   beforeEach(() => {
+    vi.advanceTimersByTime(10_000) // sai da janela anti-toque-duplo do teste anterior
     played = []
     const engine = AudioEngine.get()
     vi.spyOn(engine, 'playCue').mockImplementation((cue: Cue) => {
@@ -110,6 +120,36 @@ describe('tocar juntas: a ação', () => {
     expect(controller.playMarked()).toBe(true)
     expect(played.map(([name]) => name)).toEqual(['A', 'C'])
     expect(AudioEngine.get().notice).toHaveBeenCalledWith('warning', 'cue', '"D" não tem áudio e foi pulada', 'd')
+  })
+
+  it('um TOCAR logo depois do "Tocar juntas" não dispara por cima do grupo (mesma trava de 400 ms)', () => {
+    useUiStore.getState().toggleMarked('a')
+    useUiStore.getState().toggleMarked('b')
+    expect(controller.playMarked()).toBe(true)
+    vi.advanceTimersByTime(120)
+    expect(controller.go()).toBe(false)
+    expect(played.map(([name]) => name)).toEqual(['A', 'B'])
+  })
+
+  it('"Tocar juntas" logo depois de um TOCAR espera a trava e mantém as marcas', () => {
+    controller.go()
+    useUiStore.getState().toggleMarked('b')
+    useUiStore.getState().toggleMarked('c')
+    vi.advanceTimersByTime(120)
+    expect(controller.playMarked()).toBe(false)
+    expect(useUiStore.getState().markedCueIds).toEqual(['b', 'c'])
+  })
+
+  it('trocar de evento limpa as marcas', () => {
+    const stop = controller.startSelectionSync()
+    try {
+      useUiStore.getState().toggleMarked('a')
+      useUiStore.getState().toggleMarked('b')
+      useProjectStore.setState({ project: { ...createProject('Outro'), cues: roteiro() }, revision: 0 })
+      expect(useUiStore.getState().markedCueIds).toEqual([])
+    } finally {
+      stop()
+    }
   })
 
   it('marcar de novo desmarca, e "Desmarcar" limpa todas', () => {

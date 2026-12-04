@@ -97,6 +97,9 @@ export function playMarked(): boolean {
   const ui = useUiStore.getState()
   const plan = planMarkedPlay(currentCues(), new Set(ui.markedCueIds), ui.selectedCueId)
   if (plan.play.length === 0 && plan.skipped.length === 0) return false
+  // Mesma trava do TOCAR: um Espaço (ou o passador) logo depois não dispara a próxima por cima do
+  // grupo, e o grupo não sai por cima de um TOCAR recém-apertado. Na trava, as marcas ficam.
+  if (!goGuard('go')) return false
   for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
   let started = false
   for (const cue of plan.play) if (engine().playCue(cue) !== null) started = true
@@ -229,6 +232,8 @@ export function startSelectionSync(): () => void {
     if (state.project?.id !== prev.project?.id) {
       lastCues = currentCues()
       selectCue(lastCues.length > 0 ? lastCues[0].id : null)
+      // As marcas do "Tocar juntas" são só da tela: não atravessam a troca de evento.
+      useUiStore.getState().clearMarked()
       return
     }
     if (state.project?.cues !== prev.project?.cues) sync()

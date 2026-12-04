@@ -43,6 +43,10 @@ export function useSeekDrag(channelId: string, live: boolean) {
   }
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
+    if (event.button !== 0) return
+    // Todo aperto que começa na barra termina nela, mesmo sem arraste (ao vivo sem Alt): sem a captura,
+    // soltar fora da barra mandaria o clique para a linha, que trocaria a próxima do TOCAR.
+    event.currentTarget.setPointerCapture(event.pointerId)
     if (!canStartSeek(live, event.altKey, event.button)) return
     if (!AudioEngine.get().readChannelTiming(channelId, timing) || seekTarget(0, timing) === null) return
     event.stopPropagation()
