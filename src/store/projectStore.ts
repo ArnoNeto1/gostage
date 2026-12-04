@@ -3,7 +3,7 @@ import { PADS_PER_BANK, createCue, createPad } from '../domain/defaults'
 import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
 import { normalizeCue, normalizePad, normalizeSettings } from '../domain/validation'
 import { newId } from '../lib/ids'
-import { changedFields, cueEdit, padEdit, padRef, quoted, settingsEdit } from './editLabels'
+import { APPLY_FOLLOW_EDIT, changedFields, cueEdit, padEdit, padRef, quoted, settingsEdit } from './editLabels'
 import {
   EMPTY_HISTORY,
   applyContent,
@@ -57,6 +57,11 @@ export interface ProjectState {
   updatePad(id: string, patch: Partial<Pad>): void
   removePad(id: string): void
   updateSettings(patch: Partial<ProjectSettings>): void
+  /**
+   * Liga a emenda em todas as faixas, com os segundos e a troca inteligente do roteiro. Um passo de
+   * Desfazer. Devolve quantas faixas mudaram (0 = nada a fazer, sem passo).
+   */
+  applyFollowToAll(): number
 
   /** Desfaz a última edição. Devolve o nome dela, ou `null` se não havia o que desfazer. */
   undo(): string | null
@@ -295,6 +300,18 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const changed = changedFields(current, next)
       if (changed.length === 0) return
       mutate((p) => ({ ...p, settings: next }), settingsEdit(changed, current, next))
+    },
+
+    applyFollowToAll: () => {
+      const project = get().project
+      if (!project) return 0
+      const { sequenceFollowSeconds: autoFollowSeconds, sequenceSmartFollow: smartFollow } = project.settings
+      const target = { autoFollow: true, autoFollowSeconds, smartFollow }
+      const cues = project.cues.map((c) => normalizeCue({ ...c, ...target }))
+      const changedCount = cues.filter((c, i) => changedFields(project.cues[i], c).length > 0).length
+      if (changedCount === 0) return 0
+      mutate((p) => ({ ...p, cues }), APPLY_FOLLOW_EDIT)
+      return changedCount
     },
 
     undo: () => travel(undoStep),

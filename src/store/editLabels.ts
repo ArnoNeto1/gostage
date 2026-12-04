@@ -30,6 +30,7 @@ const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'loopCrossfade',
   'eq',
   'masterEq',
+  'sequenceFollowSeconds',
 ])
 
 /** Campos com várias faixas (os equalizadores): cada faixa (Graves, Médios, Agudos) é um controle. */
@@ -100,6 +101,16 @@ export function padEdit(pad: Pad, changed: ReadonlyArray<keyof Pad>): EditInfo {
   return { label: `${verbFor(changed)} efeito ${padRef(pad)}`, key: groupKey(`efeito:${pad.id}`, changed) }
 }
 
+/** Nome do passo quando só o roteiro em sequência mudou; os demais ajustes são "Ajustes do evento". */
+const SEQUENCE_LABELS: Readonly<Partial<Record<keyof ProjectSettings, string>>> = {
+  sequenceFollow: 'Tocar o roteiro em sequência',
+  sequenceFollowSeconds: 'Segundos da emenda do roteiro',
+  sequenceSmartFollow: 'Troca inteligente do roteiro',
+}
+
+/** Aplicar a emenda do roteiro a todas as faixas (um passo só). */
+export const APPLY_FOLLOW_EDIT: EditInfo = { label: 'Emendar todas as faixas' }
+
 /** Ajustes do evento. O volume Geral é operação ao vivo, não edição: sozinho, não vira passo (`null`). */
 export function settingsEdit(
   changed: ReadonlyArray<keyof ProjectSettings>,
@@ -107,5 +118,7 @@ export function settingsEdit(
   after?: ProjectSettings,
 ): EditInfo | null {
   const edited = changed.filter((field) => field !== 'masterVolume')
-  return edited.length === 0 ? null : { label: 'Ajustes do evento', key: groupKey('ajustes', edited, before, after) }
+  if (edited.length === 0) return null
+  const label = (edited.length === 1 && SEQUENCE_LABELS[edited[0]]) || 'Ajustes do evento'
+  return { label, key: groupKey('ajustes', edited, before, after) }
 }

@@ -61,6 +61,9 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   loopCrossfade: 1,
   levelMusic: true,
   masterEq: FLAT_EQ,
+  sequenceFollow: false,
+  sequenceFollowSeconds: 6,
+  sequenceSmartFollow: true,
 }
 
 export function padHotkey(slot: number): string {

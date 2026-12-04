@@ -106,6 +106,15 @@ export interface ProjectSettings {
    * Evento de versão anterior (sem o campo) = 0 dB.
    */
   masterEq: EqBands
+  /**
+   * Tocar o roteiro em sequência: com a chave ligada, toda faixa emenda na próxima com os segundos e
+   * a troca inteligente do roteiro, no lugar dos ajustes de cada faixa. Evento anterior = desligada.
+   */
+  sequenceFollow: boolean
+  /** Segundos da emenda do roteiro (1 a 12). Evento anterior = 6. */
+  sequenceFollowSeconds: number
+  /** Troca inteligente nas emendas do roteiro. Evento anterior = ligada. */
+  sequenceSmartFollow: boolean
 }
 
 /** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */

@@ -190,6 +190,10 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
     // Só um `true` explícito liga: nada de nivelar (mudar volumes do show) sem o operador pedir.
     levelMusic: s.levelMusic === true,
     masterEq: normalizeEq(s.masterEq),
+    sequenceFollow: s.sequenceFollow === true,
+    sequenceFollowSeconds: clampTo(s.sequenceFollowSeconds, LIMITS.autoFollow),
+    // Só um `false` explícito desliga: o padrão do roteiro é a troca inteligente ligada.
+    sequenceSmartFollow: s.sequenceSmartFollow !== false,
   }
 }
 
@@ -300,6 +304,9 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     // Só evento novo (createProject) nasce ligado.
     levelMusic: readBool(o, 'levelMusic', false),
     masterEq: sanitizeEq(o.masterEq),
+    sequenceFollow: readBool(o, 'sequenceFollow', d.sequenceFollow),
+    sequenceFollowSeconds: readNum(o, 'sequenceFollowSeconds', d.sequenceFollowSeconds),
+    sequenceSmartFollow: readBool(o, 'sequenceSmartFollow', d.sequenceSmartFollow),
   })
 }
 
