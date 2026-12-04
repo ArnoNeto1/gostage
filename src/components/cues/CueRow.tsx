@@ -14,10 +14,10 @@ import {
   Trash,
   TrendingDown,
 } from 'lucide-react'
-import { memo, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { memo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion } from '../../audio/decisions'
-import { createChannelTiming, type ChannelInfo } from '../../audio/types'
+import type { ChannelInfo } from '../../audio/types'
 import { playNow, selectCue } from '../../app/controller'
 import { TAGS } from '../../domain/defaults'
 import type { Cue } from '../../domain/types'
@@ -28,6 +28,7 @@ import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { useSeekDrag } from './useSeekDrag'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
 import { describeEq } from '../common/EqFields'
 
@@ -268,31 +269,38 @@ interface ChannelControlsProps {
 function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelControlsProps) {
   const engine = AudioEngine.get()
   const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
-  const timing = useMemo(() => createChannelTiming(), [])
+  // Clicar ou arrastar na barra pula ao soltar; no ao vivo, só com Alt (um clique perdido não pula a música).
+  const seek = useSeekDrag(channel.id, live)
   const paused = channel.status === 'paused'
-
-  const onSeek = (event: MouseEvent<HTMLDivElement>): void => {
-    event.stopPropagation()
-    // No ao vivo, buscar exige Alt+clique: um clique perdido na barra não pula a música.
-    if (live && !event.altKey) return
-    if (!engine.readChannelTiming(channel.id, timing) || !Number.isFinite(timing.length)) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const fraction = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    engine.seekChannel(channel.id, timing.regionStart + fraction * timing.length)
-  }
 
   return (
     <div className="flex flex-col gap-2 pl-[3.25rem]" onClick={keepRow} onDoubleClick={keepRow}>
+      {/* Área de pegar mais alta que a barra (o dedo acerta) sem mudar o desenho: -my compensa o py. */}
       <div
-        onClick={onSeek}
-        title={live ? 'Alt + clique para pular para este ponto' : 'Clique para pular para este ponto'}
-        className={`relative h-3 overflow-hidden rounded-full bg-base ring-1 ring-line ${live ? '' : 'cursor-pointer'}`}
+        {...seek.bind}
+        tabIndex={-1}
+        title={live ? 'Alt + clique ou arraste para pular para este ponto' : 'Clique ou arraste para pular para este ponto'}
+        className={`relative -my-1.5 touch-none py-1.5 outline-none ${live ? '' : 'cursor-pointer'}`}
       >
-        <div
-          ref={fillRef}
-          className={`absolute inset-0 origin-left ${channel.status === 'playing' ? 'bg-go' : 'bg-warn'}`}
-          style={{ transform: 'scaleX(0)' }}
-        />
+        <div className="relative h-3 overflow-hidden rounded-full bg-base ring-1 ring-line">
+          <div
+            ref={fillRef}
+            className={`absolute inset-0 origin-left ${channel.status === 'playing' ? 'bg-go' : 'bg-warn'}`}
+            style={{ transform: 'scaleX(0)' }}
+          />
+        </div>
+        {seek.preview && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-y-0"
+            style={{ left: `${seek.preview.fraction * 100}%` }}
+          >
+            <div className="absolute inset-y-0 -ml-px w-0.5 rounded-full bg-ink" />
+            <span className="absolute bottom-full mb-1 -translate-x-1/2 rounded bg-ink px-1.5 py-0.5 font-mono text-xs font-semibold whitespace-nowrap tabular-nums text-base shadow-md shadow-black/40">
+              {formatDuration(seek.preview.elapsed)}
+            </span>
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
         <IconButton
