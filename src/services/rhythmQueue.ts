@@ -31,6 +31,8 @@ const OLD_RUNTIME = 'Atualize o WebView2 Runtime para usar a troca inteligente'
 
 /** Ritmo de quem derrubou o app duas vezes seguidas: não tenta de novo. */
 const FAILED: AssetRhythm = { status: 'failed', version: RHYTHM_VERSION }
+/** Ritmo de quem não é analisado (o mesmo de `analyzeRhythm` para áudio longo demais). */
+const SKIPPED: AssetRhythm = { status: 'skipped', version: RHYTHM_VERSION }
 
 interface RhythmQueueState {
   /** Áudio com as batidas sendo analisadas agora. */
@@ -116,8 +118,9 @@ function desktopModel(): BeatModelRunner | null {
  * edição, com tudo em silêncio, sem a separação de voz aberta e com a fila de medição parada: se algo
  * muda, a análise em curso é largada (o áudio volta para a fila) e a fila espera a calma voltar.
  * Nunca atrapalha o evento. Cada análise é marcada no banco antes de decodificar (trava contra
- * queda): o áudio que derruba o app duas vezes seguidas fica sem ritmo. Erro fatal do app (modelo
- * ausente ou danificado) desliga a fila nesta sessão. Retorna a função que desliga.
+ * queda): o áudio que derruba o app duas vezes seguidas fica sem ritmo, e o que ficou sem medição
+ * de volume ("longo demais") nem é decodificado. Erro fatal do app (modelo ausente ou danificado)
+ * desliga a fila nesta sessão. Retorna a função que desliga.
  */
 export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () => void {
   const { analyze = analyzeRhythm, quietMs = QUIET_MS, gapMs = GAP_MS } = options
@@ -225,9 +228,15 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
     useRhythmQueue.setState({ current: meta.id })
     const record = await getAsset(meta.id)
     if (!record) return false // apagado no meio do caminho
-    const stored = toAssetMeta(record).rhythm
-    if (stored) {
-      apply(meta.id, stored) // já analisado (em outra janela, por exemplo)
+    const stored = toAssetMeta(record)
+    if (stored.rhythm) {
+      apply(meta.id, stored.rhythm) // já analisado (em outra janela, por exemplo)
+      return false
+    }
+    if (meta.loudness?.status === 'tooLong' || stored.loudness?.status === 'tooLong') {
+      // Sem medição de volume: longo demais, sem duração conhecida ou derrubou o app na medição duas
+      // vezes. Decodificar de novo arriscaria outra queda: fica sem ritmo, sem passar pela trava.
+      settle(meta.id, SKIPPED)
       return false
     }
     const attempts = (unfinished?.assetId === meta.id ? unfinished.attempts : 0) + 1

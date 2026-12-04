@@ -4,7 +4,7 @@ import { AudioEngine } from '../src/audio/AudioEngine'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
 import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import type { AssetLoudness, AssetRecord, AssetRhythm, AssetWaveform, Cue } from '../src/domain/types'
-import { getAsset, putAsset, toAssetMeta } from '../src/persistence/assetRepo'
+import { getAsset, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb, getKv, setKv } from '../src/persistence/db'
 import { BeatHostError, type BeatModelRunner } from '../src/services/beatModelHost'
 import { useLoudnessQueue } from '../src/services/loudnessQueue'
@@ -29,6 +29,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 const LOUDNESS: AssetLoudness = { status: 'measured', lufs: -14, peak: -1 }
 const SHAPE: AssetWaveform = { duration: 60, peak: new Uint8Array(1200), rms: new Uint8Array(1200) }
 const FAILED: AssetRhythm = { status: 'failed', version: RHYTHM_VERSION }
+const SKIPPED: AssetRhythm = { status: 'skipped', version: RHYTHM_VERSION }
 
 /** Áudio cujo primeiro byte diz quem ele é (a análise de mentira lê o byte); `measured` = volume e forma de onda prontos. */
 function record(id: string, byte: number, measured = true): AssetRecord {
@@ -167,7 +168,7 @@ describe('fila de ritmo: o que entra', () => {
     expect(needsRhythm({ ...ready, rhythm: FAILED })).toBe(false)
     expect(needsRhythm({ ...ready, loudness: null })).toBe(false)
     expect(needsRhythm({ ...ready, waveform: null })).toBe(false)
-    // Longo demais para a medição (sem forma de onda): a análise das batidas decide sozinha.
+    // Volume "longo demais" (sem forma de onda): entra na fila, que grava "pulado" sem decodificar.
     expect(needsRhythm({ ...ready, loudness: { status: 'tooLong' }, waveform: null })).toBe(true)
   })
 })
@@ -431,6 +432,21 @@ describe('fila de ritmo: trava contra queda', () => {
     expect(await getKv('rhythmPending')).toBeUndefined()
     await vi.waitFor(async () => expect(await storedRhythm('a2')).toEqual(rhythmOf(2)))
     expect(order).toEqual(['a1', 'a2'])
+  })
+
+  it('áudio com volume tooLong recebe ritmo skipped sem decodificar', async () => {
+    // a1 derrubou a medição duas vezes (ou é longo demais): volume "tooLong", sem forma de onda. a2 já
+    // tem as batidas; a trava antiga de a3 intacta mostra que a de a1 nem foi marcada.
+    const tooLong = { ...record('a1', 1), loudness: { status: 'tooLong' as const }, waveform: null }
+    await useRecords([tooLong, { ...record('a2', 2), rhythm: rhythmOf(2) }, record('a3', 3), record('a4', 4)])
+    await saveAssetRhythm('a2', rhythmOf(2))
+    await setKv('rhythmPending', { assetId: 'a3', attempts: 1 })
+    const analyze = vi.fn(fakeAnalyze)
+    start(analyze)
+    await vi.waitFor(async () => expect(await storedRhythm('a1')).toEqual(SKIPPED))
+    expect(useProjectStore.getState().assets.a1.rhythm).toEqual(SKIPPED)
+    expect(analyze).not.toHaveBeenCalled()
+    expect(await getKv('rhythmPending')).toEqual({ assetId: 'a3', attempts: 1 })
   })
 
   it('a trava da medição do volume não conta aqui, e trava estranha no banco é ignorada', async () => {

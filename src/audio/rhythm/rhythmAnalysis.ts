@@ -6,7 +6,11 @@ import { aggregateChunks, chunkStarts, packChunks } from './beatChunks'
 import { beatStrength, pickBeats } from './beatPeaks'
 import { MEL, logMelSpectrogram, spectrogramFrames } from './melSpectrogram'
 
-/** Mais longo que isto (s), o áudio fica sem análise das batidas (20 min dão 41 trechos; o app aceita até 64). */
+/**
+ * Teto do modelo (s): 20 min dão 41 trechos, e o app aceita até 64. NÃO é o limite que vale: antes
+ * dele vem o da medição (`withinMeasureLimits`: 15 min e 300 MB), então acima de 15 min o áudio já
+ * fica sem as batidas. Este teto só confere a duração do áudio decodificado (a gravada pode mentir).
+ */
 export const MAX_RHYTHM_SECONDS = 20 * 60
 
 /** Áudio que não é analisado: longo demais ou sem duração conhecida. */
@@ -51,9 +55,10 @@ function mixDown(buffer: AudioBuffer): Float32Array {
 }
 
 /**
- * Analisa as batidas de um arquivo de áudio. Duração desconhecida, acima de 20 min ou fora dos
- * limites da medição (decodificar sem limite derruba a página; hoje até 15 min e 300 MB, e vale o
- * menor dos limites) → `skipped`, sem ler nem decodificar.
+ * Analisa as batidas de um arquivo de áudio. Fora dos limites da medição (duração desconhecida,
+ * acima de 15 min ou acima de 300 MB: decodificar sem limite derruba a página) → `skipped`, sem ler
+ * nem decodificar. O limite efetivo é este, o da medição: com ele em 15 min, os 20 min de
+ * `MAX_RHYTHM_SECONDS` não contam na entrada.
  * Senão, decodifica num OfflineAudioContext próprio a 22 050 Hz (o decodificador reamostra, mas
  * mantém os canais do arquivo), junta os canais pela média e segue em `rhythmFromSamples`. `signal`
  * larga antes de ler, antes e depois de decodificar (a decodificação em si não para) e daí em diante.
