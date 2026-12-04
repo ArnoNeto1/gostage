@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PREROLL_SECONDS } from '../src/audio/followPlan'
 import { musicEnd } from '../src/audio/transition/energy'
 import { planTransition, type TransitionSide } from '../src/audio/transition/planTransition'
+import { steadyWindow } from '../src/audio/transition/rhythmWindow'
 import { RHYTHM_VERSION, type AnalyzedRhythm } from '../src/domain/rhythm'
 import type { AssetRhythm, AssetWaveform } from '../src/domain/types'
 import { gridRhythm, waveformOf, type LevelSegment } from './rhythmFixtures'
@@ -147,6 +148,25 @@ describe('planTransition: na batida', () => {
     const trimmed = { regionStart: 10.505, trimmedIn: true }
     const b = side('b', rhythmOf(beats, beats.filter((_, k) => k % 4 === 0)), waveformOf(DURATION, STEADY), trimmed)
     expect(planChecked(rock('a', 120), b).plan?.startAt).toBe(10.505)
+  })
+})
+
+describe('planTransition: trecho firme perto da troca', () => {
+  it('A com final mais lento: sai na batida dentro do trecho firme, sem a troca entrar no trecho lento', () => {
+    const fast: number[] = []
+    for (let k = 0; 0.5 + 0.5 * k < 110; k++) fast.push(0.5 + 0.5 * k)
+    const slow: number[] = []
+    for (let j = 0; 110 + 0.6 * j <= 120; j++) slow.push(110 + 0.6 * j)
+    const beats = [...fast, ...slow].map((t) => Math.round(t / 0.02) * 0.02)
+    const downs = beats.filter((_, i) => i % 4 === 0)
+    const rhythm = rhythmOf(beats, downs)
+    const a = side('a', rhythm, waveformOf(DURATION, STEADY))
+    const steadyTo = steadyWindow(rhythm, 96 - 8, DURATION, 'end').metrics.steadyTo
+    expect(steadyTo).not.toBeNull()
+    const { plan, summary } = planChecked(a, rock('b', 120))
+    expect(summary.kind).toBe('beat')
+    expect(plan?.exitAt).toBeLessThanOrEqual((steadyTo ?? 0) - N)
+    expect((plan?.exitAt ?? 0) + (plan?.crossfade ?? 0)).toBeLessThanOrEqual(110.5)
   })
 })
 

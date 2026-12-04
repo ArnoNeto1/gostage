@@ -3,7 +3,7 @@ import type { AssetRhythm, AssetWaveform, TagId } from '../../domain/types'
 import { PREROLL_SECONDS, type FollowKind, type FollowPlan } from '../followPlan'
 import { musicEnd, musicStart, pauseNear } from './energy'
 import { phraseExit } from './phrases'
-import { phaseDownbeats, snapToGrid, windowMetrics, type BeatGrid, type WindowMetrics } from './rhythmWindow'
+import { phaseDownbeats, snapToGrid, steadyWindow, type BeatGrid, type WindowMetrics } from './rhythmWindow'
 
 // Planejador da troca do "Emendar inteligente" (função pura, testada em tests/planTransition.test.ts).
 // A partir das análises da faixa que sai (A) e da próxima (B), escolhe o jeito de trocar e os pontos
@@ -120,32 +120,34 @@ function firmBeat(metrics: WindowMetrics): FirmBeat | null {
 }
 
 /**
- * Saída alinhada: o fim de frase de A levado à grade (tempo forte), sem passar do ponto de hoje.
- * `null` sem tempo forte na janela.
+ * Saída alinhada: o fim de frase de A levado à grade (tempo forte), sem passar de `latest` (o ponto de
+ * hoje, ou o fim do trecho firme menos N s). `null` sem tempo forte entre `from` e `latest`.
  */
-function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat, metrics: WindowMetrics): number | null {
+function beatExit(a: Analysis, from: number, latest: number, beat: FirmBeat, metrics: WindowMetrics): number | null {
   const rhythm = { ...a.rhythm, downbeats: phaseDownbeats(a.rhythm, metrics) }
-  const exit = phraseExit(rhythm, a.waveform, from, todayPoint, todayPoint, beat.barSeconds)
+  const exit = phraseExit(rhythm, a.waveform, from, latest, latest, beat.barSeconds)
   if (exit === null) return null
   const snapped = snapToGrid(exit, beat.grid)
-  // A grade pode levar o tempo forte uns ms para depois do ponto de hoje: aí vale o do compasso anterior.
-  return snapped > todayPoint + EPSILON ? snapped - beat.barSeconds : Math.min(snapped, todayPoint)
+  // A grade pode levar o tempo forte uns ms para depois do limite: aí vale o do compasso anterior.
+  return snapped > latest + EPSILON ? snapped - beat.barSeconds : Math.min(snapped, latest)
 }
 
 /**
- * Entrada alinhada: o primeiro tempo forte de B até 8 s depois do começo dela (sem ele, a primeira
- * batida nesses 8 s), levado à grade, sem passar para antes do Trim In. Só vale até `latestStart`,
- * para B ainda tocar a troca e mais 4 s; `null` sem isso.
+ * Entrada alinhada: o primeiro tempo forte de B entre `from` (começo dela ou do trecho firme) e `to`
+ * (8 s depois do começo dela, ou o fim do trecho firme menos N s); sem ele, a primeira batida aí. Levado
+ * à grade, sem passar para antes do Trim In. Só vale até `latestStart`, para B ainda tocar a troca e
+ * mais 4 s; `null` sem isso.
  */
 function beatEntry(
   rhythm: AnalyzedRhythm,
-  startBase: number,
+  from: number,
+  to: number,
   regionStart: number,
   latestStart: number,
   beat: FirmBeat,
   metrics: WindowMetrics,
 ): number | null {
-  const near = (t: number): boolean => t >= startBase && t <= startBase + ENTRY_SEARCH_SECONDS
+  const near = (t: number): boolean => t >= from && t <= to
   const first = phaseDownbeats(rhythm, metrics).find(near) ?? rhythm.beats.find(near)
   if (first === undefined) return null
   const at = Math.max(regionStart, snapToGrid(first, beat.grid))
@@ -229,18 +231,24 @@ export function planTransition(
   if (endA - a.regionStart < MIN_LENGTH_A || b.regionEnd - startBase < followSeconds + MIN_EXTRA_B) return plain('short')
 
   const windowStart = Math.max(a.regionStart + MIN_EXIT_OFFSET, todayPoint - EXIT_WINDOW_SECONDS)
-  const metricsA = windowMetrics(analysisA.rhythm, windowStart - EXIT_METRICS_LEAD, endA)
-  const metricsB = windowMetrics(analysisB.rhythm, startBase, Math.min(startBase + ENTRY_METRICS_SECONDS, b.regionEnd))
+  // O andamento é medido no trecho firme perto da troca (o fim de A, o começo de B), não na janela toda.
+  const metricsA = steadyWindow(analysisA.rhythm, windowStart - EXIT_METRICS_LEAD, endA, 'end').metrics
+  const metricsB = steadyWindow(analysisB.rhythm, startBase, Math.min(startBase + ENTRY_METRICS_SECONDS, b.regionEnd), 'start').metrics
   const beatA = firmBeat(metricsA)
   const beatB = firmBeat(metricsB)
   // Lado com batida clara onde a troca precisa dela (o fim de A, o começo de B).
   let clearA = beatA !== null
   let clearB = beatB !== null
   if (aligned && beatA && beatB) {
-    const exitAt = beatExit(analysisA, windowStart, todayPoint, beatA, metricsA)
+    // A troca fica no trecho firme: saída depois do começo dele e N s antes do fim (a troca dura até N s).
+    const exitFrom = Math.max(windowStart, metricsA.steadyFrom ?? windowStart)
+    const exitLatest = Math.min(todayPoint, (metricsA.steadyTo ?? todayPoint) - followSeconds)
+    const exitAt = beatExit(analysisA, exitFrom, exitLatest, beatA, metricsA)
     // Como na conta de `short`: depois de entrar, B toca a troca (N s) e mais 4 s.
     const latestStart = b.regionEnd - (followSeconds + MIN_EXTRA_B)
-    const startAt = beatEntry(analysisB.rhythm, startBase, b.regionStart, latestStart, beatB, metricsB)
+    const entryFrom = Math.max(startBase, metricsB.steadyFrom ?? startBase)
+    const entryTo = Math.min(startBase + ENTRY_SEARCH_SECONDS, (metricsB.steadyTo ?? Infinity) - followSeconds)
+    const startAt = beatEntry(analysisB.rhythm, entryFrom, entryTo, b.regionStart, latestStart, beatB, metricsB)
     if (exitAt !== null && startAt !== null) {
       const choice = alignedKind(beatA, beatB, followSeconds, a.regionEnd - exitAt - END_MARGIN)
       const plan: FollowPlan = {

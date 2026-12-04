@@ -1,7 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { phaseDownbeats, snapToGrid, windowMetrics } from '../src/audio/transition/rhythmWindow'
+import { phaseDownbeats, snapToGrid, steadyWindow, windowMetrics } from '../src/audio/transition/rhythmWindow'
 import type { AnalyzedRhythm } from '../src/domain/rhythm'
+import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import { gridRhythm } from './rhythmFixtures'
+
+const q = (t: number): number => Math.round(t / 0.02) * 0.02
+
+/** Ritmo de batidas e tempos fortes dados (força 255), com os tempos em múltiplos de 20 ms como o modelo. */
+function rhythmOf(beats: number[], downbeats: number[]): AnalyzedRhythm {
+  return {
+    status: 'analyzed',
+    version: RHYTHM_VERSION,
+    beats: Float32Array.from(beats.map(q)),
+    downbeats: Float32Array.from(downbeats.map(q)),
+    strength: new Uint8Array(beats.length).fill(255),
+  }
+}
+
+/** Batidas a cada `period` de `from` até `to` (exclusive); tempos fortes quando o índice cumpre `isDown`. */
+function run(from: number, to: number, period: number, isDown: (i: number, t: number) => boolean): { beats: number[]; downs: number[] } {
+  const beats: number[] = []
+  const downs: number[] = []
+  for (let i = 0; from + i * period < to; i++) {
+    const t = from + i * period
+    beats.push(t)
+    if (isDown(i, t)) downs.push(t)
+  }
+  return { beats, downs }
+}
 
 describe('windowMetrics', () => {
   it('120 BPM em 4/4 vira beat (bpm 120, 4, 2 s)', () => {
@@ -31,7 +57,7 @@ describe('windowMetrics', () => {
   })
   it('batidas irregulares dão none', () => {
     const base = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0, to: 30 })
-    const beats = base.beats.map((t, i) => t + ((i * 7) % 5) * 0.06)
+    const beats = base.beats.map((t, i) => t + (Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.2)
     expect(windowMetrics({ ...base, beats }, 0, 30).confidence).toBe('none')
   })
   it('regulares sem tempos fortes dão pulse', () => {
@@ -129,6 +155,89 @@ describe('windowMetrics', () => {
       const m = windowMetrics(gridRhythm({ bpm: 100, beatsPerBar: 2, from: 0, to: 60 }), 0, 60)
       expect(m.beatsPerBar).toBe(2)
       expect(m.barPhase).toBe(0)
+    })
+  })
+  describe('trecho firme', () => {
+    it('batida pulada em mais da metade dos intervalos: período votado 0,43 s, compasso 4', () => {
+      const beats: number[] = []
+      const downs: number[] = []
+      for (let i = 0; i < 40; i++) {
+        if (i < 28 && i % 2 === 1) continue
+        beats.push(1 + 0.43 * i)
+        if (i % 4 === 0) downs.push(1 + 0.43 * i)
+      }
+      const m = windowMetrics(rhythmOf(beats, downs), 0, 30)
+      expect(m.confidence).toBe('beat')
+      expect(Math.abs((m.bpm ?? 0) - 139.5)).toBeLessThan(1)
+      expect(m.beatsPerBar).toBe(4)
+    })
+
+    it('pausa na introdução: as batidas depois da pausa ficam a 15 ms da grade', () => {
+      const after = run(5.8, 25.01, 0.5, (i) => i % 4 === 0)
+      const beats = [1, 1.5, 2, 2.5, ...after.beats]
+      const m = windowMetrics(rhythmOf(beats, [1, ...after.downs]), 0, 25)
+      const grid = m.grid
+      if (!grid) throw new Error('sem grade')
+      for (const t of after.beats) expect(Math.abs(q(t) - snapToGrid(q(t), grid))).toBeLessThanOrEqual(0.015)
+    })
+
+    const slowEnd = (): AnalyzedRhythm => {
+      const fast = run(0, 20, 0.43, (i) => i % 4 === 0)
+      const slow = run(20, 28, 0.5, () => false)
+      const downs = [...fast.downs]
+      slow.beats.forEach((t, i) => {
+        if (i % 4 === 0) downs.push(t)
+      })
+      return rhythmOf([...fast.beats, ...slow.beats], downs)
+    }
+
+    it('final mais lento: a janela toda dá none, a janela do fim firme', () => {
+      const rhythm = slowEnd()
+      expect(windowMetrics(rhythm, 0, 28).confidence).toBe('none')
+      const w = steadyWindow(rhythm, 0, 28, 'end')
+      expect(w.metrics.confidence).toBe('beat')
+      expect(Math.abs((w.metrics.bpm ?? 0) - 139.5)).toBeLessThan(1)
+      expect(w.to).toBeLessThanOrEqual(22)
+      expect(w.metrics.steadyTo).not.toBeNull()
+      expect(w.metrics.steadyTo ?? 99).toBeLessThanOrEqual(20.1)
+    })
+
+    it('fase dos tempos fortes muda no meio: a janela toda dá pulse, o fim dá beat 4', () => {
+      const period = 60 / 131.5
+      const all = run(0.5, 30, period, () => false)
+      const downs = all.beats.filter((t, i) => (t < 15 ? i % 4 === 0 : i % 4 === 3))
+      const rhythm = rhythmOf(all.beats, downs)
+      expect(windowMetrics(rhythm, 0, 30).confidence).toBe('pulse')
+      const w = steadyWindow(rhythm, 0, 30, 'end')
+      expect(w.metrics.confidence).toBe('beat')
+      expect(w.metrics.beatsPerBar).toBe(4)
+      const grid = w.metrics.grid
+      const late = Array.from(rhythm.downbeats).find((t) => t > 20)
+      if (!grid || late === undefined) throw new Error('sem grade')
+      expect(w.metrics.barPhase).toBe((((Math.round((late - grid.origin) / grid.period) % 4) + 4) % 4))
+    })
+
+    it('janela toda firme: steadyWindow devolve a própria janela e steadyFrom/steadyTo = from/to', () => {
+      const rhythm = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 1, to: 59 })
+      const w = steadyWindow(rhythm, 0, 60, 'end')
+      expect(w).toMatchObject({ from: 0, to: 60 })
+      expect(w.metrics).toMatchObject({ confidence: 'beat', steadyFrom: 0, steadyTo: 60 })
+      expect(steadyWindow(rhythm, 0, 60, 'start').from).toBe(0)
+    })
+
+    it('sem grade, steadyFrom e steadyTo são null', () => {
+      const m = windowMetrics(gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0, to: 3 }), 0, 10)
+      expect(m).toMatchObject({ steadyFrom: null, steadyTo: null })
+    })
+
+    it('o começo bagunçado tira steadyFrom das batidas fora da grade (side start acha a janela firme)', () => {
+      const messy = [0.2, 0.9, 1.1]
+      const good = run(3, 40, 0.5, (i) => i % 4 === 0)
+      const rhythm = rhythmOf([...messy, ...good.beats], good.downs)
+      const m = windowMetrics(rhythm, 0, 40)
+      expect(m.steadyFrom ?? 0).toBeGreaterThan(2.9)
+      const w = steadyWindow(rhythm, 0, 40, 'start')
+      expect(w.metrics.confidence).toBe('beat')
     })
   })
 })

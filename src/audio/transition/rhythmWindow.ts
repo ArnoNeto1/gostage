@@ -19,6 +19,17 @@ export interface WindowMetrics {
   confidence: 'beat' | 'pulse' | 'none'
   /** Índice (mod `beatsPerBar`) da batida da grade que é tempo forte; `null` sem compasso. */
   barPhase: number | null
+  /** Começo do trecho em que as batidas seguem a grade (s); `null` sem grade. */
+  steadyFrom: number | null
+  /** Fim desse trecho (s); `null` sem grade. */
+  steadyTo: number | null
+}
+
+/** Uma janela de medida: as métricas e a janela (s) de onde elas vieram. */
+export interface SteadyWindow {
+  metrics: WindowMetrics
+  from: number
+  to: number
 }
 
 const MIN_BEATS = 8
@@ -29,9 +40,23 @@ const MIN_BPM = 50
 const MAX_BPM = 220
 const MIN_DOWNBEATS = 3
 const MIN_BAR_SHARE = 0.6
-const SHORT_INTERVAL_FACTOR = 1.25
+/** Batida a mais que isto (s) da grade está fora dela. */
+const GRID_OUTLIER = 0.05
+const EPSILON = 1e-9
+/** Sub-janelas do trecho firme: tamanho e passo (s). */
+const SUB_WINDOW = 14
+const SUB_STEP = 2
 
-const NONE: WindowMetrics = { bpm: null, beatsPerBar: null, barSeconds: null, grid: null, confidence: 'none', barPhase: null }
+const NONE: WindowMetrics = {
+  bpm: null,
+  beatsPerBar: null,
+  barSeconds: null,
+  grid: null,
+  confidence: 'none',
+  barPhase: null,
+  steadyFrom: null,
+  steadyTo: null,
+}
 
 /** A batida da grade mais perto de `t`. */
 export function snapToGrid(t: number, grid: BeatGrid): number {
@@ -42,6 +67,28 @@ function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = sorted.length >> 1
   return sorted.length % 2 === 1 ? (sorted[middle] ?? 0) : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2
+}
+
+/**
+ * Período por voto: cada intervalo c recebe os intervalos a ±8% de c (n1) e a ±8% de 2c (n2); vence o
+ * maior n1 + n2 (empate: o maior n1) e o período é a média dos intervalos a ±8% de c. Ao contrário da
+ * mediana, não cai entre dois valores quando a batida pulada passa da metade dos intervalos.
+ */
+function votePeriod(intervals: number[]): number {
+  let best: { c: number; n1: number; score: number } | null = null
+  for (const c of intervals) {
+    let n1 = 0
+    let n2 = 0
+    for (const d of intervals) {
+      if (Math.abs(d - c) <= INTERVAL_TOLERANCE * c) n1++
+      else if (Math.abs(d - 2 * c) <= INTERVAL_TOLERANCE * 2 * c) n2++
+    }
+    const score = n1 + n2
+    if (!best || score > best.score || (score === best.score && n1 > best.n1)) best = { c, n1, score }
+  }
+  if (!best) return 0
+  const close = intervals.filter((d) => Math.abs(d - best.c) <= INTERVAL_TOLERANCE * best.c)
+  return close.reduce((a, b) => a + b, 0) / close.length
 }
 
 /**
@@ -107,6 +154,28 @@ function dropSpurious(times: number[], strengths: number[], m0: number): { beats
   return { beats, strengths: kept }
 }
 
+/**
+ * Limites do trecho firme: a janela toda, a não ser que as 2 ou mais últimas (primeiras) batidas estejam a
+ * mais de 50 ms da grade; aí o trecho acaba na última (começa na primeira) batida sobre a grade.
+ */
+function steadyEdges(beats: number[], grid: BeatGrid, from: number, to: number): { from: number; to: number } {
+  const off = (t: number | undefined): boolean => t !== undefined && Math.abs(t - snapToGrid(t, grid)) > GRID_OUTLIER
+  const n = beats.length
+  let steadyFrom = from
+  let steadyTo = to
+  if (off(beats[n - 1]) && off(beats[n - 2])) {
+    let k = n - 1
+    while (k >= 0 && off(beats[k])) k--
+    steadyTo = beats[k] ?? from
+  }
+  if (off(beats[0]) && off(beats[1])) {
+    let k = 0
+    while (k < n && off(beats[k])) k++
+    steadyFrom = beats[k] ?? to
+  }
+  return { from: steadyFrom, to: steadyTo }
+}
+
 /** Andamento, compasso e grade de batidas do trecho [from, to] da faixa. */
 export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number): WindowMetrics {
   const rawBeats: number[] = []
@@ -121,18 +190,15 @@ export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number):
   if (rawBeats.length < MIN_BEATS) return NONE
   const rawIntervals: number[] = []
   for (let k = 1; k < rawBeats.length; k++) rawIntervals.push((rawBeats[k] ?? 0) - (rawBeats[k - 1] ?? 0))
-  // Intervalo típico para a poda: a mediana da metade mais longa (batida extra só encurta intervalos;
-  // com extras frequentes a mediana comum cairia entre o regular e o encurtado).
-  const medianRaw = median(rawIntervals)
-  const m0 = median(rawIntervals.filter((d) => d >= medianRaw))
+  // Período para a poda: o voto nos intervalos crus (a mediana cairia entre 0,43 e 0,86 s se o modelo
+  // pulasse uma batida em mais da metade dos intervalos).
+  const m0 = votePeriod(rawIntervals)
   if (!(m0 > 0)) return NONE
   const { beats, strengths } = dropSpurious(rawBeats, rawStrengths, m0)
   if (beats.length < MIN_BEATS) return NONE
   const intervals: number[] = []
   for (let k = 1; k < beats.length; k++) intervals.push((beats[k] ?? 0) - (beats[k - 1] ?? 0))
-  // Período: mediana dos intervalos curtos (a batida pulada só alonga; a mediana bruta pode cair no meio).
-  const medianAll = median(intervals)
-  const m = median(intervals.filter((d) => d <= SHORT_INTERVAL_FACTOR * medianAll))
+  const m = votePeriod(intervals)
   if (!(m > 0)) return NONE
   // Regular: a ±8% de 1× o período, ou de 2× (uma batida pulada).
   const near = (d: number, k: number): boolean => Math.abs(d - k * m) <= INTERVAL_TOLERANCE * k * m
@@ -141,18 +207,35 @@ export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number):
   if (regularIntervals.length === 0 || regularCount / intervals.length < MIN_REGULAR_SHARE) return NONE
   if (median(strengths) < MIN_STRENGTH) return NONE
   const p0 = regularIntervals.reduce((a, b) => a + b, 0) / regularIntervals.length
-  const grid = fitGrid(beats, p0)
+  const firstGrid = fitGrid(beats, p0)
+  if (!firstGrid) return NONE
+  // Grade robusta: as batidas a mais de 50 ms da primeira reta saem e a reta é refeita, uma vez. A reta
+  // refeita é a que vale; ela precisa ter 80% das batidas da janela a até 50 ms (a primeira reta é
+  // puxada por poucas batidas fora de lugar, como as de uma introdução com pausa).
+  const farFrom = (g: BeatGrid) => (t: number): boolean => Math.abs(t - snapToGrid(t, g)) > GRID_OUTLIER
+  const grid = fitGrid(beats.filter((t) => !farFrom(firstGrid)(t)), p0)
   if (!grid) return NONE
+  if (beats.filter((t) => !farFrom(grid)(t)).length < MIN_REGULAR_SHARE * beats.length) return NONE
   const bpm = 60 / grid.period
   if (!(bpm >= MIN_BPM && bpm <= MAX_BPM)) return NONE
+  const { from: steadyFrom, to: steadyTo } = steadyEdges(beats, grid, from, to)
 
-  const pulse: WindowMetrics = { bpm, beatsPerBar: null, barSeconds: null, grid, confidence: 'pulse', barPhase: null }
+  const pulse: WindowMetrics = { bpm, beatsPerBar: null, barSeconds: null, grid, confidence: 'pulse', barPhase: null, steadyFrom, steadyTo }
   const downs: number[] = []
   for (const t of rhythm.downbeats) if (t >= from && t <= to) downs.push(t)
   if (downs.length < MIN_DOWNBEATS) return pulse
   const bar = chooseBar(downs, grid)
   if (!bar) return pulse
-  return { bpm, beatsPerBar: bar.beatsPerBar, barSeconds: bar.beatsPerBar * grid.period, grid, confidence: 'beat', barPhase: bar.phase }
+  return {
+    bpm,
+    beatsPerBar: bar.beatsPerBar,
+    barSeconds: bar.beatsPerBar * grid.period,
+    grid,
+    confidence: 'beat',
+    barPhase: bar.phase,
+    steadyFrom,
+    steadyTo,
+  }
 }
 
 /** Índice (da grade) do tempo `t`, módulo `n`, sempre em 0..n-1. */
@@ -188,4 +271,22 @@ export function phaseDownbeats(rhythm: AnalyzedRhythm, metrics: WindowMetrics): 
   const { grid, beatsPerBar, barPhase } = metrics
   if (!grid || beatsPerBar === null || barPhase === null) return rhythm.downbeats
   return rhythm.downbeats.filter((t) => gridPhase(t, grid, beatsPerBar) === barPhase)
+}
+
+/**
+ * As métricas da janela toda se ela der `beat`; senão, da primeira sub-janela de 14 s com `beat`, andando
+ * 2 s a partir do lado `side` (`end`: do fim para trás; `start`: do começo para a frente), sem sair de
+ * [from, to]. Sem nenhuma, as métricas da janela toda.
+ */
+export function steadyWindow(rhythm: AnalyzedRhythm, from: number, to: number, side: 'start' | 'end'): SteadyWindow {
+  const whole = windowMetrics(rhythm, from, to)
+  if (whole.confidence === 'beat') return { metrics: whole, from, to }
+  for (let k = 0; ; k++) {
+    const start = side === 'end' ? to - SUB_WINDOW - k * SUB_STEP : from + k * SUB_STEP
+    const end = start + SUB_WINDOW
+    if (start < from - EPSILON || end > to + EPSILON) break
+    const metrics = windowMetrics(rhythm, start, end)
+    if (metrics.confidence === 'beat') return { metrics, from: start, to: end }
+  }
+  return { metrics: whole, from, to }
 }
