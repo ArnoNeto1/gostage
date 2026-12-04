@@ -1,4 +1,5 @@
-import { readBufferInfo, readHostMessage, type HostMessage } from './separationProtocol'
+import { readBeatBufferInfo } from './beatProtocol'
+import { readBufferInfo, readHostMessage, type BufferInfo, type HostMessage } from './separationProtocol'
 
 /** Buffer compartilhado entregue pelo app (evento "sharedbufferreceived" do WebView2). */
 export interface SharedBufferEvent {
@@ -8,7 +9,8 @@ export interface SharedBufferEvent {
 
 /**
  * Canal com o app de Windows: mensagens e buffers compartilhados (trocado nos testes). Quem ouve os
- * buffers devolve `true` se cuidou dele; buffer da separação que ninguém pegou é solto na hora.
+ * buffers devolve `true` se cuidou dele; buffer da separação ou das batidas que ninguém pegou é solto
+ * na hora.
  */
 export interface SeparationHost {
   post(message: object): void
@@ -32,6 +34,9 @@ const currentWebView = (): WebViewWithBuffers | undefined =>
     ? undefined
     : (window as unknown as { chrome?: { webview?: WebViewWithBuffers } }).chrome?.webview
 
+/** Buffer de um pedido da página ao app: separação de voz ou análise das batidas. */
+const isJobBuffer = (data: unknown): boolean => readBufferInfo(data) !== null || readBeatBufferInfo(data) !== null
+
 /**
  * Dentro do app de Windows (WebView2), com ou sem buffers compartilhados. Com um WebView2 Runtime
  * antigo (antes do 1.0.1661) o app abre, mas a separação não roda: `desktopSeparationHost()` é `null`.
@@ -49,8 +54,8 @@ export function desktopSeparationHost(): SeparationHost | null {
   const bufferListeners = new Set<(event: SharedBufferEvent) => boolean>()
   webview.addEventListener('sharedbufferreceived', ((event: SharedBufferEvent) => {
     const taken = [...bufferListeners].some((listener) => listener(event))
-    // Buffer de uma separação que já acabou (cancelada antes de ele chegar): solta já.
-    if (!taken && readBufferInfo(event.additionalData)) webview.releaseBuffer(event.getBuffer())
+    // Buffer de uma separação ou análise que já acabou (cancelada antes de ele chegar): solta já.
+    if (!taken && isJobBuffer(event.additionalData)) webview.releaseBuffer(event.getBuffer())
   }) as (event: never) => void)
   desktopHost = {
     post: (message) => webview.postMessage(message),
@@ -68,18 +73,27 @@ export function desktopSeparationHost(): SeparationHost | null {
   return desktopHost
 }
 
-/** O que o app mandou para uma separação, na ordem: o buffer, o progresso e o fim. */
+/** Como ler as mensagens e os buffers de um tipo de pedido (separação de voz ou análise das batidas). */
+export interface JobProtocol {
+  readMessage(data: unknown): HostMessage | null
+  readBuffer(data: unknown): BufferInfo | null
+}
+
+/** O da separação de voz: o padrão do canal. */
+const separationProtocol: JobProtocol = { readMessage: readHostMessage, readBuffer: readBufferInfo }
+
+/** O que o app mandou para um pedido, na ordem: o buffer, o progresso e o fim. */
 export type JobEvent = HostMessage | { kind: 'buffer'; id: string; frames: number; buffer: ArrayBuffer }
 
-/** O app parou de responder no meio da separação (nem progresso, nem fim). */
+/** O app parou de responder no meio de um pedido (nem progresso, nem fim). */
 export class HostSilentError extends Error {
   constructor() {
-    super('O app parou de responder à separação.')
+    super('O app parou de responder.')
     this.name = 'HostSilentError'
   }
 }
 
-/** A conversa de uma separação com o app: só os eventos dela, um por vez. */
+/** A conversa de um pedido com o app: só os eventos dele, um por vez. */
 export interface JobChannel {
   /** Próximo evento. Rejeita se `signal` abortar ou se nada chegar em `timeoutMs`. */
   next(signal: AbortSignal, timeoutMs: number): Promise<JobEvent>
@@ -87,7 +101,8 @@ export interface JobChannel {
   close(): void
 }
 
-export function openJobChannel(host: SeparationHost, id: string): JobChannel {
+/** Canal de um pedido; `protocol` diz como ler as mensagens e os buffers dele (padrão: os da separação). */
+export function openJobChannel(host: SeparationHost, id: string, protocol: JobProtocol = separationProtocol): JobChannel {
   const queue: JobEvent[] = []
   let wake: (() => void) | null = null
   let received = false
@@ -96,12 +111,12 @@ export function openJobChannel(host: SeparationHost, id: string): JobChannel {
     wake?.()
   }
   const offMessage = host.onMessage((data) => {
-    const message = readHostMessage(data)
+    const message = protocol.readMessage(data)
     if (message?.id === id) push(message)
   })
   const offBuffer = host.onBuffer((event) => {
-    const info = readBufferInfo(event.additionalData)
-    if (!info || info.id !== id) return false // de outra separação: quem cuida é o canal dela (ou ninguém)
+    const info = protocol.readBuffer(event.additionalData)
+    if (!info || info.id !== id) return false // de outro pedido: quem cuida é o canal dele (ou ninguém)
     const buffer = event.getBuffer()
     if (received) host.release(buffer) // repetido: só o primeiro vale
     else push({ kind: 'buffer', id, frames: info.frames, buffer })

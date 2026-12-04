@@ -23,11 +23,15 @@ const MAX_ERROR_LENGTH = 300
 export const SEPARATION_CREDIT =
   'Separação por IA no próprio computador, sem internet: modelo UVR-MDX-NET-Inst_HQ_4, da equipe do Ultimate Vocal Remover (UVR), licença MIT.'
 
+/**
+ * Mensagem do app sobre um pedido (separação de voz ou análise das batidas, beatProtocol.ts). No erro,
+ * `fatal` (só nas batidas): o modelo falta ou está danificado, ou o motor de IA não carrega.
+ */
 export type HostMessage =
   | { kind: 'progress'; id: string; done: number; total: number }
   | { kind: 'done'; id: string; frames: number }
   | { kind: 'canceled'; id: string }
-  | { kind: 'error'; id: string; message: string }
+  | { kind: 'error'; id: string; message: string; fatal?: boolean }
 
 /** Dados que acompanham o buffer compartilhado entregue pelo app. */
 export interface BufferInfo {

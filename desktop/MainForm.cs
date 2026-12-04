@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using GoStage.Desktop.Beats;
 using GoStage.Desktop.Separation;
 
 namespace GoStage.Desktop;
@@ -34,6 +35,7 @@ internal sealed class MainForm : Form
     private sealed record CloseState(bool Playing, bool Live, bool Separating);
 
     private readonly SeparationBridge _separation;
+    private readonly BeatBridge _beats;
     private WebView2 _web;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
@@ -49,6 +51,8 @@ internal sealed class MainForm : Form
         _web = CreateWebView();
         Controls.Add(_web);
         _separation = new SeparationBridge(this, () => _web.CoreWebView2);
+        // A análise das batidas não começa enquanto a separação de voz estiver ocupada.
+        _beats = new BeatBridge(this, () => _web.CoreWebView2, () => _separation.Busy);
     }
 
     [DllImport("kernel32.dll")]
@@ -74,7 +78,9 @@ internal sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _separation.CancelAll();
+        _beats.CancelAll();
         _separation.WaitForStop(TimeSpan.FromSeconds(2));
+        _beats.WaitForStop(TimeSpan.FromSeconds(2));
         SetThreadExecutionState(EsContinuous);
         base.OnFormClosed(e);
     }
@@ -124,8 +130,14 @@ internal sealed class MainForm : Form
         // A janela só mostra o GoStage: link externo ou arquivo solto fora das áreas de soltar não navega.
         core.NavigationStarting += (_, e) =>
         {
-            if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
-            else _separation.CancelAll(); // a página vai ser trocada: ninguém espera mais a separação
+            if (!e.Uri.StartsWith(Origin, StringComparison.OrdinalIgnoreCase))
+            {
+                e.Cancel = true;
+                return;
+            }
+            // A página vai ser trocada: ninguém espera mais a separação nem a análise das batidas.
+            _separation.CancelAll();
+            _beats.CancelAll();
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += OnPermissionRequested;
@@ -173,6 +185,11 @@ internal sealed class MainForm : Form
                 if (sender is CoreWebView2 core) _separation.Handle(core, root, type);
                 return;
             }
+            if (type.StartsWith(BeatBridge.Prefix, StringComparison.Ordinal))
+            {
+                if (sender is CoreWebView2 core) _beats.Handle(core, root, type);
+                return;
+            }
             // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
             if (type != "stagecue:close-state") return;
             _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live"), IsTrue(root, "separating")));
@@ -191,7 +208,9 @@ internal sealed class MainForm : Form
         if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited
             or CoreWebView2ProcessFailedKind.BrowserProcessExited)
         {
-            _separation.CancelAll(); // a página que pediu a separação não existe mais
+            // A página que pediu a separação ou a análise das batidas não existe mais.
+            _separation.CancelAll();
+            _beats.CancelAll();
         }
         switch (e.ProcessFailedKind)
         {
