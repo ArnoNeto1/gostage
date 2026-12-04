@@ -6,9 +6,11 @@ import {
   Copy,
   CornerRightDown,
   GripVertical,
+  Minus,
   Pause,
   Pencil,
   Play,
+  Plus,
   Repeat,
   Square,
   Trash,
@@ -29,6 +31,7 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { useSeekDrag } from './useSeekDrag'
+import { canStep, stepVolume } from './volumeStep'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
 import { describeEq } from '../common/EqFields'
 
@@ -326,7 +329,15 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
         >
           <Repeat size={18} aria-hidden />
         </IconButton>
-        <label className="ml-1 flex items-center gap-2 text-xs text-dim">
+        {/* div, não label: um botão dentro de um label poderia ativar a barra ao ser clicado. */}
+        <div className="ml-1 flex items-center gap-1.5 text-xs text-dim">
+          <IconButton
+            label="Diminuir o volume deste disparo"
+            disabled={!canStep(channel.volume, -1)}
+            onClick={() => engine.setChannelVolume(channel.id, stepVolume(channel.volume, -1))}
+          >
+            <Minus size={16} aria-hidden />
+          </IconButton>
           <input
             type="range"
             min={0}
@@ -337,8 +348,15 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
             onChange={(event) => engine.setChannelVolume(channel.id, Number(event.target.value))}
             className="w-28"
           />
+          <IconButton
+            label="Aumentar o volume deste disparo"
+            disabled={!canStep(channel.volume, 1)}
+            onClick={() => engine.setChannelVolume(channel.id, stepVolume(channel.volume, 1))}
+          >
+            <Plus size={16} aria-hidden />
+          </IconButton>
           <span className="w-10 font-mono tabular-nums">{Math.round(channel.volume * 100)}%</span>
-        </label>
+        </div>
         <span className="ml-auto font-mono text-sm tabular-nums text-dim">
           <span ref={elapsedRef}>0:00</span> / {Number.isFinite(total) ? formatDuration(total) : '--:--'}
         </span>
