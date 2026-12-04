@@ -17,6 +17,7 @@ export type CheckId =
   | 'script'
   | 'pads'
   | 'leveling'
+  | 'smartFollow'
   | 'storage'
   | 'backup'
   | 'battery'
@@ -69,8 +70,9 @@ export interface ChecklistInput {
     sharesEventOutput: boolean
     label: string | null
   }
-  /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean }[]
+  /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
+   * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. */
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -236,6 +238,30 @@ function levelingItem({ levelMusic, cues }: ChecklistInput): CheckItem {
   return { ...base, tone: 'ok', text: 'Todas as faixas estão medidas e niveladas.' }
 }
 
+function smartFollowItem({ cues, storage }: ChecklistInput): CheckItem | null {
+  const smart = cues.filter((cue) => cue.smartFollow)
+  if (smart.length === 0) return null
+  const base = { id: 'smartFollow', title: 'Troca inteligente' } as const
+  if (!storage.desktop) {
+    return { ...base, tone: 'info', text: 'Disponível no app de Windows: aqui as faixas usam a emenda comum.' }
+  }
+  const pending = smart.filter((cue) => cue.smartPending)
+  if (pending.length > 0) {
+    const one = pending.length === 1
+    return {
+      ...base,
+      tone: 'warn',
+      text: `${one ? '1 troca inteligente ainda sem análise' : `${pending.length} trocas inteligentes ainda sem análise`}: ${listNames(pending.map((cue) => cue.name))}. Até lá, ${one ? 'usa' : 'usam'} a emenda comum.`,
+      detail: 'A análise corre sozinha no modo edição, com tudo em silêncio.',
+    }
+  }
+  return {
+    ...base,
+    tone: 'ok',
+    text: smart.length === 1 ? 'A troca inteligente está pronta.' : `As ${smart.length} trocas inteligentes estão prontas.`,
+  }
+}
+
 function storageItem({ storage }: ChecklistInput): CheckItem {
   const base = { id: 'storage', title: 'Armazenamento' } as const
   const lowSpace = storage.freeBytes !== null && storage.freeBytes < LOW_SPACE_BYTES
@@ -346,6 +372,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     scriptItem(input),
     padsItem(input),
     levelingItem(input),
+    smartFollowItem(input),
     storageItem(input),
     backupItem(input),
     batteryItem(input),

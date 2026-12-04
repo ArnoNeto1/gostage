@@ -1,0 +1,58 @@
+import { useEffect } from 'react'
+import { BEATS_CREDIT, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
+import type { Cue } from '../../domain/types'
+import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
+import { desktopSeparationHost, insideDesktopApp } from '../../services/separationHost'
+import { useProjectStore } from '../../store/projectStore'
+import { SwitchField } from '../common/fields'
+
+/**
+ * "Troca inteligente" no editor da faixa (dentro do bloco do "Emendar na próxima"): a opção, o motivo
+ * de não poder ligar, a situação da análise das batidas desta faixa e da próxima, e o crédito do modelo.
+ * Com a opção ligada, abrir o editor põe os dois áudios na frente da fila de análise.
+ */
+export function SmartFollowField({ cue, update }: { cue: Cue; update: (patch: Partial<Cue>) => void }) {
+  const next = useProjectStore((s) => {
+    const cues = s.project?.cues ?? []
+    return cues[cues.findIndex((c) => c.id === cue.id) + 1] ?? null
+  })
+  const own = useProjectStore((s) => (cue.assetId ? s.assets[cue.assetId] : undefined))
+  const following = useProjectStore((s) => (next?.assetId ? s.assets[next.assetId] : undefined))
+  const current = useRhythmQueue((s) => s.current)
+  const unavailable = useRhythmQueue((s) => s.unavailable)
+  const block = smartFollowBlock({ desktop: insideDesktopApp(), sharedBuffers: desktopSeparationHost() !== null, unavailable, tag: cue.tag })
+
+  const ownId = cue.assetId
+  const nextId = next?.assetId ?? null
+  useEffect(() => {
+    if (!cue.smartFollow) return
+    return prioritizeRhythm([ownId, nextId].filter((id): id is string => id !== null))
+  }, [cue.smartFollow, ownId, nextId])
+
+  const line = (assetId: string | null, rhythm: typeof own, missing: string): string =>
+    assetId === null ? missing : current === assetId ? 'Analisando as batidas…' : describeRhythm(rhythm?.rhythm, rhythm?.duration ?? 0)
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <SwitchField
+        label="Troca inteligente"
+        description="Escolhe o momento da troca: no fim de uma frase da música e, quando dá, em cima da batida."
+        checked={cue.smartFollow}
+        disabled={block !== null}
+        onChange={(smartFollow) => update({ smartFollow })}
+      />
+      {block && <p className="text-xs text-warn">{block}</p>}
+      {cue.smartFollow && (
+        <div className="flex flex-col gap-0.5 text-xs text-dim">
+          <p>Esta: {line(ownId, own, 'Esta faixa não tem áudio.')}</p>
+          <p>
+            {next === null
+              ? 'Não há próxima faixa no roteiro.'
+              : `Próxima (${next.name.trim() || 'sem nome'}): ${line(nextId, following, 'A próxima faixa não tem áudio.')}`}
+          </p>
+        </div>
+      )}
+      <p className="text-xs text-faint">{BEATS_CREDIT}</p>
+    </div>
+  )
+}

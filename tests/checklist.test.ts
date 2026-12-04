@@ -12,8 +12,8 @@ function ready(): ChecklistInput {
     output: { supported: true, deviceId: 'mesa', missing: false, label: 'Mesa de som (USB)' },
     preview: { deviceId: 'fone', missing: false, sharesEventOutput: false, label: 'Fone do operador' },
     cues: [
-      { id: 'c1', name: 'Entrada', hasAudio: true, seconds: 90, measured: true },
-      { id: 'c2', name: 'Hino', hasAudio: true, seconds: 210.5, measured: true },
+      { id: 'c1', name: 'Entrada', hasAudio: true, seconds: 90, measured: true, smartFollow: false, smartPending: false },
+      { id: 'c2', name: 'Hino', hasAudio: true, seconds: 210.5, measured: true, smartFollow: false, smartPending: false },
     ],
     pads: [{ id: 'p1', name: 'Aplausos', state: 'ready' }],
     levelMusic: true,
@@ -112,6 +112,8 @@ describe('checagem antes do evento', () => {
       hasAudio: false,
       seconds: 0,
       measured: false,
+      smartFollow: false,
+      smartPending: false,
     }))
     const broken = item(with_('cues', [...ready().cues, ...cues]), 'script')
     expect(broken).toMatchObject({
@@ -262,6 +264,35 @@ describe('checagem antes do evento', () => {
     })
     expect(checklistSummary(items)).toEqual({ attention: 2, text: '2 pontos de atenção' })
     expect(checklistSummary(buildChecklist(with_('masterVolume', 0))).text).toBe('1 ponto de atenção')
+  })
+
+  it('troca inteligente: some sem a opção; info no navegador; warn com pendência; ok pronta', () => {
+    expect(buildChecklist(ready()).some((entry) => entry.id === 'smartFollow')).toBe(false)
+    const on = (pending: boolean[], desktop: boolean): ChecklistInput => ({
+      ...ready(),
+      storage: { ...ready().storage, desktop },
+      cues: pending.map((smartPending, i) => ({
+        id: `s${i}`,
+        name: `Faixa ${i}`,
+        hasAudio: true,
+        seconds: 60,
+        measured: true,
+        smartFollow: true,
+        smartPending,
+      })),
+    })
+    expect(item(on([true], false), 'smartFollow')).toMatchObject({
+      tone: 'info',
+      title: 'Troca inteligente',
+      text: 'Disponível no app de Windows: aqui as faixas usam a emenda comum.',
+    })
+    expect(item(on([true, false, true], true), 'smartFollow')).toMatchObject({
+      tone: 'warn',
+      text: '2 trocas inteligentes ainda sem análise: "Faixa 0" e "Faixa 2". Até lá, usam a emenda comum.',
+      detail: 'A análise corre sozinha no modo edição, com tudo em silêncio.',
+    })
+    expect(item(on([true], true), 'smartFollow').text).toBe('1 troca inteligente ainda sem análise: "Faixa 0". Até lá, usa a emenda comum.')
+    expect(item(on([false, false], true), 'smartFollow')).toMatchObject({ tone: 'ok', text: 'As 2 trocas inteligentes estão prontas.' })
   })
 
   it('lista de nomes: aspas, "e" no fim e "e mais N"', () => {

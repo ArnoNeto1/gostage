@@ -22,6 +22,7 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { SmartFollowField } from './SmartFollowField'
 import { SeparateVoiceButton } from '../separation/SeparateVoiceButton'
 import { TrimSection } from '../waveform/TrimSection'
 import { useCueWaveform } from '../waveform/useWaveformStatus'
@@ -208,6 +209,7 @@ export function CueEditor() {
                 onChange={(autoFollowSeconds) => update({ autoFollowSeconds })}
               />
             )}
+            {cue.autoFollow && !cue.loop && <SmartFollowField cue={cue} update={update} />}
           </div>
         </div>
       </div>

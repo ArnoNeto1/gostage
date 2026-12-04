@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ChecklistInput, PadReadiness } from '../../app/checklist'
+import type { AssetMeta } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion, previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
@@ -18,6 +19,9 @@ interface BatteryLike {
   charging: boolean
   level: number
 }
+
+/** Falta o resultado da análise das batidas (nem analisada, nem pulada, nem com falha). */
+const isPending = (meta: AssetMeta | undefined): boolean => meta !== undefined && !meta.rhythm
 
 function useTick(ms: number): void {
   const [, setTick] = useState(0)
@@ -136,8 +140,10 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
       sharesEventOutput: previewSharesEventOutput(preview.deviceId, output.activeDeviceId || output.deviceId, output.devices),
       label: phones?.label ?? null,
     },
-    cues: (project?.cues ?? []).map((cue) => {
+    cues: (project?.cues ?? []).map((cue, index, all) => {
       const meta = cue.assetId ? assets[cue.assetId] : undefined
+      const smartFollow = cue.autoFollow && cue.smartFollow && !cue.loop
+      const nextAssetId = all[index + 1]?.assetId
       const { length } = playRegion(meta?.duration ?? 0, cue.trimIn, cue.trimOut)
       return {
         id: cue.id,
@@ -145,6 +151,8 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         hasAudio: cue.assetId !== null && registry.hasBlob(cue.assetId),
         seconds: Number.isFinite(length) ? length : 0,
         measured: meta?.loudness != null,
+        smartFollow,
+        smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),
       }
     }),
     pads: (project?.pads ?? []).map((pad) => ({ id: pad.id, name: pad.name, state: padState(pad.assetId) })),
