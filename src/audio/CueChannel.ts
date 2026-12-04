@@ -1,10 +1,10 @@
 import type { Cue, EqBands } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { AssetRegistry } from './AssetRegistry'
-import { FADER_RAMP, LEVELING, MAX_CUE_GAIN, MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
+import { MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
 import { autoEndFade, followCrossfade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
-import { createEqChain, type EqChain } from './eq'
-import { primeParam, rampTo, rampWith, type RampCurve } from './ramp'
+import { rampTo, rampWith, type RampCurve } from './ramp'
+import { ChannelLevels } from './channelLevels'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
 
@@ -35,13 +35,10 @@ export interface CueChannelOptions {
 
 let sequence = 0
 
-/** Ganho de nivelamento aceitável (ganho linear positivo e finito; o resto vira "sem ajuste"). */
-const safeLeveling = (gain: number): number => (Number.isFinite(gain) && gain > 0 ? gain : 1)
-
 /**
  * Um disparo de cue no Bus A — instância independente (várias tocam juntas sem se cortar).
- * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → volumeGain (nível)
- * → eq (equalizador da faixa) → musicBus.
+ * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → ChannelLevels
+ * (volumeGain → equalizador da faixa) → musicBus.
  * Fade e volume em nós separados: mexer no fader durante um fade não quebra o fade.
  * O volumeGain leva o volume do operador × o nivelamento; o fader continua mostrando só o volume.
  */
@@ -53,7 +50,6 @@ export class CueChannel {
   name: string
   status: ChannelStatus = 'loading'
   loop: boolean
-  volume: number
   startedAt = 0
   /** Fade-out padrão desta cue (usado quando outra cue "Fade Out Anterior" a derruba). */
   fadeOutDefault: number
@@ -61,10 +57,8 @@ export class CueChannel {
   private readonly ctx: AudioContext
   private readonly hooks: ChannelHooks
   private readonly fadeGain: GainNode
-  private readonly volumeGain: GainNode
-  private readonly eq: EqChain
+  private readonly levels: ChannelLevels
   private readonly deck: SegmentDeck
-  private leveling: number
   private trimOut: number | null
   private loopCrossfade: number
   /** "Emendar na próxima": segundos antes do fim (0 = não emenda). */
@@ -96,7 +90,6 @@ export class CueChannel {
     this.trimIn = Math.max(0, cue.trimIn)
     this.name = cue.name
     this.loop = cue.loop
-    this.volume = clamp(cue.volume, 0, MAX_CUE_GAIN)
     this.fadeOutDefault = cue.fadeOut
     this.trimOut = cue.trimOut
     this.loopCrossfade = opts.loopCrossfade
@@ -104,13 +97,9 @@ export class CueChannel {
     this.ctx = ctx
     this.hooks = opts.hooks
     this.duration = registry.getDuration(assetId)
-    this.leveling = safeLeveling(opts.leveling)
     this.fadeGain = new GainNode(ctx, { gain: 0 })
-    this.volumeGain = new GainNode(ctx, { gain: this.volume * this.leveling })
-    this.eq = createEqChain(ctx, cue.eq)
-    this.fadeGain.connect(this.volumeGain)
-    this.volumeGain.connect(this.eq.input)
-    this.eq.output.connect(opts.output)
+    this.levels = new ChannelLevels(ctx, { volume: cue.volume, leveling: opts.leveling, eq: cue.eq, output: opts.output })
+    this.fadeGain.connect(this.levels.input)
     this.deck = new SegmentDeck({
       ctx,
       registry,
@@ -125,6 +114,9 @@ export class CueChannel {
       },
     })
   }
+
+  /** Volume do operador (o fader); o nivelamento fica por baixo, em ChannelLevels. */
+  get volume(): number { return this.levels.volume }
 
   /** Conta como "tocando" (inclui carregando, pausado e em fade). */
   get isActive(): boolean {
@@ -149,10 +141,7 @@ export class CueChannel {
     this.trimOut = cue.trimOut
     this.loopCrossfade = loopCrossfade
     this.followSeconds = cue.autoFollow ? cue.autoFollowSeconds : 0
-    this.volume = clamp(cue.volume, 0, MAX_CUE_GAIN)
-    this.leveling = safeLeveling(leveling)
-    primeParam(this.volumeGain.gain, this.volume * this.leveling, this.ctx.currentTime)
-    this.eq.prime(cue.eq, this.ctx.currentTime)
+    this.levels.prime(cue.volume, leveling, cue.eq)
   }
 
   /** Pré-carrega o <audio> no Trim In, sem tocar (GO instantâneo depois). */
@@ -278,26 +267,18 @@ export class CueChannel {
 
   setVolume(volume: number): void {
     if (this.dead) return
-    this.volume = clamp(volume, 0, MAX_CUE_GAIN)
-    rampTo(this.volumeGain.gain, this.volume * this.leveling, FADER_RAMP, this.ctx.currentTime, FADER_RAMP)
+    this.levels.setVolume(volume)
     this.hooks.onChange(this)
   }
 
   /** Nivelamento ligado/desligado com a faixa tocando: vai ao ganho novo numa rampa longa, sem salto. */
   setLeveling(leveling: number): void {
-    const next = safeLeveling(leveling)
-    if (this.dead || next === this.leveling) return
-    this.leveling = next
-    const now = this.ctx.currentTime
-    if (this.started) rampTo(this.volumeGain.gain, this.volume * next, LEVELING.rampSeconds, now)
-    else primeParam(this.volumeGain.gain, this.volume * next, now) // pré-armado: ainda mudo
+    if (!this.dead) this.levels.setLeveling(leveling, this.started)
   }
 
   /** Equalizador da faixa mudou no editor (ou por Desfazer): vai aos ganhos novos em rampa curta. */
   setEq(eq: EqBands): void {
-    if (this.dead) return
-    if (this.started) this.eq.set(eq, this.ctx.currentTime)
-    else this.eq.prime(eq, this.ctx.currentTime) // pré-armado: ainda mudo
+    if (!this.dead) this.levels.setEq(eq, this.started)
   }
 
   setLoop(loop: boolean): void {
@@ -414,8 +395,7 @@ export class CueChannel {
     this.clearPauseTimer()
     this.deck.dispose()
     this.fadeGain.disconnect()
-    this.volumeGain.disconnect()
-    this.eq.disconnect()
+    this.levels.disconnect()
   }
 
   // ------------------------------------------------------------------ interno
