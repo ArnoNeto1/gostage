@@ -161,6 +161,7 @@ describe('describePlan', () => {
     [plain('failed-a'), 'Emenda comum: não deu para analisar as batidas desta música.'],
     [plain('failed-b'), 'Emenda comum: não deu para analisar as batidas da próxima.'],
     [plain('hymn'), 'O hino toca sempre até o fim: emenda comum.'],
+    [plain('hymn-next'), 'A próxima é o hino: emenda comum, e ele começa do início.'],
     [plain('short'), 'Emenda comum: faixa curta demais para escolher o momento.'],
     [plain('no-exit'), 'Emenda comum: sem fim de frase nem pausa perto do fim.'],
   ]

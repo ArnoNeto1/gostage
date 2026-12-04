@@ -71,6 +71,8 @@ export function describePlan(summary: PlanSummary): string {
       return 'Emenda comum: não deu para analisar as batidas da próxima.'
     case 'hymn':
       return 'O hino toca sempre até o fim: emenda comum.'
+    case 'hymn-next':
+      return 'A próxima é o hino: emenda comum, e ele começa do início.'
     case 'short':
       return 'Emenda comum: faixa curta demais para escolher o momento.'
     case 'no-exit':

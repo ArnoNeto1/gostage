@@ -270,11 +270,13 @@ describe('planTransition: emenda comum', () => {
 
   it('a próxima marcada como hino também: emenda comum, do começo dela e no andamento dela', () => {
     // A 112 → hino a 120 (7%): na batida, o hino entraria num tempo forte, acelerado ou freado.
-    const plainHymn = { kind: 'plain', reason: 'hymn', bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 }
+    const plainHymn = { kind: 'plain', reason: 'hymn-next', bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 }
     for (const bpmA of [112, 120]) {
       expect(planChecked(rock('a', bpmA), rock('b', 120, 4, STEADY, { tag: 'hino' })).summary).toEqual(plainHymn)
     }
-    expect(planChecked(rock('a', 120), { ...rock('b', 120), tag: 'hino', rhythm: null }).summary.reason).toBe('hymn')
+    expect(planChecked(rock('a', 120), { ...rock('b', 120), tag: 'hino', rhythm: null }).summary.reason).toBe('hymn-next')
+    // As duas são hino: vale o motivo desta (o hino toca até o fim).
+    expect(planChecked({ ...rock('a', 120), tag: 'hino' }, { ...rock('b', 120), tag: 'hino' }).summary.reason).toBe('hymn')
   })
 
   it('análise pendente em A ou em B: ritmo ou forma de onda faltando', () => {

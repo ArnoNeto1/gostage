@@ -62,6 +62,7 @@ export type PlanReason =
   | 'failed-a'
   | 'failed-b'
   | 'hymn'
+  | 'hymn-next'
   | 'short'
   | 'no-exit'
   | 'no-beat-a'
@@ -230,7 +231,8 @@ export function planTransition(
   aligned: boolean = ALIGNED_ENTRY,
 ): { plan: FollowPlan | null; summary: PlanSummary } {
   // O hino toca sempre inteiro: não sai antes do fim nem entra num tempo forte, acelerado ou freado.
-  if (a.tag === 'hino' || b.tag === 'hino') return plain('hymn')
+  if (a.tag === 'hino') return plain('hymn')
+  if (b.tag === 'hino') return plain('hymn-next')
   const analysisA = analysisOf(a)
   if (analysisA === 'pending') return plain('pending-a')
   if (analysisA === 'failed') return plain('failed-a')
