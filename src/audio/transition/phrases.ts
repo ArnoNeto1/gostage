@@ -1,6 +1,6 @@
 import type { AnalyzedRhythm } from '../../domain/rhythm'
 import type { AssetWaveform } from '../../domain/types'
-import { energyChangeDb } from './energy'
+import { energyChangeDb, musicStart } from './energy'
 
 // Ponto de saída em fim de frase: entre os tempos fortes, prefere o que tem virada de energia e
 // cai em múltiplos de 8 e 4 compassos (a música anda em frases de 4 e 8 compassos).
@@ -22,7 +22,9 @@ export function phraseExit(
   const candidates: number[] = []
   for (const d of rhythm.downbeats) if (d >= from && d <= to) candidates.push(d)
   if (candidates.length === 0) return null
-  const anchor = rhythm.downbeats[0] ?? 0
+  // Compassos contados do primeiro tempo forte na música (batidas espúrias podem cair no silêncio inicial).
+  const musicBegin = musicStart(waveform, 0, waveform.duration) - 0.05
+  const anchor = rhythm.downbeats.find((d) => d >= musicBegin) ?? rhythm.downbeats[0] ?? 0
   const valid = barSeconds > 0
   const scored = candidates.map((time) => {
     const index = valid ? Math.round((time - anchor) / barSeconds) : 1

@@ -17,6 +17,13 @@ describe('phraseExit', () => {
     expect(phraseExit(rhythm, wf, 50, 62, 51, 2)).toBeCloseTo(56, 3)
     expect(phraseExit(rhythm, wf, 50, 62, 59, 2)).toBeCloseTo(56, 3)
   })
+  it('conta os compassos do começo da música, não de um tempo forte espúrio no silêncio', () => {
+    const downbeats = [0, ...Array.from({ length: 60 }, (_, k) => 1 + 2 * k)]
+    const spurious = { ...rhythm, downbeats: Float32Array.from(downbeats) }
+    const wf = waveformOf(120, [{ to: 1, db: -70 }, { to: 120, db: -12 }])
+    // 1 + 16k: 17, 33, 49...; os múltiplos de 8 contados de 0,0 seriam 16, 32...
+    expect(phraseExit(spurious, wf, 30, 36, 31, 2)).toBeCloseTo(33, 3)
+  })
   it('sem tempo forte na janela dá null', () => {
     const wf = waveformOf(120, [{ to: 120, db: -12 }])
     expect(phraseExit(rhythm, wf, 200, 300, 250, 2)).toBeNull()

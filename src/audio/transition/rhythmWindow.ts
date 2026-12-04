@@ -74,17 +74,56 @@ function fitGrid(times: number[], p0: number): BeatGrid | null {
   return { origin: meanT - period * meanI, period }
 }
 
+/**
+ * Tira batidas espúrias coladas (o modelo às vezes marca uma a ~80 ms de uma verdadeira): enquanto dois
+ * vizinhos ficarem a menos de metade do intervalo típico `m0`, cai o mais longe da previsão
+ * (anterior mantida + m0); sem anterior, cai o de menor força (empate: o primeiro).
+ */
+function dropSpurious(times: number[], strengths: number[], m0: number): { beats: number[]; strengths: number[] } {
+  const beats: number[] = []
+  const kept: number[] = []
+  for (let k = 0; k < times.length; k++) {
+    const t = times[k] ?? 0
+    const w = strengths[k] ?? 0
+    const last = beats[beats.length - 1]
+    if (last === undefined || t - last >= 0.5 * m0) {
+      beats.push(t)
+      kept.push(w)
+      continue
+    }
+    const before = beats[beats.length - 2]
+    const dropLast =
+      before !== undefined
+        ? Math.abs(last - (before + m0)) > Math.abs(t - (before + m0))
+        : (kept[kept.length - 1] ?? 0) <= w
+    if (dropLast) {
+      beats[beats.length - 1] = t
+      kept[kept.length - 1] = w
+    }
+  }
+  return { beats, strengths: kept }
+}
+
 /** Andamento, compasso e grade de batidas do trecho [from, to] da faixa. */
 export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number): WindowMetrics {
-  const beats: number[] = []
-  const strengths: number[] = []
+  const rawBeats: number[] = []
+  const rawStrengths: number[] = []
   for (let i = 0; i < rhythm.beats.length; i++) {
     const t = rhythm.beats[i] ?? 0
     if (t >= from && t <= to) {
-      beats.push(t)
-      strengths.push(rhythm.strength[i] ?? 0)
+      rawBeats.push(t)
+      rawStrengths.push(rhythm.strength[i] ?? 0)
     }
   }
+  if (rawBeats.length < MIN_BEATS) return NONE
+  const rawIntervals: number[] = []
+  for (let k = 1; k < rawBeats.length; k++) rawIntervals.push((rawBeats[k] ?? 0) - (rawBeats[k - 1] ?? 0))
+  // Intervalo típico para a poda: a mediana da metade mais longa (batida extra só encurta intervalos;
+  // com extras frequentes a mediana comum cairia entre o regular e o encurtado).
+  const medianRaw = median(rawIntervals)
+  const m0 = median(rawIntervals.filter((d) => d >= medianRaw))
+  if (!(m0 > 0)) return NONE
+  const { beats, strengths } = dropSpurious(rawBeats, rawStrengths, m0)
   if (beats.length < MIN_BEATS) return NONE
   const intervals: number[] = []
   for (let k = 1; k < beats.length; k++) intervals.push((beats[k] ?? 0) - (beats[k - 1] ?? 0))

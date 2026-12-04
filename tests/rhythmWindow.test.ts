@@ -31,7 +31,7 @@ describe('windowMetrics', () => {
   })
   it('batidas irregulares dão none', () => {
     const base = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0, to: 30 })
-    const beats = base.beats.map((t, i) => t + (i % 2 === 0 ? 0 : 0.18))
+    const beats = base.beats.map((t, i) => t + ((i * 7) % 5) * 0.06)
     expect(windowMetrics({ ...base, beats }, 0, 30).confidence).toBe('none')
   })
   it('regulares sem tempos fortes dão pulse', () => {
@@ -46,6 +46,29 @@ describe('windowMetrics', () => {
     const base = gridRhythm({ bpm: 100, beatsPerBar: 4, from: 0, to: 40 })
     const downbeats = Float32Array.from([0, 2.4, 3.6, 8.4, 9.6])
     expect(windowMetrics({ ...base, downbeats }, 0, 40).confidence).toBe('pulse')
+  })
+  it('ignora batida extra ~80 ms antes de cada terceira (saída real do modelo)', () => {
+    for (const bpm of [122, 120]) {
+      const base = gridRhythm({ bpm, beatsPerBar: 4, from: 20, to: 80, quantize: true })
+      const beats: number[] = []
+      const strength: number[] = []
+      base.beats.forEach((t, i) => {
+        if (i % 3 === 2) {
+          beats.push(t - 0.08)
+          strength.push(120)
+        }
+        beats.push(t)
+        strength.push(200)
+      })
+      const m = windowMetrics(
+        { ...base, beats: Float32Array.from(beats), strength: Uint8Array.from(strength) },
+        0,
+        100,
+      )
+      expect(m.confidence).toBe('beat')
+      expect(Math.abs((m.bpm ?? 0) - bpm)).toBeLessThan(0.3)
+      expect(m.beatsPerBar).toBe(4)
+    }
   })
   it('7 batidas dão none', () => {
     expect(windowMetrics(gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0, to: 3 }), 0, 10).confidence).toBe('none')
