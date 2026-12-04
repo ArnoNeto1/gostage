@@ -188,6 +188,15 @@ describe('Pré-rolo invisível: a seleção anda no compromisso', () => {
     expect(played).toEqual([])
   })
 
+  it('followCommitted com a trava do TOCAR ocupada: o motor já confirmou, então a seleção anda mesmo assim', () => {
+    expect(controller.go()).toBe(true) // A toca, a seleção vai para B e a trava fica ocupada
+    controller.followCommitted('b')
+    expect(selected()).toBe('c')
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(false) // e um TOCAR logo depois continua recusado
+    expect(played).toEqual(['A'])
+  })
+
   it('followCommitted na última cue: a seleção vai para o fim do roteiro', () => {
     useUiStore.setState({ selectedCueId: 'c' })
     controller.followCommitted('c')

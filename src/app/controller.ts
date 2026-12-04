@@ -88,10 +88,11 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
 /**
  * Compromisso da troca alinhada: a próxima (`cueId`) vai soar em instantes. Agora a seleção anda para
  * a seguinte (`null` no fim do roteiro), com a trava de toque duplo — se o operador já escolheu outra
- * cue, nada muda.
+ * cue, nada muda. O motor já confirmou: a trava é consumida, mas não segura a seleção (ocupada, a
+ * seleção ficaria em uma faixa que já toca, e o próximo TOCAR a repetiria).
  */
 export function followCommitted(cueId: string): void {
-  if (!goGuard('go')) return
+  goGuard('go')
   if (useUiStore.getState().selectedCueId !== cueId) return
   const list = currentCues()
   const index = list.findIndex((c) => c.id === cueId)

@@ -32,14 +32,19 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     vi.restoreAllMocks()
   })
 
-  /** A tocando com o plano na batida: o aviso sai em 78 s e B entra pendente (ainda parada). */
-  async function preRoll(b: Cue = trackB) {
+  /**
+   * A tocando com o plano na batida: o aviso sai em 78 s e B entra pendente (ainda parada). Com `withC`,
+   * C também toca, disparada antes do aviso (`idC`).
+   */
+  async function preRoll(b: Cue = trackB, withC = false) {
     const rig = await playingA()
+    const idC = withC ? (rig.player.play(trackC) ?? '') : ''
+    await flush()
     rig.player.setFollowPlan(rig.id, beat)
     expect(await rig.watchAt(78)).toBe(1)
     const next = followBeat(rig.player, rig.id, b)
     await flush()
-    return { ...rig, ...next }
+    return { ...rig, ...next, idC }
   }
 
   it('logo depois do aviso, B fica de fora; no compromisso ela aparece, a trava dela vale e o aviso vem uma vez', async () => {
@@ -218,6 +223,54 @@ describe('pré-rolo invisível: a troca alinhada só vale no compromisso', () =>
     audioB.currentTime = 6
     await rig.watchAt(80)
     expect(audioB.playbackRate).toBe(1) // e a devolveu à velocidade normal
+  })
+
+  it('entrada que falha depois do compromisso com B empurrada: B segue tocando, à vista, na velocidade normal', async () => {
+    const { player, id, idB, audioB, watchAt, committed } = await preRoll()
+    await watchAt(78.02) // B começa, muda
+    audioB.currentTime = 5.95 // 20 ms atrasada
+    await watchAt(79.97) // o compromisso, e B empurrada a 1,1
+    expect(committed).toEqual(['b'])
+    expect(audioB.playbackRate).toBe(1.1)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(player.get(id)!, 'readPosition').mockImplementation(() => {
+      throw new Error('falha no vigia')
+    })
+    await watchAt(79.99)
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(audioB.playbackRate).toBe(1)
+    expect(player.get(idB)?.status).toBe('playing')
+  })
+
+  it('abort que lança ao desfazer: a B dele para e sai dos canais, sem rearmar A, e a outra pendente também é desfeita', async () => {
+    const { player, id, idB, idC, watchAt, committed } = await preRoll(trackB, true)
+    const other = followBeat(player, idC, { ...trackB, id: 'd', name: 'D' }) // C → D, pendente e ainda por começar
+    await flush()
+    await watchAt(78.02) // B começa, muda
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(player.get(idB)!, 'stop').mockImplementationOnce(() => {
+      throw new Error('falha ao parar')
+    })
+    player.arm(null) // a seleção foi para o fim do roteiro: desfaz as duas
+    expect(error).toHaveBeenCalledTimes(1)
+    expect(player.get(other.idB)).toBeUndefined()
+    expect(player.get(idB)?.status).toBe('stopping')
+    await afterStop()
+    expect(player.get(idB)).toBeUndefined()
+    expect(player.get(id)?.status).toBe('playing')
+    expect(await watchAt(78.06)).toBe(1) // ainda na janela, e nenhum aviso novo: A não foi rearmada
+    expect(committed).toEqual([])
+  })
+
+  it('comando do operador em outra faixa (touch em C) não desfaz a troca pendente de A: ela é confirmada no ponto', async () => {
+    const { player, idB, idC, audioB, watchAt, committed } = await preRoll(trackB, true)
+    await watchAt(78.02) // B começa, muda
+    player.touch(idC)
+    expect(player.get(idB)?.status).toBe('playing')
+    audioB.currentTime = 5.97
+    await watchAt(79.97)
+    expect(committed).toEqual(['b'])
+    expect(player.infos().map((ch) => ch.id)).toContain(idB)
   })
 
   it('sem a faixa que sai: a próxima entra já, à vista, e o compromisso também', async () => {

@@ -225,8 +225,9 @@ export class CuePlayer {
         this.entries.delete(entry)
         console.error('[GoStage] entrada alinhada', err)
         // Pendente que falhou: a próxima não pode ficar escondida e muda para sempre. Para, sem rearmar A
-        // (a falha voltaria a cada aviso).
-        if (!entry.committed) this.stopQuietly(pair.to)
+        // (a falha voltaria a cada aviso). Confirmada: B segue, mas sem ficar presa no empurrão (0,9 ou 1,1).
+        if (entry.committed) pair.to.setRate(1)
+        else this.stopQuietly(pair.to)
       }
     }
   }
@@ -328,6 +329,8 @@ export class CuePlayer {
         entry.abort()
       } catch (err) {
         console.error('[GoStage] entrada alinhada', err)
+        // O abort parou no meio: a próxima não pode ficar escondida e muda. Para, sem rearmar A.
+        this.stopQuietly(pair.to)
       }
     }
   }
@@ -342,7 +345,7 @@ export class CuePlayer {
     }
   }
 
-  /** Stop que nunca lança (caminho de erro do vigia). */
+  /** Stop que nunca lança (caminhos de erro do vigia e do desfazer). */
   private stopQuietly(ch: CueChannel): void {
     try {
       ch.stop()
