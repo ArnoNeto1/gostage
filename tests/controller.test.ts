@@ -128,7 +128,7 @@ describe('Emendar na próxima', () => {
   /** Aviso da emenda de hoje (sem plano): a troca dura `crossfade`. */
   const plain = (crossfade: number): FollowDue => ({ crossfade, plan: null })
   /** Troca na frase planejada para a faixa `nextCueId`. */
-  const phraseFor = (nextCueId: string): FollowPlan => ({ kind: 'phrase', exitAt: 50, crossfade: 3, startAt: 2, preroll: 0, nextCueId })
+  const phraseFor = (nextCueId: string): FollowPlan => ({ kind: 'phrase', exitAt: 50, crossfade: 3, startAt: 2, preroll: 0, rate: 1, nextCueId })
 
   it('perto do fim, a seguinte entra sozinha em transição cruzada e a seleção avança', () => {
     useUiStore.setState({ selectedCueId: 'b' }) // depois do TOCAR em A, a próxima é B
@@ -190,7 +190,7 @@ describe('Emendar na próxima', () => {
 })
 
 describe('Pré-rolo invisível: a seleção anda no compromisso', () => {
-  const beatFor = (nextCueId: string): FollowPlan => ({ kind: 'beat', exitAt: 50, crossfade: 3, startAt: 2, preroll: 1, nextCueId })
+  const beatFor = (nextCueId: string): FollowPlan => ({ kind: 'beat', exitAt: 50, crossfade: 3, startAt: 2, preroll: 1, rate: 1, nextCueId })
 
   it('followNext com plano alinhado: toca com o plano e a seleção fica na próxima', () => {
     useUiStore.setState({ selectedCueId: 'b' })

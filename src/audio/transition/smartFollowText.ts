@@ -35,7 +35,9 @@ export function describePlan(summary: PlanSummary): string {
   const when = `começa ~${rounded(summary.secondsBeforeEnd)} s antes do fim.`
   switch (summary.reason) {
     case 'match':
-      return `Na batida: ${rounded(summary.bpmA)} → ${rounded(summary.bpmB)} BPM, ${when}`
+      return summary.rate === 1
+        ? `Na batida: ${rounded(summary.bpmA)} → ${rounded(summary.bpmB)} BPM, ${when}`
+        : `Na batida: ${rounded(summary.bpmA)} → ${rounded(summary.bpmB)} BPM (a próxima acompanha o andamento durante a troca), ${when}`
     case 'meter':
       return `Corte na batida (compassos diferentes), ${when}`
     case 'tempo':

@@ -5,7 +5,7 @@ import type { ChannelStatus } from '../../src/audio/types'
 // A entrada alinhada com canais de mentira (sem Web Audio): o plano de exemplo e o canal que guarda tudo.
 
 /** Na batida: sai de A em 40 s, com troca de 3 s; B entra em 6 s e abre 2 s antes (em 4 s). */
-export const BEAT: FollowPlan = { kind: 'beat', exitAt: 40, crossfade: 3, startAt: 6, preroll: 2, nextCueId: 'b' }
+export const BEAT: FollowPlan = { kind: 'beat', exitAt: 40, crossfade: 3, startAt: 6, preroll: 2, rate: 1, nextCueId: 'b' }
 
 interface Fade {
   duration: number

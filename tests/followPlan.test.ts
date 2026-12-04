@@ -15,7 +15,7 @@ import {
 } from './support/cuePlayerRig'
 
 /** Troca na frase: sai de A em 40 s, troca de 3 s, B parte de 2 s. */
-const PHRASE: FollowPlan = { kind: 'phrase', exitAt: 40, crossfade: 3, startAt: 2, preroll: 0, nextCueId: 'b' }
+const PHRASE: FollowPlan = { kind: 'phrase', exitAt: 40, crossfade: 3, startAt: 2, preroll: 0, rate: 1, nextCueId: 'b' }
 
 /** O vigia numa faixa de 60 s (região inteira) que emenda faltando 6 s, na posição dada. */
 const dueAt = (position: number, plan: FollowPlan | null = null): FollowDue | null =>

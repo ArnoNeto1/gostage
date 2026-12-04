@@ -77,6 +77,7 @@ function planChecked(a: TransitionSide, b: TransitionSide, n = N, aligned?: bool
   expect(plan === null).toBe(summary.kind === 'plain')
   if (plan === null) {
     expect(summary.secondsBeforeEnd).toBeNull()
+    expect(summary.rate).toBe(1)
     return result
   }
   expect(plan.kind).toBe(summary.kind)
@@ -92,22 +93,40 @@ function planChecked(a: TransitionSide, b: TransitionSide, n = N, aligned?: bool
   expect(plan.exitAt + plan.crossfade).toBeLessThanOrEqual(a.regionEnd)
   expect(plan.startAt).toBeGreaterThanOrEqual(b.regionStart)
   expect(plan.startAt).toBeLessThan(b.regionEnd)
-  // A próxima dura a troca inteira (sem buraco no fim da troca).
+  // A próxima dura a troca inteira (sem buraco no fim da troca), também na velocidade dela.
   expect(plan.startAt + plan.crossfade).toBeLessThanOrEqual(b.regionEnd)
+  expect(plan.startAt + plan.crossfade * plan.rate).toBeLessThanOrEqual(b.regionEnd)
   expect(plan.preroll).toBe(plan.kind === 'phrase' ? 0 : PREROLL_SECONDS)
   expect(summary.secondsBeforeEnd).toBe(a.regionEnd - plan.exitAt)
+  // Só na batida a próxima acompanha o andamento (até 8%), e só quando sem isso as batidas se afastariam
+  // mais que 30 ms até o fim da troca; nos outros jeitos, a velocidade normal.
+  if (plan.kind === 'beat' && plan.rate !== 1) {
+    expect(Math.abs(plan.rate - 1)).toBeLessThanOrEqual(0.08)
+    expect(Math.abs(plan.rate - 1) * plan.crossfade).toBeGreaterThan(0.03)
+  } else {
+    expect(plan.rate).toBe(1)
+  }
+  expect(summary.rate).toBe(plan.rate)
   return result
 }
 
 describe('planTransition: na batida', () => {
-  it('120 → 120,5 BPM em 4/4: compassos inteiros, até N e dentro do orçamento de 30 ms', () => {
+  it('120 → 120,5 BPM em 4/4: compassos inteiros até N, e a próxima acompanha o andamento', () => {
     const { plan, summary } = planChecked(rock('a', 120), rock('b', 120.5))
     expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
     expect(summary.bpmA).toBeCloseTo(120, 3)
     expect(summary.bpmB).toBeCloseTo(120.5, 3)
-    // 0,42% de diferença: as batidas se afastam 30 ms em 7,2 s, onde cabem 3 compassos de 2 s (N daria 4).
-    expect(plan?.crossfade).toBeCloseTo(6, 6)
-    expect(plan?.crossfade).toBeLessThanOrEqual(Math.min(N, 0.03 / (0.5 / 120)))
+    // 0,42% de diferença: na velocidade normal, as batidas se afastariam 33 ms nos 4 compassos de 2 s (N).
+    expect(plan?.crossfade).toBeCloseTo(8, 6)
+    expect(plan?.rate).toBeCloseTo(120 / 120.5, 6)
+    expect(summary.rate).toBe(plan?.rate)
+  })
+
+  it('120 → 120,2: as batidas se afastam menos de 30 ms até o fim da troca, e a próxima toca na velocidade normal', () => {
+    const { plan, summary } = planChecked(rock('a', 120), rock('b', 120.2))
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match', rate: 1 })
+    expect(plan).toMatchObject({ rate: 1 })
+    expect(plan?.crossfade).toBeCloseTo(8, 6)
   })
 
   it('sai num tempo forte de A (fim de frase) e a próxima entra no primeiro tempo forte dela', () => {
@@ -130,6 +149,7 @@ describe('planTransition: na batida', () => {
     const { plan, summary } = planChecked(rock('a', 120), rock('b', 60))
     expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
     expect(plan?.crossfade).toBeCloseTo(8, 6)
+    expect(plan?.rate).toBe(1)
   })
 
   it('a grade nunca leva a saída para depois do ponto de hoje: volta um compasso', () => {
@@ -170,6 +190,44 @@ describe('planTransition: trecho firme perto da troca', () => {
   })
 })
 
+describe('planTransition: andamento igualado (a próxima acompanha até 8%)', () => {
+  it('133 → 140 em 4/4: na batida, a próxima a 133/140 (toca a 133 BPM na troca), em compassos inteiros até N', () => {
+    const { plan, summary } = planChecked(rock('a', 133), rock('b', 140))
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan?.rate).toBeCloseTo(133 / 140, 4)
+    expect(summary.rate).toBe(plan?.rate)
+    // Compassos de A de 1,8 s: 4 cabem em N.
+    expect(plan?.crossfade).toBeCloseTo((4 * 240) / 133, 4)
+  })
+
+  it('140 → 133: a próxima, mais lenta, acelera (140/133)', () => {
+    const { plan, summary } = planChecked(rock('a', 140), rock('b', 133))
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan?.rate).toBeCloseTo(140 / 133, 4)
+  })
+
+  it('até 8%: 100 → 108,6 (7,9%) na batida; 100 → 109 (8,3%) e 100 → 131 cortam, andamentos diferentes', () => {
+    expect(planChecked(rock('a', 100), rock('b', 108.6)).plan).toMatchObject({ kind: 'beat', rate: expect.closeTo(100 / 108.6, 4) })
+    expect(planChecked(rock('a', 100), rock('b', 109)).summary).toMatchObject({ kind: 'cut', reason: 'tempo', rate: 1 })
+    expect(planChecked(rock('a', 100), rock('b', 131)).summary).toMatchObject({ kind: 'cut', reason: 'tempo', rate: 1 })
+  })
+
+  it('A 191,7 BPM em 4 (tempo dobrado) e B 101,1 em 2: na batida pela metade de A, a próxima a 95,85/101,1', () => {
+    // Com k = ½, o compasso de B (2 tempos a 95,85) dura o de A (4 tempos a 191,7).
+    const { plan, summary } = planChecked(rock('a', 191.7), rock('b', 101.1, 2))
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan?.rate).toBeCloseTo(95.85 / 101.1, 4)
+  })
+
+  it('o compasso de B pode durar metade do de A: 120 em 4 → 120 em 2 é na batida', () => {
+    expect(planChecked(rock('a', 120), rock('b', 120, 2)).summary).toMatchObject({ kind: 'beat', reason: 'match', rate: 1 })
+  })
+
+  it('A em 4 e B em 3 no mesmo andamento: corte (compassos diferentes)', () => {
+    expect(planChecked(rock('a', 120), rock('b', 120, 3)).summary).toMatchObject({ kind: 'cut', reason: 'meter', rate: 1 })
+  })
+})
+
 describe('planTransition: corte na batida', () => {
   it('120 em 4/4 → 90 em 3/4: compassos diferentes', () => {
     const { plan, summary } = planChecked(rock('a', 120), rock('b', 90, 3))
@@ -182,9 +240,11 @@ describe('planTransition: corte na batida', () => {
     expect(planChecked(rock('a', 120), rock('b', 96)).summary).toMatchObject({ kind: 'cut', reason: 'tempo' })
   })
 
-  it('120 → 122: a defasagem passa de 30 ms antes de um compasso inteiro', () => {
-    // 1,7% de diferença: orçamento de 1,8 s, menor que o compasso de 2 s.
-    expect(planChecked(rock('a', 120), rock('b', 122)).summary).toMatchObject({ kind: 'cut', reason: 'drift' })
+  it('N menor que um compasso de A: não cabe a troca na batida', () => {
+    // N = 1,5 s e compassos de 2 s, mesmo com os andamentos iguais.
+    const { plan, summary } = planChecked(rock('a', 120), rock('b', 120), 1.5)
+    expect(summary).toMatchObject({ kind: 'cut', reason: 'drift' })
+    expect(plan?.crossfade).toBeCloseTo(0.5, 6)
   })
 
   it('o corte dura um tempo de A, entre 0,25 e 0,75 s', () => {
@@ -242,7 +302,7 @@ describe('planTransition: emenda comum', () => {
 
   it('o hino toca sempre até o fim', () => {
     const hymn: TransitionSide = { ...rock('a', 120), tag: 'hino' }
-    const plainHymn = { kind: 'plain', reason: 'hymn', bpmA: null, bpmB: null, secondsBeforeEnd: null }
+    const plainHymn = { kind: 'plain', reason: 'hymn', bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 }
     expect(planChecked(hymn, rock('b', 120)).summary).toEqual(plainHymn)
     expect(planChecked({ ...hymn, rhythm: null }, rock('b', 120)).summary.reason).toBe('hymn')
   })

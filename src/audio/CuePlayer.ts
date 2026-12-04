@@ -283,8 +283,9 @@ export class CuePlayer {
    * atingem as duas como sempre, e a entrada termina sozinha. Retorna o id do canal da próxima.
    */
   private alignEntry(cue: Cue, follow: FollowStart, plan: FollowPlan): string {
-    // Nunca a pré-armada: a próxima abre `preroll` s antes do ponto de entrada (sem passar do Trim In).
-    const channel = this.createChannel(cue, Math.max(cue.trimIn, plan.startAt - plan.preroll))
+    // Nunca a pré-armada: a próxima abre o que ela toca em `preroll` s (na velocidade do plano) antes do
+    // ponto de entrada, sem passar do Trim In.
+    const channel = this.createChannel(cue, Math.max(cue.trimIn, plan.startAt - plan.preroll * plan.rate))
     this.channels.set(channel.id, channel)
     const from = this.channels.get(follow.from)
     if (!from) {

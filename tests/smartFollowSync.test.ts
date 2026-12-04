@@ -12,15 +12,17 @@ import { useUiStore } from '../src/store/uiStore'
 import { planTransition } from '../src/audio/transition/planTransition'
 import { gridRhythm, waveformOf } from './rhythmFixtures'
 
-// Permite fazer o planejador falhar para um lado A específico (identificado pelo regionStart).
-const planner = vi.hoisted(() => ({ failAtRegionStart: null as number | null }))
+// Permite fazer o planejador falhar para um lado A específico (identificado pelo regionStart) e trocar a
+// velocidade da próxima nos planos que ele faz (`rate`; `null` = a do planejador).
+const planner = vi.hoisted(() => ({ failAtRegionStart: null as number | null, rate: null as number | null }))
 vi.mock('../src/audio/transition/planTransition', async (importOriginal) => {
   const original = await importOriginal<typeof import('../src/audio/transition/planTransition')>()
   return {
     ...original,
     planTransition: vi.fn((...args: Parameters<typeof original.planTransition>) => {
       if (planner.failAtRegionStart !== null && args[0].regionStart === planner.failAtRegionStart) throw new Error('boom')
-      return original.planTransition(...args)
+      const result = original.planTransition(...args)
+      return planner.rate === null || !result.plan ? result : { ...result, plan: { ...result.plan, rate: planner.rate } }
     }),
   }
 })
@@ -76,6 +78,7 @@ beforeEach(() => {
     return true
   })
   planner.failAtRegionStart = null
+  planner.rate = null
   vi.mocked(planTransition).mockClear()
   useRhythmQueue.setState({ unavailable: null })
   useProjectStore.setState({
@@ -165,6 +168,18 @@ describe('smartFollowSync', () => {
     setChannels([channel('fading')])
     setChannels([channel()])
     expect(setPlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('plano em que só a velocidade da próxima mudou é entregue de novo', () => {
+    setChannels([channel()])
+    const first = lastPlan()
+    expect(first).toMatchObject({ kind: 'beat' })
+    planner.rate = 0.96
+    // Recalcula sem mudar mais nada do plano (a faixa C mudou).
+    setCues([smart(), next(), createCue({ id: 'c', assetId: 'y', name: 'outro' })])
+    expect(setPlan).toHaveBeenCalledTimes(2)
+    expect(lastPlan()).toEqual({ ...first, rate: 0.96 })
+    expect(useSmartFollow.getState().plans['ch-a']).toBe(lastPlan())
   })
 
   it('canal ainda sem região medida não recebe plano até o próximo snapshot', () => {

@@ -20,6 +20,11 @@ export interface FollowPlan {
   startAt: number
   /** `PREROLL_SECONDS` em `beat` e `cut`; 0 em `phrase`. */
   preroll: number
+  /**
+   * Velocidade da próxima na troca (o tom fica): em `beat`, a que iguala o andamento dela ao de A (até
+   * ±8%); 1 = sem igualar (sempre, nos outros jeitos). Depois da troca, ela volta a 1 aos poucos.
+   */
+  rate: number
   /** Para quem o plano foi feito (a emenda confere na hora). */
   nextCueId: string
 }

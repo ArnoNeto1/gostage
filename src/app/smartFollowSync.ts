@@ -44,6 +44,7 @@ const samePlan = (a: FollowPlan | null, b: FollowPlan | null): boolean =>
     a.crossfade === b.crossfade &&
     a.startAt === b.startAt &&
     a.preroll === b.preroll &&
+    a.rate === b.rate &&
     a.nextCueId === b.nextCueId)
 
 /**

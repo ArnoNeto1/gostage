@@ -80,11 +80,16 @@ describe('describePlan', () => {
     bpmA: 124.3,
     bpmB: 121.8,
     secondsBeforeEnd: 9.2,
+    rate: 1,
     ...extra,
   })
-  const plain = (reason: PlanReason): PlanSummary => ({ kind: 'plain', reason, bpmA: null, bpmB: null, secondsBeforeEnd: null })
+  const plain = (reason: PlanReason): PlanSummary => ({ kind: 'plain', reason, bpmA: null, bpmB: null, secondsBeforeEnd: null, rate: 1 })
   const cases: [PlanSummary, string][] = [
     [planned('beat', 'match'), 'Na batida: 124 → 122 BPM, começa ~9 s antes do fim.'],
+    [
+      planned('beat', 'match', { bpmA: 133.2, bpmB: 139.8, rate: 133.2 / 139.8 }),
+      'Na batida: 133 → 140 BPM (a próxima acompanha o andamento durante a troca), começa ~9 s antes do fim.',
+    ],
     [planned('cut', 'meter'), 'Corte na batida (compassos diferentes), começa ~9 s antes do fim.'],
     [planned('cut', 'tempo', { bpmB: 95.6 }), 'Corte na batida (andamentos diferentes: 124 e 96 BPM), começa ~9 s antes do fim.'],
     [planned('cut', 'drift'), 'Corte na batida (andamentos quase iguais), começa ~9 s antes do fim.'],

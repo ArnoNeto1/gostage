@@ -78,3 +78,41 @@ describe('alignStep', () => {
     expect(step(40, 2.005, { rate: 1.1 })).toEqual({ kind: 'rate', rate: 1 })
   })
 })
+
+/**
+ * Com o andamento igualado, B toca a 1,05 (a velocidade base): a cada segundo de A, o alvo anda 1,05 s.
+ * Com A em 39 s, o alvo é 2 − 1,05 = 0,95.
+ */
+const fast = (aPosition: number, bPosition: number, more: Partial<AlignInput> = {}) =>
+  step(aPosition, bPosition, { baseRate: 1.05, rate: 1.05, ...more })
+
+describe('alignStep com a velocidade base (andamento igualado)', () => {
+  it('o alvo anda na velocidade base: alinhada nele, espera; no ponto, acaba', () => {
+    expect(fast(39, 0.95)).toEqual({ kind: 'wait' })
+    expect(fast(39.5, 1.475)).toEqual({ kind: 'wait' })
+    expect(fast(40, 2)).toEqual({ kind: 'done' })
+    expect(fast(41, 3.5)).toEqual({ kind: 'done' })
+  })
+
+  it('o empurrão multiplica a base: 1,05·0,9 adiantada, 1,05·1,1 atrasada', () => {
+    expect(fast(39, 1)).toEqual({ kind: 'rate', rate: expect.closeTo(1.05 * 0.9, 12) })
+    expect(fast(39, 0.9)).toEqual({ kind: 'rate', rate: expect.closeTo(1.05 * 1.1, 12) })
+  })
+
+  it('alinhada: a velocidade volta à base, não a 1', () => {
+    expect(fast(39, 0.95, { rate: 1.05 * 0.9 })).toEqual({ kind: 'rate', rate: 1.05 })
+    expect(fast(39, 0.95, { rate: 1 })).toEqual({ kind: 'rate', rate: 1.05 })
+    expect(fast(40, 2, { rate: 1.05 * 1.1 })).toEqual({ kind: 'rate', rate: 1.05 })
+  })
+
+  it('longe: busca o alvo, à frente o tanto que ele anda durante a busca (60 ms a 1,05)', () => {
+    const far = fast(38.5, 0.2) // alvo 0,425: 225 ms atrasada
+    expect(far.kind).toBe('seek')
+    expect(far.kind === 'seek' && far.to).toBeCloseTo(0.425 + 0.06 * 1.05, 9)
+  })
+
+  it('sem velocidade base, vale 1 (como antes do andamento igualado)', () => {
+    expect(step(39, 1)).toEqual({ kind: 'wait' })
+    expect(step(39, 1, { baseRate: 1 })).toEqual({ kind: 'wait' })
+  })
+})

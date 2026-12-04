@@ -41,6 +41,8 @@ export class SegmentDeck {
   private busy = false
   /** Seek pedido enquanto ocupado: aplicado assim que o deck libera (o último pedido vence). */
   private queuedSeek: number | null = null
+  /** Velocidade pedida para o segmento principal (vale também quando ele termina de abrir). */
+  private rate = 1
   private disposed = false
   private readonly timers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -72,6 +74,7 @@ export class SegmentDeck {
             this.closeSegment(segment)
             throw new Error('Canal descartado durante o carregamento')
           }
+          segment.el.playbackRate = this.rate
           this.current = segment
           return segment
         },
@@ -97,9 +100,14 @@ export class SegmentDeck {
     return this.current ? this.current.el.play() : Promise.resolve()
   }
 
-  /** Velocidade do segmento principal (empurrão da entrada alinhada); o tom fica (preservesPitch padrão). */
+  /**
+   * Velocidade do segmento principal (a da entrada alinhada); o tom fica (preservesPitch padrão). Pedida
+   * com ele ainda abrindo (a próxima começa logo depois de criada), vale quando ele abrir.
+   */
   setRate(rate: number): void {
-    if (this.current && !this.disposed && Number.isFinite(rate) && rate > 0) this.current.el.playbackRate = rate
+    if (this.disposed || !Number.isFinite(rate) || rate <= 0) return
+    this.rate = rate
+    if (this.current) this.current.el.playbackRate = rate
   }
 
   /** Seek no segmento principal: micro-fade, busca, micro-fade de volta. Se ocupado, fica na fila. */

@@ -160,7 +160,7 @@ export async function playingA() {
 }
 
 /** Sai de A em 80 s, com troca de 3 s; B entra em 6 s (abre em 4 s, 2 s antes, e começa quando A passa de 77,97 s). */
-export const beat: FollowPlan = { kind: 'beat', exitAt: 80, crossfade: 3, startAt: 6, preroll: 2, nextCueId: 'b' }
+export const beat: FollowPlan = { kind: 'beat', exitAt: 80, crossfade: 3, startAt: 6, preroll: 2, rate: 1, nextCueId: 'b' }
 
 /** Emenda em B na batida; devolve o canal de B e o envelope dele (o primeiro ganho que o disparo cria). */
 export function followBeat(player: CuePlayer, from: string, b: Cue = trackB, followPlan: FollowPlan = beat) {

@@ -36,6 +36,9 @@ export interface EntryChannel {
  */
 const LEFT_ALONE: ReadonlySet<ChannelStatus> = new Set<ChannelStatus>(['ended', 'error', 'stopping', 'fading', 'paused'])
 
+/** Com o andamento igualado, a velocidade de B volta da base a 1 em linha reta neste tempo (s), depois que A sai da troca. */
+const RATE_RETURN_SECONDS = 8
+
 /**
  * Entrada alinhada ("na batida" e "corte na batida"), um passo por vez no vigia do CuePlayer. A próxima
  * (B) abre parada antes da troca, começa muda quando a que sai (A) chega à hora dela, é alinhada a A
@@ -46,6 +49,10 @@ const LEFT_ALONE: ReadonlySet<ChannelStatus> = new Set<ChannelStatus>(['ended', 
  * B para sem som e A volta a poder emendar. Se A acaba ou falha sozinha antes dele, B entra já, com a
  * troca do plano, e esse é o compromisso. Depois do compromisso, se o operador mexe em B, a entrada sai;
  * se tira A da troca agendada, B segue subindo. No fim, a velocidade de B sempre volta a 1.
+ * Com o andamento igualado (`plan.rate` ≠ 1), B toca na velocidade base `plan.rate` desde que começa, e
+ * o empurrão é relativo a ela. Alinhada, B fica nela até A sair da troca (a descida acabou, ou o operador
+ * a tirou); então a velocidade volta a 1 em `RATE_RETURN_SECONDS`, um passo por vez, e só aí a entrada
+ * acaba. Qualquer fim antes disso (desfazer, o resgate, o operador mexer em B) põe a velocidade em 1 na hora.
  */
 export class AlignedEntry {
   private readonly a: EntryChannel
@@ -54,6 +61,10 @@ export class AlignedEntry {
   private readonly onCommit: () => void
   private scheduled = false
   private rate = 1
+  /** O alinhamento acabou com o andamento igualado: B fica na velocidade base até A sair da troca. */
+  private holding = false
+  /** Quando (relógio do AudioContext) a velocidade de B começou a voltar a 1; `null` = ainda não. */
+  private returnFrom: number | null = null
   private finished = false
 
   constructor(a: EntryChannel, b: EntryChannel, plan: FollowPlan, onCommit: () => void) {
@@ -81,6 +92,7 @@ export class AlignedEntry {
     if (this.finished) return true
     const { a, b, plan } = this
     if (LEFT_ALONE.has(b.status)) return this.finish()
+    if (this.returnFrom !== null) return this.returnStep(now, this.returnFrom)
     if (!this.scheduled && !a.followable) {
       if (a.status !== 'ended' && a.status !== 'error') {
         // A pausou, parou ou abaixou antes do compromisso: a troca é desfeita.
@@ -98,13 +110,14 @@ export class AlignedEntry {
     }
     const aPosition = a.readPosition()
     if (this.scheduled && (a.status !== 'fading' || aPosition === null || aPosition < plan.exitAt - SCHEDULE_LEAD)) {
-      // A saiu da troca agendada (pausou, parou, acabou ou voltou para antes do ponto): B segue subindo, sem alinhar.
-      if (!b.isStarted) b.startHeld()
-      return this.finish()
+      // A saiu da troca agendada (pausou, parou, acabou ou voltou para antes do ponto): B segue subindo, sem
+      // alinhar (com o andamento igualado, a velocidade dela volta a 1 aos poucos).
+      if (!b.isStarted) this.startB()
+      return this.release(now)
     }
-    if (aPosition === null) return false
-    // B começa quando A chega ao ponto que corresponde ao lugar onde ela abriu (o play() leva uns ms).
-    if (!b.isStarted && aPosition >= plan.exitAt - (plan.startAt - b.openAt) - PLAY_LEAD) b.startHeld()
+    if (this.holding || aPosition === null) return false
+    // B começa quando A chega ao ponto que corresponde ao lugar onde ela abriu (na velocidade base; o play() leva uns ms).
+    if (!b.isStarted && aPosition >= plan.exitAt - (plan.startAt - b.openAt) / plan.rate - PLAY_LEAD) this.startB()
     if (!this.scheduled && aPosition >= plan.exitAt - SCHEDULE_LEAD) {
       // O compromisso (também com A já depois do ponto: t0 é agora).
       const t0 = now + Math.max(0, plan.exitAt - aPosition)
@@ -123,10 +136,40 @@ export class AlignedEntry {
       startAt: plan.startAt,
       bSeeking: b.seeking,
       rate: this.rate,
+      baseRate: plan.rate,
     })
     if (action.kind === 'seek') b.seek(action.to)
     else if (action.kind === 'rate') this.setRate(action.rate)
-    else if (action.kind === 'done') return this.finish()
+    else if (action.kind === 'done') return this.hold()
+    return false
+  }
+
+  /** B começa muda, já na velocidade base. */
+  private startB(): void {
+    this.b.startHeld()
+    this.setRate(this.plan.rate)
+  }
+
+  /** O alinhamento acabou. Sem o andamento igualado, a entrada também; com ele, B fica na base até A sair da troca. */
+  private hold(): boolean {
+    if (this.plan.rate === 1) return this.finish()
+    this.setRate(this.plan.rate)
+    this.holding = true
+    return false
+  }
+
+  /** A saiu da troca. Sem o andamento igualado, a entrada acaba; com ele, a velocidade de B começa a voltar a 1. */
+  private release(now: number): boolean {
+    if (this.plan.rate === 1) return this.finish()
+    this.returnFrom = now
+    return this.returnStep(now, now)
+  }
+
+  /** Um passo da volta: da base a 1, em linha reta desde `from`; passado `RATE_RETURN_SECONDS`, a entrada acaba (em 1). */
+  private returnStep(now: number, from: number): boolean {
+    const progress = (now - from) / RATE_RETURN_SECONDS
+    if (progress >= 1) return this.finish()
+    this.setRate(this.plan.rate + (1 - this.plan.rate) * progress)
     return false
   }
 

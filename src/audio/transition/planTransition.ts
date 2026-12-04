@@ -26,10 +26,14 @@ const ENTRY_SEARCH_SECONDS = 8
 const MIN_LENGTH_A = 30
 /** B precisa tocar a troca (N s) e mais isto (s). */
 const MIN_EXTRA_B = 4
-/** Andamentos (também em dobro ou metade) que diferem mais que isto não soam juntos. */
-const MAX_TEMPO_DIFF = 0.06
-/** Sem igualar o andamento, as batidas se afastam: no máximo isto (s) até o fim da troca. */
+/** Andamentos (também em dobro ou metade) que diferem mais que isto não soam juntos, nem igualados. */
+const MAX_TEMPO_DIFF = 0.08
+/** Na velocidade normal, as batidas se afastam: até isto (s) no fim da troca, a próxima não iguala o andamento. */
 const DRIFT_BUDGET = 0.03
+/** Oitavas da próxima contra A: o mesmo andamento, o dobro ou a metade (no empate, vale a primeira). */
+const OCTAVES = [1, 2, 0.5]
+/** Compasso da próxima (no andamento igualado) contra o de A: metade, o mesmo ou o dobro. */
+const BAR_RATIOS = [0.5, 1, 2]
 /** A troca acaba ao menos este tempo (s) antes do fim da região de A. */
 const END_MARGIN = 0.05
 /** O corte na batida dura um tempo de A, entre estes limites (s). */
@@ -79,6 +83,8 @@ export interface PlanSummary {
   bpmB: number | null
   /** `regionEnd − exitAt` de A; `null` na emenda comum. */
   secondsBeforeEnd: number | null
+  /** A velocidade da próxima na troca (`FollowPlan.rate`); 1 sem igualar o andamento e na emenda comum. */
+  rate: number
 }
 
 interface PlanResult {
@@ -100,7 +106,7 @@ interface FirmBeat {
 }
 
 function plain(reason: PlanReason, bpmA: number | null = null, bpmB: number | null = null): PlanResult {
-  return { plan: null, summary: { kind: 'plain', reason, bpmA, bpmB, secondsBeforeEnd: null } }
+  return { plan: null, summary: { kind: 'plain', reason, bpmA, bpmB, secondsBeforeEnd: null, rate: 1 } }
 }
 
 /**
@@ -155,29 +161,34 @@ function beatEntry(
 }
 
 /**
- * Com as duas na batida: `beat` (compassos inteiros de A) se as batidas cabem juntas até o fim da
- * troca; senão `cut`, curto (um tempo de A), no tempo forte de B.
+ * Com as duas na batida: `beat` (compassos inteiros de A, até N) se os compassos casam e os andamentos
+ * diferem até 8%; senão `cut`, curto (um tempo de A), no tempo forte de B. A conta usa a oitava k de B que
+ * deixa `r = bpmA·k / bpmB` mais perto de 1: B a `r` toca a `bpmA·k`. Na batida, B fica na velocidade
+ * normal se as batidas se afastam até 30 ms no fim da troca; senão, toca a `r` (`rate`) durante ela.
  */
 function alignedKind(
   beatA: FirmBeat,
   beatB: FirmBeat,
   followSeconds: number,
   room: number,
-): { kind: 'beat' | 'cut'; reason: PlanReason; crossfade: number } {
+): { kind: 'beat' | 'cut'; reason: PlanReason; crossfade: number; rate: number } {
   const cut = (reason: PlanReason) => ({
     kind: 'cut' as const,
     reason,
     crossfade: Math.min(CUT_MAX, Math.max(CUT_MIN, 60 / beatA.bpm)),
+    rate: 1,
   })
-  if (beatA.beatsPerBar !== beatB.beatsPerBar) return cut('meter')
-  const diff = Math.min(...[1, 2, 0.5].map((k) => Math.abs((beatB.bpm * k) / beatA.bpm - 1)))
-  if (diff > MAX_TEMPO_DIFF) return cut('tempo')
-  // A defasagem cresce `diff` s a cada segundo de troca.
-  const budget = diff > 0 ? DRIFT_BUDGET / diff : Number.POSITIVE_INFINITY
-  const longest = Math.min(followSeconds, budget, room)
+  const ratio = (k: number): number => (beatA.bpm * k) / beatB.bpm
+  const k = OCTAVES.reduce((best, octave) => (Math.abs(ratio(octave) - 1) < Math.abs(ratio(best) - 1) ? octave : best))
+  const rate = ratio(k)
+  if (!BAR_RATIOS.includes(beatB.beatsPerBar / (k * beatA.beatsPerBar))) return cut('meter')
+  if (Math.abs(rate - 1) > MAX_TEMPO_DIFF) return cut('tempo')
+  const longest = Math.min(followSeconds, room)
   const bars = Math.floor(longest / beatA.barSeconds + EPSILON)
   if (bars < 1) return cut('drift')
-  return { kind: 'beat', reason: 'match', crossfade: Math.min(bars * beatA.barSeconds, longest) }
+  const crossfade = Math.min(bars * beatA.barSeconds, longest)
+  // Na velocidade normal, a defasagem cresce |r − 1| s a cada segundo de troca.
+  return { kind: 'beat', reason: 'match', crossfade, rate: Math.abs(rate - 1) * crossfade <= DRIFT_BUDGET ? 1 : rate }
 }
 
 /**
@@ -204,7 +215,7 @@ function finish(
     startAt < b.regionEnd &&
     startAt + crossfade <= b.regionEnd
   if (!valid) return plain('short', bpmA, bpmB)
-  return { plan, summary: { kind: plan.kind, reason, bpmA, bpmB, secondsBeforeEnd: a.regionEnd - exitAt } }
+  return { plan, summary: { kind: plan.kind, reason, bpmA, bpmB, secondsBeforeEnd: a.regionEnd - exitAt, rate: plan.rate } }
 }
 
 /** Como e onde A passa para B; `plan === null` = a emenda comum. `followSeconds` = o N da emenda. */
@@ -257,6 +268,7 @@ export function planTransition(
         crossfade: choice.crossfade,
         startAt,
         preroll: PREROLL_SECONDS,
+        rate: choice.rate,
         nextCueId: b.cueId,
       }
       return finish(a, b, todayPoint, plan, choice.reason, beatA.bpm, beatB.bpm)
@@ -273,6 +285,6 @@ export function planTransition(
   if (exitAt === null) return plain('no-exit', metricsA.bpm, metricsB.bpm)
   const reason: PlanReason = clearA && clearB ? 'unaligned' : clearA ? 'no-beat-b' : clearB ? 'no-beat-a' : 'no-beat-both'
   const crossfade = Math.min(followSeconds, a.regionEnd - exitAt - END_MARGIN)
-  const plan: FollowPlan = { kind: 'phrase', exitAt, crossfade, startAt: startBase, preroll: 0, nextCueId: b.cueId }
+  const plan: FollowPlan = { kind: 'phrase', exitAt, crossfade, startAt: startBase, preroll: 0, rate: 1, nextCueId: b.cueId }
   return finish(a, b, todayPoint, plan, reason, metricsA.bpm, metricsB.bpm)
 }
