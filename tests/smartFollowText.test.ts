@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { BEATS_CREDIT, describeRhythm, smartFollowBlock, type SmartFollowConditions } from '../src/audio/transition/smartFollowText'
+import type { FollowKind } from '../src/audio/followPlan'
+import type { PlanReason, PlanSummary } from '../src/audio/transition/planTransition'
+import {
+  BEATS_CREDIT,
+  describePlan,
+  describeRhythm,
+  smartFollowBlock,
+  type SmartFollowConditions,
+} from '../src/audio/transition/smartFollowText'
 import type { AssetRhythm } from '../src/domain/types'
 
 const ok: SmartFollowConditions = { desktop: true, sharedBuffers: true, unavailable: null, tag: 'fundo' }
@@ -62,4 +70,39 @@ describe('describeRhythm', () => {
   it('o crédito do modelo', () => {
     expect(BEATS_CREDIT).toBe('Batidas por IA no próprio computador, sem internet: modelo Beat This!, da Universidade Johannes Kepler de Linz, licença MIT.')
   })
+})
+
+describe('describePlan', () => {
+  /** Resumo com BPM e segundos quebrados: o texto arredonda (124,3 → 124; 121,8 → 122; 9,2 → 9). */
+  const planned = (kind: FollowKind, reason: PlanReason, extra: Partial<PlanSummary> = {}): PlanSummary => ({
+    kind,
+    reason,
+    bpmA: 124.3,
+    bpmB: 121.8,
+    secondsBeforeEnd: 9.2,
+    ...extra,
+  })
+  const plain = (reason: PlanReason): PlanSummary => ({ kind: 'plain', reason, bpmA: null, bpmB: null, secondsBeforeEnd: null })
+  const cases: [PlanSummary, string][] = [
+    [planned('beat', 'match'), 'Na batida: 124 → 122 BPM, começa ~9 s antes do fim.'],
+    [planned('cut', 'meter'), 'Corte na batida (compassos diferentes), começa ~9 s antes do fim.'],
+    [planned('cut', 'tempo', { bpmB: 95.6 }), 'Corte na batida (andamentos diferentes: 124 e 96 BPM), começa ~9 s antes do fim.'],
+    [planned('cut', 'drift'), 'Corte na batida (andamentos quase iguais), começa ~9 s antes do fim.'],
+    [planned('phrase', 'no-beat-a'), 'Suave na frase: esta música não tem batida clara, começa ~9 s antes do fim.'],
+    [planned('phrase', 'no-beat-b'), 'Suave na frase: a próxima não tem batida clara, começa ~9 s antes do fim.'],
+    [planned('phrase', 'no-beat-both'), 'Suave na frase: nenhuma das duas tem batida clara, começa ~9 s antes do fim.'],
+    [planned('phrase', 'unaligned', { secondsBeforeEnd: 23.5 }), 'Suave na frase, começa ~24 s antes do fim.'],
+    [plain('pending-a'), 'Emenda comum até terminar a análise das batidas desta música.'],
+    [plain('pending-b'), 'Emenda comum até terminar a análise das batidas da próxima.'],
+    [plain('failed-a'), 'Emenda comum: não deu para analisar as batidas desta música.'],
+    [plain('failed-b'), 'Emenda comum: não deu para analisar as batidas da próxima.'],
+    [plain('hymn'), 'O hino toca sempre até o fim: emenda comum.'],
+    [plain('short'), 'Emenda comum: faixa curta demais para escolher o momento.'],
+    [plain('no-exit'), 'Emenda comum: sem fim de frase nem pausa perto do fim.'],
+  ]
+  for (const [summary, text] of cases) {
+    it(`${summary.reason}: ${text}`, () => {
+      expect(describePlan(summary)).toBe(text)
+    })
+  }
 })

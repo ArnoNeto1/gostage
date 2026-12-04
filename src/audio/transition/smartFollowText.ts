@@ -1,4 +1,5 @@
 import type { AssetRhythm, TagId } from '../../domain/types'
+import type { PlanSummary } from './planTransition'
 import { windowMetrics } from './rhythmWindow'
 
 // Textos da "Troca inteligente" no editor da faixa (funções puras, testadas em tests/smartFollowText.test.ts).
@@ -22,6 +23,48 @@ export function smartFollowBlock(c: SmartFollowConditions): string | null {
   if (c.unavailable) return c.unavailable
   if (c.tag === 'hino') return 'O hino toca sempre até o fim.'
   return null
+}
+
+/** Número arredondado para o texto ('?' se não medido). */
+function rounded(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? '?' : String(Math.round(value))
+}
+
+/** O que a troca inteligente vai fazer com a próxima faixa, em uma frase (o motivo diz o jeito). */
+export function describePlan(summary: PlanSummary): string {
+  const when = `começa ~${rounded(summary.secondsBeforeEnd)} s antes do fim.`
+  switch (summary.reason) {
+    case 'match':
+      return `Na batida: ${rounded(summary.bpmA)} → ${rounded(summary.bpmB)} BPM, ${when}`
+    case 'meter':
+      return `Corte na batida (compassos diferentes), ${when}`
+    case 'tempo':
+      return `Corte na batida (andamentos diferentes: ${rounded(summary.bpmA)} e ${rounded(summary.bpmB)} BPM), ${when}`
+    case 'drift':
+      return `Corte na batida (andamentos quase iguais), ${when}`
+    case 'no-beat-a':
+      return `Suave na frase: esta música não tem batida clara, ${when}`
+    case 'no-beat-b':
+      return `Suave na frase: a próxima não tem batida clara, ${when}`
+    case 'no-beat-both':
+      return `Suave na frase: nenhuma das duas tem batida clara, ${when}`
+    case 'unaligned':
+      return `Suave na frase, ${when}`
+    case 'pending-a':
+      return 'Emenda comum até terminar a análise das batidas desta música.'
+    case 'pending-b':
+      return 'Emenda comum até terminar a análise das batidas da próxima.'
+    case 'failed-a':
+      return 'Emenda comum: não deu para analisar as batidas desta música.'
+    case 'failed-b':
+      return 'Emenda comum: não deu para analisar as batidas da próxima.'
+    case 'hymn':
+      return 'O hino toca sempre até o fim: emenda comum.'
+    case 'short':
+      return 'Emenda comum: faixa curta demais para escolher o momento.'
+    case 'no-exit':
+      return 'Emenda comum: sem fim de frase nem pausa perto do fim.'
+  }
 }
 
 /** A situação da análise das batidas de uma faixa, em uma frase. */

@@ -1,0 +1,255 @@
+import type { AnalyzedRhythm } from '../../domain/rhythm'
+import type { AssetRhythm, AssetWaveform, TagId } from '../../domain/types'
+import { PREROLL_SECONDS, type FollowKind, type FollowPlan } from '../followPlan'
+import { musicEnd, musicStart, pauseNear } from './energy'
+import { phraseExit } from './phrases'
+import { snapToGrid, windowMetrics, type BeatGrid, type WindowMetrics } from './rhythmWindow'
+
+// Planejador da troca do "Emendar inteligente" (função pura, testada em tests/planTransition.test.ts).
+// A partir das análises da faixa que sai (A) e da próxima (B), escolhe o jeito de trocar e os pontos
+// de saída e de entrada. Na dúvida, um jeito mais simples; no pior caso, a emenda comum (sem plano).
+
+/** Entrada alinhada na batida (`beat` e `cut`): aprovada no protótipo da Tarefa 1. */
+export const ALIGNED_ENTRY = true
+/** A troca começa no máximo este tempo (s) antes do ponto de hoje (fim − N s), nunca depois dele. */
+export const EXIT_WINDOW_SECONDS = 16
+
+/** A troca não começa nos primeiros segundos da região de A. */
+const MIN_EXIT_OFFSET = 5
+/** O andamento de A é medido desde este tempo (s) antes da janela de saída até o fim. */
+const EXIT_METRICS_LEAD = 8
+/** O andamento de B é medido nos primeiros segundos depois do começo dela. */
+const ENTRY_METRICS_SECONDS = 20
+/** B entra no primeiro tempo forte até este tempo (s) depois do começo dela. */
+const ENTRY_DOWNBEAT_SECONDS = 8
+/** A mais curta que isto (s, até o fim musical) não escolhe o momento. */
+const MIN_LENGTH_A = 30
+/** B precisa tocar a troca (N s) e mais isto (s). */
+const MIN_EXTRA_B = 4
+/** Andamentos (também em dobro ou metade) que diferem mais que isto não soam juntos. */
+const MAX_TEMPO_DIFF = 0.06
+/** Sem igualar o andamento, as batidas se afastam: no máximo isto (s) até o fim da troca. */
+const DRIFT_BUDGET = 0.03
+/** A troca acaba ao menos este tempo (s) antes do fim da região de A. */
+const END_MARGIN = 0.05
+/** O corte na batida dura um tempo de A, entre estes limites (s). */
+const CUT_MIN = 0.25
+const CUT_MAX = 0.75
+/** Folga para arredondamento de ponto flutuante (s). */
+const EPSILON = 1e-6
+
+/** Uma das faixas da troca: a análise e a região que toca (s, no arquivo). */
+export interface TransitionSide {
+  cueId: string
+  rhythm: AssetRhythm | null | undefined
+  waveform: AssetWaveform | null | undefined
+  /** Trim In (ou 0). */
+  regionStart: number
+  /** Trim Out (ou a duração). */
+  regionEnd: number
+  /** O operador marcou o Trim In: B entra nele, e não no começo musical. */
+  trimmedIn: boolean
+  /** O operador marcou o Trim Out: A acaba nele, e não no fim musical. */
+  trimmedOut: boolean
+  tag: TagId
+}
+
+export type PlanReason =
+  | 'pending-a'
+  | 'pending-b'
+  | 'failed-a'
+  | 'failed-b'
+  | 'hymn'
+  | 'short'
+  | 'no-exit'
+  | 'no-beat-a'
+  | 'no-beat-b'
+  | 'no-beat-both'
+  | 'unaligned'
+  | 'tempo'
+  | 'meter'
+  | 'drift'
+  | 'match'
+
+/** O que o editor mostra: o jeito, o motivo, os andamentos medidos e quando a troca começa. */
+export interface PlanSummary {
+  kind: FollowKind
+  reason: PlanReason
+  bpmA: number | null
+  bpmB: number | null
+  /** `regionEnd − exitAt` de A; `null` na emenda comum. */
+  secondsBeforeEnd: number | null
+}
+
+interface PlanResult {
+  plan: FollowPlan | null
+  summary: PlanSummary
+}
+
+interface Analysis {
+  rhythm: AnalyzedRhythm
+  waveform: AssetWaveform
+}
+
+/** Andamento e compasso firmes de um trecho (`confidence` `beat`). */
+interface FirmBeat {
+  bpm: number
+  beatsPerBar: number
+  barSeconds: number
+  grid: BeatGrid
+}
+
+function plain(reason: PlanReason, bpmA: number | null = null, bpmB: number | null = null): PlanResult {
+  return { plan: null, summary: { kind: 'plain', reason, bpmA, bpmB, secondsBeforeEnd: null } }
+}
+
+/**
+ * A análise da faixa, ou por que ainda não há. Ritmo pulado ou falho vale antes de forma de onda
+ * faltando: um áudio longo demais fica com o ritmo pulado e nunca ganha a forma de onda.
+ */
+function analysisOf(side: TransitionSide): Analysis | 'pending' | 'failed' {
+  const { rhythm, waveform } = side
+  if (rhythm?.status === 'analyzed') return waveform ? { rhythm, waveform } : 'pending'
+  return rhythm ? 'failed' : 'pending'
+}
+
+function firmBeat(metrics: WindowMetrics): FirmBeat | null {
+  const { bpm, beatsPerBar, barSeconds, grid } = metrics
+  if (metrics.confidence !== 'beat' || bpm === null || beatsPerBar === null || barSeconds === null || grid === null) return null
+  return { bpm, beatsPerBar, barSeconds, grid }
+}
+
+/**
+ * Saída alinhada: o fim de frase de A levado à grade (tempo forte), sem passar do ponto de hoje.
+ * `null` sem tempo forte na janela.
+ */
+function beatExit(a: Analysis, from: number, todayPoint: number, beat: FirmBeat): number | null {
+  const exit = phraseExit(a.rhythm, a.waveform, from, todayPoint, todayPoint, beat.barSeconds)
+  if (exit === null) return null
+  const snapped = snapToGrid(exit, beat.grid)
+  // A grade pode levar o tempo forte uns ms para depois do ponto de hoje: aí vale o do compasso anterior.
+  return snapped > todayPoint + EPSILON ? snapped - beat.barSeconds : Math.min(snapped, todayPoint)
+}
+
+/**
+ * Entrada alinhada: o primeiro tempo forte de B até 8 s depois do começo dela (sem ele, a primeira
+ * batida), levado à grade, sem passar para antes do Trim In. `null` sem nenhum ou fora da região.
+ */
+function beatEntry(rhythm: AnalyzedRhythm, startBase: number, b: TransitionSide, beat: FirmBeat): number | null {
+  const first =
+    rhythm.downbeats.find((t) => t >= startBase && t <= startBase + ENTRY_DOWNBEAT_SECONDS) ??
+    rhythm.beats.find((t) => t >= startBase)
+  if (first === undefined) return null
+  const at = Math.max(b.regionStart, snapToGrid(first, beat.grid))
+  return at < b.regionEnd ? at : null
+}
+
+/**
+ * Com as duas na batida: `beat` (compassos inteiros de A) se as batidas cabem juntas até o fim da
+ * troca; senão `cut`, curto (um tempo de A), no tempo forte de B.
+ */
+function alignedKind(
+  beatA: FirmBeat,
+  beatB: FirmBeat,
+  followSeconds: number,
+  room: number,
+): { kind: 'beat' | 'cut'; reason: PlanReason; crossfade: number } {
+  const cut = (reason: PlanReason) => ({
+    kind: 'cut' as const,
+    reason,
+    crossfade: Math.min(CUT_MAX, Math.max(CUT_MIN, 60 / beatA.bpm)),
+  })
+  if (beatA.beatsPerBar !== beatB.beatsPerBar) return cut('meter')
+  const diff = Math.min(...[1, 2, 0.5].map((k) => Math.abs((beatB.bpm * k) / beatA.bpm - 1)))
+  if (diff > MAX_TEMPO_DIFF) return cut('tempo')
+  // A defasagem cresce `diff` s a cada segundo de troca.
+  const budget = diff > 0 ? DRIFT_BUDGET / diff : Number.POSITIVE_INFINITY
+  const longest = Math.min(followSeconds, budget, room)
+  const bars = Math.floor(longest / beatA.barSeconds + EPSILON)
+  if (bars < 1) return cut('drift')
+  return { kind: 'beat', reason: 'match', crossfade: Math.min(bars * beatA.barSeconds, longest) }
+}
+
+/** Confere as invariantes do plano (nunca depois do ponto de hoje, sem NaN); fora delas, a emenda comum. */
+function finish(
+  a: TransitionSide,
+  b: TransitionSide,
+  todayPoint: number,
+  plan: FollowPlan,
+  reason: PlanReason,
+  bpmA: number | null,
+  bpmB: number | null,
+): PlanResult {
+  const { exitAt, crossfade, startAt } = plan
+  const valid =
+    [exitAt, crossfade, startAt].every((value) => Number.isFinite(value)) &&
+    exitAt >= a.regionStart &&
+    exitAt <= todayPoint &&
+    crossfade > 0 &&
+    exitAt + crossfade <= a.regionEnd &&
+    startAt >= b.regionStart &&
+    startAt < b.regionEnd
+  if (!valid) return plain('short', bpmA, bpmB)
+  return { plan, summary: { kind: plan.kind, reason, bpmA, bpmB, secondsBeforeEnd: a.regionEnd - exitAt } }
+}
+
+/** Como e onde A passa para B; `plan === null` = a emenda comum. `followSeconds` = o N da emenda. */
+export function planTransition(
+  a: TransitionSide,
+  b: TransitionSide,
+  followSeconds: number,
+  aligned: boolean = ALIGNED_ENTRY,
+): { plan: FollowPlan | null; summary: PlanSummary } {
+  if (a.tag === 'hino') return plain('hymn')
+  const analysisA = analysisOf(a)
+  if (analysisA === 'pending') return plain('pending-a')
+  if (analysisA === 'failed') return plain('failed-a')
+  const analysisB = analysisOf(b)
+  if (analysisB === 'pending') return plain('pending-b')
+  if (analysisB === 'failed') return plain('failed-b')
+
+  const numbers = [followSeconds, a.regionStart, a.regionEnd, b.regionStart, b.regionEnd]
+  if (!(followSeconds > 0) || !numbers.every((value) => Number.isFinite(value))) return plain('short')
+  // Com Trim Out marcado vale o do operador; senão, o fim musical (sem silêncio nem cauda baixa).
+  const endA = a.trimmedOut ? a.regionEnd : musicEnd(analysisA.waveform, a.regionStart, a.regionEnd)
+  const todayPoint = endA - Math.min(followSeconds, (endA - a.regionStart) / 2)
+  const startBase = b.trimmedIn ? b.regionStart : musicStart(analysisB.waveform, b.regionStart, b.regionEnd)
+  if (endA - a.regionStart < MIN_LENGTH_A || b.regionEnd - startBase < followSeconds + MIN_EXTRA_B) return plain('short')
+
+  const windowStart = Math.max(a.regionStart + MIN_EXIT_OFFSET, todayPoint - EXIT_WINDOW_SECONDS)
+  const metricsA = windowMetrics(analysisA.rhythm, windowStart - EXIT_METRICS_LEAD, endA)
+  const metricsB = windowMetrics(analysisB.rhythm, startBase, startBase + ENTRY_METRICS_SECONDS)
+  const beatA = firmBeat(metricsA)
+  const beatB = firmBeat(metricsB)
+  // Lado com batida clara onde a troca precisa dela (o fim de A, o começo de B).
+  let clearA = beatA !== null
+  let clearB = beatB !== null
+  if (aligned && beatA && beatB) {
+    const exitAt = beatExit(analysisA, windowStart, todayPoint, beatA)
+    const startAt = beatEntry(analysisB.rhythm, startBase, b, beatB)
+    if (exitAt !== null && startAt !== null) {
+      const choice = alignedKind(beatA, beatB, followSeconds, a.regionEnd - exitAt - END_MARGIN)
+      const plan: FollowPlan = {
+        kind: choice.kind,
+        exitAt,
+        crossfade: choice.crossfade,
+        startAt,
+        preroll: PREROLL_SECONDS,
+        nextCueId: b.cueId,
+      }
+      return finish(a, b, todayPoint, plan, choice.reason, beatA.bpm, beatB.bpm)
+    }
+    // Sem tempo forte para sair (ou batida para entrar): na frase, como se aquele lado não tivesse batida.
+    clearA = exitAt !== null
+    clearB = startAt !== null
+  }
+
+  // Suave na frase: no fim de frase de A (com batida) ou numa pausa, sem alinhar as batidas.
+  const phraseEnd = beatA ? phraseExit(analysisA.rhythm, analysisA.waveform, windowStart, todayPoint, todayPoint, beatA.barSeconds) : null
+  const exitAt = phraseEnd ?? pauseNear(analysisA.waveform, windowStart, todayPoint, todayPoint)
+  if (exitAt === null) return plain('no-exit', metricsA.bpm, metricsB.bpm)
+  const reason: PlanReason = clearA && clearB ? 'unaligned' : clearA ? 'no-beat-b' : clearB ? 'no-beat-a' : 'no-beat-both'
+  const crossfade = Math.min(followSeconds, a.regionEnd - exitAt - END_MARGIN)
+  const plan: FollowPlan = { kind: 'phrase', exitAt, crossfade, startAt: startBase, preroll: 0, nextCueId: b.cueId }
+  return finish(a, b, todayPoint, plan, reason, metricsA.bpm, metricsB.bpm)
+}
