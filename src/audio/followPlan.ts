@@ -1,3 +1,6 @@
+import { MICRO_FADE } from './constants'
+import { followCrossfade } from './decisions'
+
 // Plano da troca do "Emendar inteligente": feito por transition/planTransition.ts a partir das
 // análises da faixa que sai e da próxima, e cumprido pelo motor na hora da emenda.
 
@@ -19,4 +22,36 @@ export interface FollowPlan {
   preroll: number
   /** Para quem o plano foi feito (a emenda confere na hora). */
   nextCueId: string
+}
+
+/** O vigia que só chega depois do ponto do plano ainda cumpre o plano até este atraso (s). */
+export const FOLLOW_LATE_TOLERANCE = 0.25
+
+/** Hora de emendar: quanto dura a troca e o plano que ela cumpre (`null` = a emenda comum). */
+export interface FollowDue {
+  crossfade: number
+  plan: FollowPlan | null
+}
+
+/**
+ * Vigia da emenda, a cada passo do canal que toca. `null` = ainda não é hora.
+ * - Sem plano, a regra de hoje: faltando `followSeconds`, a troca dura o que falta (nunca menos de 20 ms).
+ * - Com plano, a troca começa em `exitAt` e dura a do plano. Se o vigia só chega depois de
+ *   `exitAt + FOLLOW_LATE_TOLERANCE` (o operador pulou para além do ponto), vale a regra de hoje, sem plano.
+ * Por enquanto, `beat` e `cut` também saem em `exitAt` (sem pré-rolo), como `phrase`.
+ */
+export function followDue(args: {
+  followSeconds: number
+  plan: FollowPlan | null
+  position: number
+  regionLength: number
+  remaining: number
+}): FollowDue | null {
+  const { plan, position } = args
+  if (plan) {
+    if (position < plan.exitAt) return null
+    if (position <= plan.exitAt + FOLLOW_LATE_TOLERANCE) return { crossfade: plan.crossfade, plan }
+  }
+  const crossfade = followCrossfade(args.followSeconds, args.regionLength, args.remaining)
+  return crossfade === null ? null : { crossfade: Math.max(crossfade, MICRO_FADE), plan: null }
 }

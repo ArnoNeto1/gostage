@@ -11,6 +11,8 @@ export interface DeckOptions {
   registry: AssetRegistry
   assetId: string
   trimIn: number
+  /** Onde o segmento principal abre (s); sem isso, no Trim In. O loop continua voltando ao Trim In. */
+  openAt?: number
   /** Para onde os segmentos tocam (o envelope do canal). */
   destination: AudioNode
   /** O canal deveria estar soando? (seek e giro de loop só retomam o play nesse caso). */
@@ -59,11 +61,11 @@ export class SegmentDeck {
     return this.busy
   }
 
-  /** Abre o segmento principal no Trim In (idempotente). */
+  /** Abre o segmento principal no Trim In, ou em `openAt` (idempotente). */
   ensureMain(): Promise<MediaSegment> {
     if (this.current) return Promise.resolve(this.current)
     if (!this.opening) {
-      this.opening = this.openSegment('main', 1).then(
+      this.opening = this.openSegment('main', 1, this.opts.openAt ?? this.opts.trimIn).then(
         (segment) => {
           this.opening = null
           if (this.disposed) {
@@ -139,8 +141,8 @@ export class SegmentDeck {
 
   // ------------------------------------------------------------------ interno
 
-  private async openSegment(role: MediaSegment['role'], initialGain: number): Promise<MediaSegment> {
-    const { ctx, registry, assetId, trimIn, destination } = this.opts
+  private async openSegment(role: MediaSegment['role'], initialGain: number, at = this.opts.trimIn): Promise<MediaSegment> {
+    const { ctx, registry, assetId, destination } = this.opts
     const url = registry.acquireUrl(assetId)
     if (!url) throw new Error('Arquivo de áudio não está carregado')
     try {
@@ -148,7 +150,7 @@ export class SegmentDeck {
         ctx,
         url,
         destination,
-        at: trimIn,
+        at,
         initialGain,
         role,
         timeoutMs: MEDIA_READY_TIMEOUT_MS,

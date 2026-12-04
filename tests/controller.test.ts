@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as controller from '../src/app/controller'
 import { AudioEngine } from '../src/audio/AudioEngine'
+import type { FollowDue, FollowPlan } from '../src/audio/followPlan'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { Cue } from '../src/domain/types'
 import { useProjectStore } from '../src/store/projectStore'
@@ -94,27 +95,67 @@ describe('GO', () => {
 })
 
 describe('Emendar na próxima', () => {
+  /** Aviso da emenda de hoje (sem plano): a troca dura `crossfade`. */
+  const plain = (crossfade: number): FollowDue => ({ crossfade, plan: null })
+  /** Troca na frase planejada para a faixa `nextCueId`. */
+  const phraseFor = (nextCueId: string): FollowPlan => ({ kind: 'phrase', exitAt: 50, crossfade: 3, startAt: 2, preroll: 0, nextCueId })
+
   it('perto do fim, a seguinte entra sozinha em transição cruzada e a seleção avança', () => {
     useUiStore.setState({ selectedCueId: 'b' }) // depois do TOCAR em A, a próxima é B
-    expect(controller.followNext('a', 'ch-a', 5)).toBe(true)
+    expect(controller.followNext('a', 'ch-a', plain(5))).toBe(true)
     expect(played).toEqual(['B'])
-    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 5 })
+    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 5, plan: null })
     expect(selected()).toBe('c')
+  })
+
+  it('com a troca inteligente, o plano chega ao motor junto com a emenda', () => {
+    useUiStore.setState({ selectedCueId: 'b' })
+    const plan = phraseFor('b')
+    expect(controller.followNext('a', 'ch-a', { crossfade: 3, plan })).toBe(true)
+    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 3, plan })
+    expect(selected()).toBe('c')
+  })
+
+  it('plano feito para outra faixa (a próxima mudou depois dele): a próxima de agora entra sem plano', () => {
+    loadCues([
+      createCue({ id: 'a', name: 'A', assetId: 'x' }),
+      createCue({ id: 'c', name: 'C', assetId: 'x' }),
+      createCue({ id: 'b', name: 'B', assetId: 'x' }),
+    ])
+    useUiStore.setState({ selectedCueId: 'c' }) // o operador pôs C depois de A
+    expect(controller.followNext('a', 'ch-a', { crossfade: 3, plan: phraseFor('b') })).toBe(true)
+    expect(played).toEqual(['C'])
+    expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'c' }), { from: 'ch-a', crossfade: 3, plan: null })
+    expect(selected()).toBe('b')
   })
 
   it('não emenda se o operador mudou a próxima, nem depois da última faixa', () => {
     useUiStore.setState({ selectedCueId: 'c' })
-    expect(controller.followNext('a', 'ch-a', 5)).toBe(false)
+    expect(controller.followNext('a', 'ch-a', plain(5))).toBe(false)
     useUiStore.setState({ selectedCueId: null })
-    expect(controller.followNext('c', 'ch-c', 5)).toBe(false)
+    expect(controller.followNext('c', 'ch-c', plain(5))).toBe(false)
     expect(played).toEqual([])
   })
 
-  it('TOCAR apertado junto com a emenda não pula duas faixas', () => {
+  it('TOCAR apertado junto com a emenda (com ou sem plano) não pula duas faixas', () => {
     controller.go()
-    expect(controller.followNext('a', 'ch-a', 5)).toBe(false)
+    expect(controller.followNext('a', 'ch-a', plain(5))).toBe(false)
+    expect(controller.followNext('a', 'ch-a', { crossfade: 3, plan: phraseFor('b') })).toBe(false)
     expect(played).toEqual(['A'])
     expect(selected()).toBe('b')
+  })
+
+  it('a emenda automática repassa ao roteiro o aviso inteiro do motor, com o plano', () => {
+    const setHandler = vi.spyOn(engine, 'setFollowHandler')
+    const stop = controller.startAutoFollow()
+    try {
+      useUiStore.setState({ selectedCueId: 'b' })
+      const plan = phraseFor('b')
+      setHandler.mock.calls[0][0]?.('a', 'ch-a', { crossfade: 3, plan })
+      expect(engine.playCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'b' }), { from: 'ch-a', crossfade: 3, plan })
+    } finally {
+      stop()
+    }
   })
 })
 

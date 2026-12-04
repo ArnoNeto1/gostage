@@ -5,6 +5,7 @@ import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import type { CueChannel } from './CueChannel'
 import { CuePlayer, type FollowStart } from './CuePlayer'
 import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
+import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
@@ -53,7 +54,7 @@ export class AudioEngine {
   private lastNotice: EngineNotice | null = null
   private noticeSeq = 0
   /** Quem decide a emenda ("Emendar na próxima"): o controlador, que conhece o roteiro. */
-  private followHandler: ((cueId: string, channelId: string, crossfade: number) => void) | null = null
+  private followHandler: ((cueId: string, channelId: string, due: FollowDue) => void) | null = null
   /** Saída de áudio do evento: escolha, nomes, devicechange e volta à saída padrão. */
   readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
@@ -109,7 +110,7 @@ export class AudioEngine {
       loopCrossfade: () => this.settings.loopCrossfade,
       onChange: () => this.queueNotify(),
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
-      onFollowDue: (cueId, channelId, crossfade) => this.followHandler?.(cueId, channelId, crossfade),
+      onFollowDue: (cueId, channelId, due) => this.followHandler?.(cueId, channelId, due),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
@@ -216,9 +217,14 @@ export class AudioEngine {
     return cues.play(cue, follow)
   }
 
-  /** "Emendar na próxima": o motor avisa a hora; o handler decide se a próxima entra. */
-  setFollowHandler(handler: ((cueId: string, channelId: string, crossfade: number) => void) | null): void {
+  /** "Emendar na próxima": o motor avisa a hora (com o plano da troca, se houver); o handler decide se a próxima entra. */
+  setFollowHandler(handler: ((cueId: string, channelId: string, due: FollowDue) => void) | null): void {
     this.followHandler = handler
+  }
+
+  /** Troca inteligente: o plano da emenda de um disparo do roteiro (`null` = a emenda de hoje, faltando N s). */
+  setFollowPlan(channelId: string, plan: FollowPlan | null): void {
+    this.cues?.setFollowPlan(channelId, plan)
   }
 
   stopCue(cueId: string): void {

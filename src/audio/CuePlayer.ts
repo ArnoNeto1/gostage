@@ -3,9 +3,13 @@ import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
 import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition } from './decisions'
+import type { FollowDue, FollowPlan } from './followPlan'
 import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
 
 const standbyKey = (cue: Cue): string => `${cue.id}|${cue.assetId ?? ''}|${cue.trimIn}`
+
+/** A pré-armada (aberta no Trim In) serve à emenda com plano se o plano parte até este tanto do Trim In (s). */
+const STANDBY_START_TOLERANCE = 0.02
 
 export interface CuePlayerOptions {
   ctx: AudioContext
@@ -16,13 +20,15 @@ export interface CuePlayerOptions {
   onChange(): void
   notice(level: EngineNotice['level'], message: string, refId?: string): void
   /** Hora de emendar na próxima (quem decide se a próxima entra é o controlador). */
-  onFollowDue(cueId: string, channelId: string, crossfade: number): void
+  onFollowDue(cueId: string, channelId: string, due: FollowDue): void
 }
 
 /** Disparo por "Emendar na próxima": a faixa que está terminando sai junto, na mesma duração. */
 export interface FollowStart {
   from: string
   crossfade: number
+  /** Troca inteligente: a próxima começa em `plan.startAt` em vez do Trim In. */
+  plan?: FollowPlan | null
 }
 
 /**
@@ -43,7 +49,7 @@ export class CuePlayer {
       this.opts.notice('error', `"${ch.name}": ${message}`, ch.cueId)
     },
     // Fora do watchdog: a emenda dispara outra faixa, e o tick ainda está percorrendo os canais.
-    onFollow: (ch, crossfade) => queueMicrotask(() => this.opts.onFollowDue(ch.cueId, ch.id, crossfade)),
+    onFollow: (ch, due) => queueMicrotask(() => this.opts.onFollowDue(ch.cueId, ch.id, due)),
   }
 
   constructor(opts: CuePlayerOptions) {
@@ -79,7 +85,8 @@ export class CuePlayer {
   /**
    * Dispara uma cue: aplica a transição configurada (só no roteiro, nunca nos pads) e a
    * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
-   * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando.
+   * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando; com o
+   * plano da troca inteligente, a partir de `plan.startAt` (a pré-armada só serve se ele cai no Trim In).
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    */
@@ -103,12 +110,14 @@ export class CuePlayer {
 
     let channel: CueChannel
     const standby = this.standby
-    if (standby && standby.key === standbyKey(cue) && !standby.channel.isDisposed) {
+    const startAt = follow?.plan?.startAt
+    const fromTrimIn = startAt === undefined || Math.abs(startAt - cue.trimIn) <= STANDBY_START_TOLERANCE
+    if (standby && standby.key === standbyKey(cue) && !standby.channel.isDisposed && fromTrimIn) {
       this.standby = null
       channel = standby.channel
       channel.refresh(cue, this.opts.loopCrossfade(), this.opts.registry.levelingGain(channel.assetId))
     } else {
-      channel = this.createChannel(cue)
+      channel = this.createChannel(cue, startAt)
     }
     this.channels.set(channel.id, channel)
     void channel.start(follow ? follow.crossfade : plan.fadeIn, follow || crossfade ? 'equalPower' : 'linear')
@@ -151,6 +160,11 @@ export class CuePlayer {
     const registry = this.opts.registry
     for (const ch of this.channels.values()) ch.setLeveling(registry.levelingGain(ch.assetId))
     this.standby?.channel.setLeveling(registry.levelingGain(this.standby.channel.assetId))
+  }
+
+  /** Plano da troca inteligente de um disparo (`null` = a emenda de hoje, faltando N s). */
+  setFollowPlan(channelId: string, plan: FollowPlan | null): void {
+    this.channels.get(channelId)?.setFollowPlan(plan)
   }
 
   /** Equalizador de uma faixa mudou: os disparos dela, a prévia dela e a pré-armada vão aos ganhos novos. */
@@ -204,7 +218,7 @@ export class CuePlayer {
     this.disposeStandby()
   }
 
-  private createChannel(cue: Cue): CueChannel {
+  private createChannel(cue: Cue, startAt?: number): CueChannel {
     return new CueChannel({
       ctx: this.opts.ctx,
       output: this.opts.output,
@@ -213,6 +227,7 @@ export class CuePlayer {
       loopCrossfade: this.opts.loopCrossfade(),
       // Faixa ainda não medida toca sem ajuste (1); o ganho fica fixo até o nivelamento mudar.
       leveling: cue.assetId ? this.opts.registry.levelingGain(cue.assetId) : 1,
+      startAt,
       hooks: this.hooks,
     })
   }

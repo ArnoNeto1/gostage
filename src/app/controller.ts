@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
+import type { FollowDue } from '../audio/followPlan'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -57,8 +58,10 @@ export function go(): boolean {
  * seguinte do roteiro entra sozinha, em transição cruzada. É um TOCAR automático, com as mesmas
  * travas: só vale se a seguinte ainda for a selecionada (o operador não mudou o plano) e respeita
  * a trava de toque duplo (TOCAR apertado junto com a emenda não pula duas faixas).
+ * O plano da troca inteligente só vale para a faixa para quem foi feito: se a próxima mudou depois
+ * dele, a próxima de agora entra sem plano, na duração avisada.
  */
-export function followNext(fromCueId: string, fromChannelId: string, crossfade: number): boolean {
+export function followNext(fromCueId: string, fromChannelId: string, due: FollowDue): boolean {
   const list = currentCues()
   const index = list.findIndex((c) => c.id === fromCueId)
   const next = index >= 0 ? list[index + 1] : undefined
@@ -70,15 +73,16 @@ export function followNext(fromCueId: string, fromChannelId: string, crossfade: 
     selectCue(afterNext)
     return false
   }
-  if (engine().playCue(next, { from: fromChannelId, crossfade }) === null) return false
+  const plan = due.plan?.nextCueId === next.id ? due.plan : null
+  if (engine().playCue(next, { from: fromChannelId, crossfade: due.crossfade, plan }) === null) return false
   selectCue(afterNext)
   return true
 }
 
 /** Liga a emenda automática do motor ao roteiro. Retorna a função que desliga. */
 export function startAutoFollow(): () => void {
-  engine().setFollowHandler((cueId, channelId, crossfade) => {
-    followNext(cueId, channelId, crossfade)
+  engine().setFollowHandler((cueId, channelId, due) => {
+    followNext(cueId, channelId, due)
   })
   return () => engine().setFollowHandler(null)
 }

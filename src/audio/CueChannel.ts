@@ -2,7 +2,8 @@ import type { Cue, EqBands } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { AssetRegistry } from './AssetRegistry'
 import { MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
-import { autoEndFade, followCrossfade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
+import { autoEndFade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
+import { followDue, type FollowDue, type FollowPlan } from './followPlan'
 import { rampTo, rampWith, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
 import { SegmentDeck } from './SegmentDeck'
@@ -18,8 +19,8 @@ export interface ChannelHooks {
   onChange(channel: CueChannel): void
   onEnded(channel: CueChannel): void
   onError(channel: CueChannel, message: string): void
-  /** Hora de emendar na próxima (uma vez por disparo); `crossfade` = o que falta tocar. */
-  onFollow(channel: CueChannel, crossfade: number): void
+  /** Hora de emendar na próxima (uma vez por disparo): a duração da troca e o plano que ela cumpre. */
+  onFollow(channel: CueChannel, due: FollowDue): void
 }
 
 export interface CueChannelOptions {
@@ -30,6 +31,8 @@ export interface CueChannelOptions {
   loopCrossfade: number
   /** Ganho linear de "Nivelar o volume das músicas" (1 = sem ajuste). */
   leveling: number
+  /** Posição (s, no arquivo) em que o disparo começa (emenda com plano); sem isso, no Trim In. */
+  startAt?: number
   hooks: ChannelHooks
 }
 
@@ -63,6 +66,8 @@ export class CueChannel {
   private loopCrossfade: number
   /** "Emendar na próxima": segundos antes do fim (0 = não emenda). */
   private followSeconds: number
+  /** Troca inteligente: a emenda sai no ponto do plano em vez de faltando N s (`null` = a de hoje). */
+  private followPlan: FollowPlan | null = null
   private followFired = false
   private duration: number
   private started = false
@@ -105,6 +110,7 @@ export class CueChannel {
       registry,
       assetId,
       trimIn: this.trimIn,
+      openAt: opts.startAt,
       destination: this.fadeGain,
       isRunning: () => this.status === 'playing' || this.status === 'fading',
       isLooping: () => this.loop,
@@ -281,6 +287,8 @@ export class CueChannel {
     if (!this.dead) this.levels.setEq(eq, this.started)
   }
 
+  setFollowPlan(plan: FollowPlan | null): void { this.followPlan = plan }
+
   setLoop(loop: boolean): void {
     if (this.dead || this.loop === loop) return
     this.loop = loop
@@ -341,13 +349,13 @@ export class CueChannel {
       this.finish()
       return
     }
-    // Emendar na próxima: avisa uma vez. Fade do operador (botão Abaixar, Abaixar tudo, transição)
-    // cancela a emenda; o fade automático do fim do corte não.
+    // Emendar na próxima: avisa uma vez (no ponto do plano, se houver). Fade do operador (botão
+    // Abaixar, Abaixar tudo, transição) cancela a emenda; o fade automático do fim do corte não.
     if (!this.followFired && (this.status === 'playing' || this.fadeKind === 'auto')) {
-      const crossfade = followCrossfade(this.followSeconds, region.length, remaining)
-      if (crossfade !== null) {
+      const due = followDue({ followSeconds: this.followSeconds, plan: this.followPlan, position, regionLength: region.length, remaining })
+      if (due) {
         this.followFired = true
-        this.hooks.onFollow(this, Math.max(crossfade, MICRO_FADE))
+        this.hooks.onFollow(this, due)
       }
     }
     if (!this.endFadeStarted && this.status === 'playing') {
