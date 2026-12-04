@@ -1,9 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AssetRegistry } from '../src/audio/AssetRegistry'
-import { CuePlayer } from '../src/audio/CuePlayer'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { followDue, type FollowDue, type FollowPlan } from '../src/audio/followPlan'
-import { createCue } from '../src/domain/defaults'
 import type { Cue } from '../src/domain/types'
+import {
+  audios,
+  beat,
+  flush,
+  followBeat,
+  holdPlays,
+  installFakeAudio,
+  playingA,
+  releasePlays,
+  removeFakeAudio,
+  trackB,
+} from './support/cuePlayerRig'
 
 /** Troca na frase: sai de A em 40 s, troca de 3 s, B parte de 2 s. */
 const PHRASE: FollowPlan = { kind: 'phrase', exitAt: 40, crossfade: 3, startAt: 2, preroll: 0, nextCueId: 'b' }
@@ -89,149 +98,13 @@ describe('followDue com plano (troca na frase)', () => {
   })
 })
 
-// Web Audio de mentira (os testes rodam no Node): o bastante para tocar faixas no CuePlayer.
-
-/** Parâmetro que guarda as rampas agendadas (só os pontos `linearRamp`, com o valor e a hora). */
-class FakeParam {
-  value: number
-  readonly ramps: Array<{ value: number; time: number }> = []
-  constructor(value: number) {
-    this.value = value
-  }
-  cancelScheduledValues(): void {}
-  setValueAtTime(value: number): void {
-    this.value = value
-  }
-  linearRampToValueAtTime(value: number, time: number): void {
-    this.ramps.push({ value, time })
-  }
-}
-
-class FakeNode {
-  connect(): void {}
-  disconnect(): void {}
-}
-
-/** Todos os ganhos criados, em ordem (o envelope de um disparo é o primeiro que ele cria). */
-const gains: FakeGain[] = []
-
-/** GainNode (e os filtros do equalizador da faixa, que só precisam de `gain`). */
-class FakeGain extends FakeNode {
-  readonly gain: FakeParam
-  constructor(_ctx: unknown, options: { gain?: number } = {}) {
-    super()
-    this.gain = new FakeParam(options.gain ?? 1)
-    gains.push(this)
-  }
-}
-
-const audios: FakeAudio[] = []
-/** Com `holdPlays`, o play() só resolve em `releasePlays()` (o play() demorado do <audio>). */
-let holdPlays = false
-const heldPlays: Array<() => void> = []
-const releasePlays = (): void => {
-  holdPlays = false
-  for (const release of heldPlays.splice(0)) release()
-}
-
-/** <audio> de mentira, de 100 s: pronto na hora, e a busca termina na hora (`seeked`). */
-class FakeAudio extends EventTarget {
-  preload = ''
-  src = ''
-  readyState = 4
-  paused = true
-  ended = false
-  duration = 100
-  error = null
-  playbackRate = 1
-  private time = 0
-  constructor() {
-    super()
-    audios.push(this)
-  }
-  get currentTime(): number {
-    return this.time
-  }
-  set currentTime(value: number) {
-    this.time = value
-    this.dispatchEvent(new Event('seeked'))
-  }
-  play(): Promise<void> {
-    if (holdPlays) {
-      return new Promise((resolve) => {
-        heldPlays.push(() => {
-          this.paused = false
-          resolve()
-        })
-      })
-    }
-    this.paused = false
-    return Promise.resolve()
-  }
-  pause(): void {
-    this.paused = true
-  }
-  load(): void {}
-  removeAttribute(): void {}
-}
-
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+// O motor com Web Audio de mentira (os fakes, a faixa A tocando e a emenda na batida): tests/support/cuePlayerRig.ts.
 
 describe('motor: emenda com plano', () => {
-  /** A que sai: 100 s, emenda faltando 6 s (o ponto de hoje é 94 s). */
-  const trackA = createCue({ id: 'a', name: 'A', assetId: 'a1', autoFollow: true, autoFollowSeconds: 6 })
-  const trackB = createCue({ id: 'b', name: 'B', assetId: 'a2' })
   const plan: FollowPlan = { ...PHRASE, exitAt: 80 }
-  const players: CuePlayer[] = []
 
-  beforeEach(() => {
-    audios.length = 0
-    gains.length = 0
-    holdPlays = false
-    heldPlays.length = 0
-    vi.stubGlobal('GainNode', FakeGain)
-    vi.stubGlobal('BiquadFilterNode', FakeGain)
-    vi.stubGlobal('Audio', FakeAudio)
-  })
-
-  afterEach(() => {
-    for (const player of players) player.dispose()
-    players.length = 0
-    vi.unstubAllGlobals()
-  })
-
-  /**
-   * Um roteiro com A já tocando (`fadeA` é o envelope dela). `watchAt` leva A à posição, roda o vigia
-   * no relógio de agora (`ctx.currentTime`) e diz quantos avisos de emenda vieram.
-   */
-  async function playingA() {
-    const due: Array<{ cueId: string; channelId: string; due: FollowDue }> = []
-    const registry = new AssetRegistry()
-    registry.setBlob('a1', new Blob([new Uint8Array([1])]), 100)
-    registry.setBlob('a2', new Blob([new Uint8Array([2])]), 100)
-    const ctx = { currentTime: 10, state: 'running', createMediaElementSource: () => new FakeNode() }
-    const player = new CuePlayer({
-      ctx: ctx as unknown as AudioContext,
-      output: new FakeNode() as unknown as AudioNode,
-      registry,
-      loopCrossfade: () => 1,
-      onChange: () => undefined,
-      notice: () => undefined,
-      onFollowDue: (cueId, channelId, d) => due.push({ cueId, channelId, due: d }),
-    })
-    players.push(player)
-    const fadeA = gains.length
-    const id = player.play(trackA) ?? ''
-    await flush()
-    const audioA = audios[audios.length - 1]
-    const watchAt = async (position: number): Promise<number> => {
-      audioA.currentTime = position
-      player.tick(ctx.currentTime)
-      await flush()
-      return due.length
-    }
-    return { player, id, due, watchAt, ctx, fadeA: gains[fadeA].gain }
-  }
+  beforeEach(installFakeAudio)
+  afterEach(removeFakeAudio)
 
   /** Arma B e emenda nela: a pré-armada foi usada? Em que posição abriu o <audio> novo (`null` = nenhum)? */
   async function followInto(b: Cue, followPlan: FollowPlan | null) {
@@ -288,15 +161,7 @@ describe('motor: emenda com plano', () => {
   })
 
   describe('na batida: entrada alinhada', () => {
-    /** Sai de A em 80 s, com troca de 3 s; B entra em 6 s (abre em 4 s, 2 s antes, e começa quando A passa de 77,97 s). */
-    const beat: FollowPlan = { kind: 'beat', exitAt: 80, crossfade: 3, startAt: 6, preroll: 2, nextCueId: 'b' }
-
-    /** Emenda em B na batida; devolve o canal de B e o envelope dele (o primeiro ganho que o disparo cria). */
-    function followBeat(player: CuePlayer, from: string, b: Cue = trackB, followPlan: FollowPlan = beat) {
-      const created = gains.length
-      const idB = player.play(b, { from, crossfade: 3, plan: followPlan }) ?? ''
-      return { idB, fadeB: gains[created].gain, audioB: audios[audios.length - 1] }
-    }
+    // `beat` (sai de A em 80 s, B entra em 6 s, abrindo em 4 s) e `followBeat`: tests/support/cuePlayerRig.ts.
 
     it('a próxima abre num canal novo (nunca a pré-armada), parada e muda, 2 s antes do ponto de entrada; a que sai continua', async () => {
       const { player, id } = await playingA()
@@ -309,7 +174,8 @@ describe('motor: emenda com plano', () => {
       expect(audioB.currentTime).toBe(4)
       expect(audioB.paused).toBe(true)
       expect(fadeB.ramps).toEqual([])
-      expect(player.infos().map((ch) => [ch.id, ch.status])).toEqual([
+      // Pelos canais, não pelo `infos()`: antes do compromisso a próxima fica fora dele (tests/preRoll.test.ts).
+      expect([id, idB].map((ch) => [ch, player.get(ch)?.status])).toEqual([
         [id, 'playing'],
         [idB, 'loading'],
       ])
@@ -374,7 +240,7 @@ describe('motor: emenda com plano', () => {
       const { player, id, watchAt, ctx } = await playingA()
       const { idB, fadeB } = followBeat(player, id)
       await flush()
-      holdPlays = true
+      holdPlays()
       await watchAt(78) // B começa, mas o play() não resolve
       await watchAt(79.97)
       expect(player.infos().map((ch) => ch.status)).toEqual(['fading', 'loading'])

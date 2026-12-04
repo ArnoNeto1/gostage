@@ -327,6 +327,9 @@ export class CueChannel implements EntryChannel {
 
   setFollowPlan(plan: FollowPlan | null): void { this.followPlan = plan }
 
+  /** A troca alinhada pendente foi desfeita: a emenda volta a poder avisar (se `followDue` deixar). */
+  rearmFollow(): void { this.followFired = false }
+
   setLoop(loop: boolean): void {
     if (this.dead || this.loop === loop) return
     this.loop = loop

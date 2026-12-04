@@ -228,6 +228,7 @@ describe('prévias seguidas (anti-clique-duplo só nas faixas do roteiro)', () =
       onChange: () => undefined,
       notice: () => undefined,
       onFollowDue: () => undefined,
+      onFollowCommitted: () => undefined,
     })
     const hooks: PreviewOutputHooks = {
       main: () => ({ ctx: ctx as unknown as AudioContext, player }),

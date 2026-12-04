@@ -272,6 +272,7 @@ export class PreviewOutput {
       onChange: () => this.onPlayerChange(player),
       notice: (level, message, refId) => this.hooks.notice(level, 'cue', message, refId),
       onFollowDue: () => undefined, // a prévia nunca emenda
+      onFollowCommitted: () => undefined,
     })
     ctx.addEventListener('error', this.onContextError)
     ctx.addEventListener('statechange', this.onStateChange)

@@ -55,6 +55,7 @@ export class AudioEngine {
   private noticeSeq = 0
   /** Quem decide a emenda ("Emendar na próxima"): o controlador, que conhece o roteiro. */
   private followHandler: ((cueId: string, channelId: string, due: FollowDue) => void) | null = null
+  private followCommitHandler: ((cueId: string) => void) | null = null
   /** Saída de áudio do evento: escolha, nomes, devicechange e volta à saída padrão. */
   readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
@@ -111,6 +112,7 @@ export class AudioEngine {
       onChange: () => this.queueNotify(),
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
       onFollowDue: (cueId, channelId, due) => this.followHandler?.(cueId, channelId, due),
+      onFollowCommitted: (cueId) => this.followCommitHandler?.(cueId),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
@@ -222,6 +224,9 @@ export class AudioEngine {
     this.followHandler = handler
   }
 
+  /** Troca alinhada (na batida, corte na batida) confirmada no compromisso: o handler anda a seleção. */
+  setFollowCommitHandler(handler: ((cueId: string) => void) | null): void { this.followCommitHandler = handler }
+
   /** Troca inteligente: o plano da emenda de um disparo do roteiro (`null` = a emenda de hoje, faltando N s). */
   setFollowPlan(channelId: string, plan: FollowPlan | null): void {
     this.cues?.setFollowPlan(channelId, plan)
@@ -237,8 +242,10 @@ export class AudioEngine {
     this.preview.setCueEq(cueId, eq)
   }
 
-  /** Canal do roteiro ou da prévia no fone (ids de canal são únicos entre os dois). */
-  private channel(id: string): CueChannel | undefined {
+  /** Canal do roteiro ou da prévia no fone (ids de canal são únicos entre os dois). Comando do operador
+   *  (`touch`): antes, desfaz a troca alinhada pendente que sai dele (o volume do canal não desfaz). */
+  private channel(id: string, touch = true): CueChannel | undefined {
+    if (touch) this.cues?.touch(id)
     return this.cues?.get(id) ?? this.preview.get(id)
   }
 
@@ -258,7 +265,7 @@ export class AudioEngine {
   }
 
   setChannelVolume(id: string, volume: number): void {
-    this.channel(id)?.setVolume(volume)
+    this.channel(id, false)?.setVolume(volume)
   }
 
   setChannelLoop(id: string, loop: boolean): void {

@@ -131,6 +131,7 @@ function setup() {
     onChange: () => undefined,
     notice: () => undefined,
     onFollowDue: () => undefined,
+    onFollowCommitted: () => undefined,
   })
   /** O GainNode de volume das faixas: o que liga no equalizador da faixa (e dele ao barramento de músicas). */
   const volumeGain = (): FakeParam => {

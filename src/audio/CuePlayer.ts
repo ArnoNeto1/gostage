@@ -3,7 +3,7 @@ import { AlignedEntry } from './alignedEntry'
 import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
-import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition } from './decisions'
+import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition, type OthersFade } from './decisions'
 import { isAlignedPlan, type FollowDue, type FollowPlan } from './followPlan'
 import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
 
@@ -22,6 +22,14 @@ export interface CuePlayerOptions {
   notice(level: EngineNotice['level'], message: string, refId?: string): void
   /** Hora de emendar na próxima (quem decide se a próxima entra é o controlador). */
   onFollowDue(cueId: string, channelId: string, due: FollowDue): void
+  /** Troca alinhada confirmada (o compromisso): a próxima já aparece e soa no ponto da troca. */
+  onFollowCommitted(cueId: string): void
+}
+
+/** Troca alinhada em andamento: o canal que sai (A) e o que entra (B). */
+interface AlignedPair {
+  from: string
+  to: CueChannel
 }
 
 /** Disparo por "Emendar na próxima": a faixa que está terminando sai junto, na mesma duração. */
@@ -40,7 +48,9 @@ export class CuePlayer {
   private readonly opts: CuePlayerOptions
   private readonly channels = new Map<string, CueChannel>()
   /** Entradas alinhadas em andamento (na batida e corte na batida), um passo por vez no vigia. */
-  private readonly entries = new Set<AlignedEntry>()
+  private readonly entries = new Map<AlignedEntry, AlignedPair>()
+  /** A próxima de uma troca alinhada ainda pendente: toca muda e fica fora de `infos`/`activeCount`/`positionOf`. */
+  private readonly hidden = new Set<CueChannel>()
   private standby: { key: string; channel: CueChannel } | null = null
   private readonly guard = createTriggerGuard(CUE_DEBOUNCE_MS)
   private readonly scratch = createChannelTiming()
@@ -67,8 +77,12 @@ export class CuePlayer {
     return this.channels.get(id)
   }
 
-  /** Pré-carrega uma cue (elemento pronto no Trim In, mudo) para o próximo GO sair na hora. `null` desarma. */
+  /**
+   * Pré-carrega uma cue (elemento pronto no Trim In, mudo) para o próximo GO sair na hora. `null` desarma.
+   * A seleção foi para outra faixa: a troca alinhada pendente para uma que não é esta é desfeita.
+   */
   arm(cue: Cue | null): void {
+    this.cancelPending((pair) => pair.to.cueId !== cue?.id)
     const key = cue?.assetId ? standbyKey(cue) : null
     if (this.standby && this.standby.key === key) return
     this.disposeStandby()
@@ -90,36 +104,24 @@ export class CuePlayer {
    * proteção de 400 ms contra clique duplo. Retorna o id do canal, ou `null` se não disparou.
    * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando; com o
    * plano da troca inteligente, a partir de `plan.startAt` (a pré-armada só serve se ele cai no Trim In).
-   * Na batida e no corte na batida, a entrada é alinhada (`alignEntry`).
+   * Na batida e no corte na batida, a entrada é alinhada (`alignEntry`): fica pendente e escondida, e a
+   * proteção e a transição dela só valem no compromisso. O disparo manual (sem `follow`) desfaz as pendentes.
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    */
   play(cue: Cue, follow?: FollowStart): string | null {
+    if (!follow) this.cancelPending()
     if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
       this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
       return null
     }
+    if (follow?.plan && isAlignedPlan(follow.plan)) return this.alignEntry(cue, follow, follow.plan)
     if (!isPreviewId(cue.id) && !this.guard(cue.id)) return null
 
     const plan = planTransition(cue)
     // Transição cruzada (opção da faixa ou emenda): curva de potência constante, sem queda de volume no meio.
     const crossfade = plan.others.kind === 'fixed'
-    if (plan.others.kind !== 'none') {
-      for (const ch of this.channels.values()) {
-        if (!ch.isActive || ch.id === follow?.from) continue
-        if (plan.others.kind === 'fixed') ch.fadeOut(plan.others.duration, 'manual', 'equalPower')
-        else ch.fadeOut(ch.fadeOutDefault)
-      }
-    }
-
-    if (follow?.plan && isAlignedPlan(follow.plan)) {
-      // Nunca a pré-armada: a próxima abre `preroll` s antes do ponto de entrada (sem passar do Trim In).
-      const aligned = this.createChannel(cue, Math.max(cue.trimIn, follow.plan.startAt - follow.plan.preroll))
-      this.channels.set(aligned.id, aligned)
-      this.alignEntry(aligned, follow, follow.plan)
-      this.opts.onChange()
-      return aligned.id
-    }
+    this.fadeOthers(plan.others, follow?.from)
 
     let channel: CueChannel
     const standby = this.standby
@@ -147,11 +149,17 @@ export class CuePlayer {
     for (const ch of this.channels.values()) if (predicate(ch.cueId)) ch.stop()
   }
 
+  /** Comando do operador num canal (pausar, continuar, pular, Repetir, abaixar, parar): desfaz as trocas pendentes que saem dele. */
+  touch(channelId: string): void {
+    this.cancelPending((pair) => pair.from === channelId)
+  }
+
   /** Posição (s) do disparo mais recente desta cue ou da prévia dela; `null` se não está tocando. */
   positionOf(cueId: string): number | null {
     let latest: CueChannel | undefined
     for (const ch of this.channels.values()) {
-      if (ch.isActive && (ch.cueId === cueId || ch.cueId === `${PREVIEW_PREFIX}${cueId}`)) latest = ch
+      if (!ch.isActive || this.hidden.has(ch)) continue
+      if (ch.cueId === cueId || ch.cueId === `${PREVIEW_PREFIX}${cueId}`) latest = ch
     }
     return latest ? latest.readTiming(this.scratch).position : null
   }
@@ -164,7 +172,9 @@ export class CuePlayer {
     return true
   }
 
+  /** Abaixar tudo: antes, desfaz as trocas pendentes (a próxima, muda, só para). */
   fadeAll(duration: number): void {
+    this.cancelPending()
     for (const ch of this.channels.values()) ch.fadeOut(duration)
   }
 
@@ -187,8 +197,9 @@ export class CuePlayer {
     if (this.standby?.channel.cueId === cueId) this.standby.channel.setEq(eq)
   }
 
-  /** Stop (micro-fade 20 ms) em todos. Cada canal isolado: uma falha não impede os outros. */
+  /** Stop (micro-fade 20 ms) em todos, desfeitas antes as trocas pendentes. Cada canal isolado: uma falha não impede os outros. */
   stopAll(): void {
+    this.cancelPending()
     // Apagar do Map durante a iteração é seguro em JS (canais que terminam na hora saem do Map).
     for (const ch of this.channels.values()) {
       try {
@@ -207,7 +218,7 @@ export class CuePlayer {
         console.error('[GoStage] watchdog', err)
       }
     }
-    for (const entry of this.entries) {
+    for (const entry of this.entries.keys()) {
       try {
         if (entry.tick(now)) this.entries.delete(entry)
       } catch (err) {
@@ -217,14 +228,18 @@ export class CuePlayer {
     }
   }
 
+  /** Canais que contam como tocando (a próxima escondida de uma troca pendente fica de fora). */
   activeCount(): number {
     let n = 0
-    for (const ch of this.channels.values()) if (ch.isActive) n++
+    for (const ch of this.channels.values()) if (ch.isActive && !this.hidden.has(ch)) n++
     return n
   }
 
+  /** Os canais para o snapshot, sem a próxima escondida de uma troca pendente. */
   infos(): ChannelInfo[] {
-    return [...this.channels.values()].map((ch) => ch.toInfo())
+    const out: ChannelInfo[] = []
+    for (const ch of this.channels.values()) if (!this.hidden.has(ch)) out.push(ch.toInfo())
+    return out
   }
 
   /** Troca de evento: para tudo e desarma. */
@@ -237,6 +252,7 @@ export class CuePlayer {
     this.entries.clear()
     for (const ch of this.channels.values()) ch.dispose()
     this.channels.clear()
+    this.hidden.clear()
     this.disposeStandby()
   }
 
@@ -257,23 +273,70 @@ export class CuePlayer {
   /**
    * Na batida e corte na batida: a próxima fica aberta e parada; a AlignedEntry a começa muda na hora
    * dela, alinha e a faz subir no ponto da troca, junto com a descida da que sai (que não abaixa agora).
-   * O PARAR TUDO e o Abaixar tudo atingem as duas como sempre, e a entrada termina sozinha.
+   * Até o compromisso (`commit`) a troca está pendente e a próxima, escondida: a proteção de 400 ms e a
+   * transição dela ainda não valem, e o PARAR TUDO, o Abaixar tudo, o disparo manual, a troca de seleção
+   * e os comandos na que sai a desfazem (`cancelPending`). Depois dele, o PARAR TUDO e o Abaixar tudo
+   * atingem as duas como sempre, e a entrada termina sozinha. Retorna o id do canal da próxima.
    */
-  private alignEntry(channel: CueChannel, follow: FollowStart, plan: FollowPlan): void {
+  private alignEntry(cue: Cue, follow: FollowStart, plan: FollowPlan): string {
+    // Nunca a pré-armada: a próxima abre `preroll` s antes do ponto de entrada (sem passar do Trim In).
+    const channel = this.createChannel(cue, Math.max(cue.trimIn, plan.startAt - plan.preroll))
+    this.channels.set(channel.id, channel)
     const from = this.channels.get(follow.from)
     if (!from) {
-      // Sem a faixa que sai: a próxima entra já, com a troca do plano.
+      // Sem a faixa que sai: a próxima entra já, com a troca do plano, e o compromisso é já.
       channel.startHeld()
       channel.enterAt(this.opts.ctx.currentTime, follow.crossfade)
-      return
+      this.commit(cue, follow.from, channel)
+      return channel.id
     }
+    this.hidden.add(channel)
     // Pré-carga sem tocar; se falhar, o start() tenta de novo e avisa.
     channel.prepare().catch(() => undefined)
-    this.entries.add(new AlignedEntry(from, channel, plan))
+    const entry = new AlignedEntry(from, channel, plan, () => this.commit(cue, follow.from, channel))
+    this.entries.set(entry, { from: follow.from, to: channel })
+    return channel.id
+  }
+
+  /**
+   * Compromisso da troca alinhada (as rampas agendadas, a próxima soa no ponto): só agora ela vale. A
+   * próxima aparece, a proteção de 400 ms dela conta e a transição dela abaixa as outras (menos as duas).
+   */
+  private commit(cue: Cue, from: string, channel: CueChannel): void {
+    this.hidden.delete(channel)
+    this.guard(cue.id)
+    this.fadeOthers(planTransition(cue).others, from, channel.id)
+    // Fora do vigia, como a emenda: o controlador anda a seleção (e arma a seguinte).
+    queueMicrotask(() => this.opts.onFollowCommitted(cue.id))
+    this.opts.onChange()
+  }
+
+  /** Desfaz as trocas alinhadas ainda pendentes que `match` escolhe (todas, sem ele); as confirmadas seguem. */
+  private cancelPending(match: (pair: AlignedPair) => boolean = () => true): void {
+    for (const [entry, pair] of this.entries) {
+      if (entry.committed || !match(pair)) continue
+      this.entries.delete(entry)
+      try {
+        entry.abort()
+      } catch (err) {
+        console.error('[GoStage] entrada alinhada', err)
+      }
+    }
+  }
+
+  /** A transição da faixa que entra abaixa as outras que tocam (menos as de `except`). */
+  private fadeOthers(others: OthersFade, ...except: Array<string | undefined>): void {
+    if (others.kind === 'none') return
+    for (const ch of this.channels.values()) {
+      if (!ch.isActive || except.includes(ch.id)) continue
+      if (others.kind === 'fixed') ch.fadeOut(others.duration, 'manual', 'equalPower')
+      else ch.fadeOut(ch.fadeOutDefault)
+    }
   }
 
   private forget(ch: CueChannel): void {
     this.channels.delete(ch.id)
+    this.hidden.delete(ch)
     if (this.standby?.channel === ch) this.standby = null
     this.opts.onChange()
   }

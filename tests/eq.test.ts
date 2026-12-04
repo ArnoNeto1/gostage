@@ -245,6 +245,7 @@ describe('equalizador da faixa no disparo', () => {
       onChange: () => undefined,
       notice: () => undefined,
       onFollowDue: () => undefined,
+      onFollowCommitted: () => undefined,
     })
     return { ctx, output, player }
   }
