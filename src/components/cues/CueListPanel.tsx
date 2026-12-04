@@ -7,7 +7,7 @@ import { hasFiles } from '../../app/dropGuard'
 import { addCuesFromFiles } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
 import type { Cue } from '../../domain/types'
-import { sequenceBadge } from '../../domain/sequence'
+import { sequenceToggleLabel } from '../../domain/sequence'
 import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
 import { usePlaybackStore } from '../../store/playbackStore'
@@ -237,12 +237,14 @@ function EmptyState({ live, progress, onFiles }: { live: boolean; progress: stri
 
 /**
  * "Tocar em sequência" liga a emenda de todas as faixas; ligado, o botão fica verde e vira "Desligar
- * sequência" (as duas mudanças entram no Desfazer). No ao vivo ele só aparece ligado, para desligar:
- * ligar fica no modo edição, junto da engrenagem dos ajustes (segundos, troca e "Aplicar a todas").
+ * sequência (N s)" — o texto diz o que o clique faz (as duas mudanças entram no Desfazer). No ao vivo
+ * ele só aparece ligado, para desligar: ligar fica no modo edição, junto da engrenagem dos ajustes
+ * (segundos, troca e "Aplicar a todas"). Ligar com uma faixa tocando vale a partir da próxima: a que
+ * toca segue o ajuste de quando começou; desligar vale na hora (o controlador confere ao emendar).
  */
 function SequenceControls({ live }: { live: boolean }) {
   const on = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
-  const badge = useProjectStore((s) => (s.project ? sequenceBadge(s.project.settings) : null))
+  const label = useProjectStore((s) => (s.project ? sequenceToggleLabel(s.project.settings) : 'Tocar em sequência'))
   if (live && !on) return null
   const toggle = (): void => {
     const settings = useProjectStore.getState().project?.settings
@@ -253,12 +255,11 @@ function SequenceControls({ live }: { live: boolean }) {
       <TextButton
         icon={<CornerRightDown size={16} aria-hidden />}
         tone={on ? 'go' : 'neutral'}
-        pressed={on}
-        title={on && badge ? `${badge}: toda faixa emenda na próxima. Clique para desligar.` : 'Toda faixa emenda na próxima com os mesmos ajustes'}
+        title={on ? 'Toda faixa emenda na próxima. Clique para desligar.' : 'Toda faixa emenda na próxima com os mesmos ajustes'}
         compactBelow="xl"
         onClick={toggle}
       >
-        {on ? 'Desligar sequência' : 'Tocar em sequência'}
+        {label}
       </TextButton>
       {!live && (
         <IconButton label="Ajustes da sequência" onClick={() => useUiStore.getState().openDialog('sequence')}>

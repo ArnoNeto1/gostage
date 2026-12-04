@@ -36,6 +36,11 @@ export function sequenceBadge(settings: ProjectSettings): string | null {
   return settings.sequenceFollow ? `Em sequência (${seconds(settings.sequenceFollowSeconds)})` : null
 }
 
+/** Texto do botão da barra do roteiro: o que o clique faz (desligado, liga; ligado, desliga, com os segundos). */
+export function sequenceToggleLabel(settings: ProjectSettings): string {
+  return settings.sequenceFollow ? `Desligar sequência (${seconds(settings.sequenceFollowSeconds)})` : 'Tocar em sequência'
+}
+
 /** Motivo dos interruptores da faixa ficarem travados; `null` com a chave desligada. */
 export function sequenceLockText(settings: ProjectSettings): string | null {
   return settings.sequenceFollow ? `Pelo roteiro em sequência (${seconds(settings.sequenceFollowSeconds)})` : null

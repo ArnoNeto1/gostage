@@ -114,6 +114,14 @@ describe('Desligar a sequência com a faixa tocando', () => {
     expect(controller.followNext('a', 'ch-a', plain(6))).toBe(true)
     expect(played).toEqual(['B'])
   })
+
+  it('com a sequência ligada, a faixa sem emenda própria emenda', () => {
+    useProjectStore.getState().updateCue('a', { autoFollow: false })
+    useProjectStore.getState().updateSettings({ sequenceFollow: true })
+    useUiStore.setState({ selectedCueId: 'b' })
+    expect(controller.followNext('a', 'ch-a', plain(6))).toBe(true)
+    expect(played).toEqual(['B'])
+  })
 })
 
 describe('Emendar na próxima', () => {
