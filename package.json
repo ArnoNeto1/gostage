@@ -1,7 +1,7 @@
 {
   "name": "gostage",
   "private": true,
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "GoStage — controle profissional de sonoplastia ao vivo, 100% local e offline",
   "type": "module",
   "scripts": {
