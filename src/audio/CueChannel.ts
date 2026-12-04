@@ -6,6 +6,7 @@ import { autoEndFade, loopCrossfadeFor, playRegion, type PlayRegion } from './de
 import { followDue, type FollowDue, type FollowPlan } from './followPlan'
 import { rampTo, rampWith, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
+import { OneShotTimer } from './oneShotTimer'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
 
@@ -82,8 +83,8 @@ export class CueChannel {
   /** Fade-in de uma cue pausada ainda carregando (aplicado no resume). */
   private pendingFadeIn = 0
   private stopRequestedAt = 0
-  private finishTimer: ReturnType<typeof setTimeout> | null = null
-  private pauseTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly finishTimer = new OneShotTimer()
+  private readonly pauseTimer = new OneShotTimer()
 
   constructor(opts: CueChannelOptions) {
     const { ctx, cue, registry } = opts
@@ -199,22 +200,20 @@ export class CueChannel {
         kind: this.fadeKind,
       }
     }
-    this.clearFinishTimer()
+    this.finishTimer.clear()
     this.fadeEndsAt = Number.POSITIVE_INFINITY
     this.fadeKind = null
     const end = rampTo(this.fadeGain.gain, 0, MICRO_FADE, now)
     this.status = 'paused'
-    this.clearPauseTimer()
-    this.pauseTimer = setTimeout(() => {
-      this.pauseTimer = null
+    this.pauseTimer.set((end - now) * 1000 + 5, () => {
       if (this.status === 'paused') this.deck.pauseMain()
-    }, (end - now) * 1000 + 5)
+    })
     this.hooks.onChange(this)
   }
 
   resume(): void {
     if (this.dead || this.status !== 'paused') return
-    this.clearPauseTimer()
+    this.pauseTimer.clear()
     if (!this.playStarted) {
       // Ainda carregando: só desfaz a pausa pendente.
       this.status = 'loading'
@@ -241,7 +240,7 @@ export class CueChannel {
           param.linearRampToValueAtTime(fade.level, now + MICRO_FADE)
           param.linearRampToValueAtTime(0, now + MICRO_FADE + fade.remaining)
           this.fadeEndsAt = now + MICRO_FADE + fade.remaining
-          this.setFinishTimer((MICRO_FADE + fade.remaining) * 1000 + 30)
+          this.finishTimer.set((MICRO_FADE + fade.remaining) * 1000 + 30, () => this.finish())
         } else {
           rampTo(this.fadeGain.gain, 1, fadeIn, now)
         }
@@ -259,7 +258,7 @@ export class CueChannel {
     const region = this.region()
     const last = Number.isFinite(region.end) ? Math.max(region.start, region.end - 0.05) : Number.POSITIVE_INFINITY
     if (this.status === 'fading' && this.fadeKind === 'auto') {
-      this.clearFinishTimer()
+      this.finishTimer.clear()
       this.fadeEndsAt = Number.POSITIVE_INFINITY
       this.fadeKind = null
       this.status = 'playing'
@@ -313,7 +312,7 @@ export class CueChannel {
     this.fadeEndsAt = end
     this.fadeKind = kind === 'manual' || this.fadeKind === 'manual' ? 'manual' : 'auto'
     this.status = 'fading'
-    this.setFinishTimer((end - now) * 1000 + 30)
+    this.finishTimer.set((end - now) * 1000 + 30, () => this.finish())
     this.hooks.onChange(this)
   }
 
@@ -399,8 +398,8 @@ export class CueChannel {
     if (this.disposed) return
     this.disposed = true
     if (this.status !== 'error') this.status = 'ended'
-    this.clearFinishTimer()
-    this.clearPauseTimer()
+    this.finishTimer.clear()
+    this.pauseTimer.clear()
     this.deck.dispose()
     this.fadeGain.disconnect()
     this.levels.disconnect()
@@ -419,7 +418,7 @@ export class CueChannel {
     const end = rampTo(this.fadeGain.gain, 0, duration, now)
     this.status = 'stopping'
     this.stopRequestedAt = now
-    this.setFinishTimer((end - now) * 1000 + 30)
+    this.finishTimer.set((end - now) * 1000 + 30, () => this.finish())
     this.hooks.onChange(this)
   }
 
@@ -441,31 +440,9 @@ export class CueChannel {
     if (this.dead) return
     this.status = 'error'
     const message = err instanceof Error ? err.message : String(err)
-    this.clearPauseTimer()
+    this.pauseTimer.clear()
     rampTo(this.fadeGain.gain, 0, MICRO_FADE, this.ctx.currentTime)
-    this.setFinishTimer(MICRO_FADE * 1000 + 30, () => this.dispose())
+    this.finishTimer.set(MICRO_FADE * 1000 + 30, () => this.dispose())
     this.hooks.onError(this, message)
-  }
-
-  private setFinishTimer(ms: number, action: () => void = () => this.finish()): void {
-    this.clearFinishTimer()
-    this.finishTimer = setTimeout(() => {
-      this.finishTimer = null
-      action()
-    }, ms)
-  }
-
-  private clearFinishTimer(): void {
-    if (this.finishTimer !== null) {
-      clearTimeout(this.finishTimer)
-      this.finishTimer = null
-    }
-  }
-
-  private clearPauseTimer(): void {
-    if (this.pauseTimer !== null) {
-      clearTimeout(this.pauseTimer)
-      this.pauseTimer = null
-    }
   }
 }
