@@ -48,16 +48,17 @@ export async function saveProjectWithAssets(project: Project, assets: readonly A
   await Promise.all(writes)
 }
 
-/** Apaga o projeto e todos os seus áudios (com a análise de cada um) numa única transação. */
+/** Apaga o projeto e todos os seus áudios (com a análise e o ritmo de cada um) numa única transação. */
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb()
-  const tx = db.transaction(['projects', 'assets', 'analysis'], 'readwrite')
+  const tx = db.transaction(['projects', 'assets', 'analysis', 'rhythm'], 'readwrite')
   const assets = tx.objectStore('assets')
   const analysis = tx.objectStore('analysis')
+  const rhythm = tx.objectStore('rhythm')
   const assetIds = await assets.index('by-project').getAllKeys(id)
   await Promise.all([
     tx.objectStore('projects').delete(id),
-    ...assetIds.flatMap((assetId) => [assets.delete(assetId), analysis.delete(assetId)]),
+    ...assetIds.flatMap((assetId) => [assets.delete(assetId), analysis.delete(assetId), rhythm.delete(assetId)]),
     tx.done,
   ])
 }

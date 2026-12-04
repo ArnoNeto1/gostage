@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MAX_RHYTHM_BEATS, RHYTHM_VERSION, sanitizeRhythm } from '../src/domain/rhythm'
 import type { AssetRecord, AssetRhythm } from '../src/domain/types'
 import { deleteAssets, getAsset, getProjectAssets, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
+import { createProject } from '../src/domain/defaults'
 import { DB_NAME, closeDb, getDb, getKv, setKv } from '../src/persistence/db'
+import { deleteProject, saveProject } from '../src/persistence/projectRepo'
 
 const analyzed = (over: Record<string, unknown> = {}): unknown => ({
   status: 'analyzed',
@@ -112,6 +114,19 @@ describe('ritmo no banco', () => {
     await saveAssetRhythm('a2', { status: 'failed', version: RHYTHM_VERSION })
     await deleteAssets(['a1'])
     expect(await (await getDb()).getAllKeys('rhythm')).toEqual(['a2'])
+  })
+
+  it('apagar o projeto apaga o ritmo dos áudios dele (e só dos dele)', async () => {
+    const p1 = createProject('Evento 1')
+    const p2 = createProject('Evento 2')
+    await saveProject(p1)
+    await saveProject(p2)
+    await putAsset(asset('a1', p1.id))
+    await putAsset(asset('b1', p2.id))
+    await saveAssetRhythm('a1', analyzed() as AssetRhythm)
+    await saveAssetRhythm('b1', { status: 'skipped', version: RHYTHM_VERSION })
+    await deleteProject(p1.id)
+    expect(await (await getDb()).getAllKeys('rhythm')).toEqual(['b1'])
   })
 
   it('ritmo de áudio que não existe mais não é gravado', async () => {
