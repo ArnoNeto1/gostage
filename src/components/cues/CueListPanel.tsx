@@ -17,6 +17,7 @@ import { LibraryButton } from '../library/LibraryButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
 import { GoButton } from './GoButton'
+import { MarkedBar } from './MarkedBar'
 
 const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
@@ -123,6 +124,7 @@ export function CueListPanel() {
       </div>
       <div className="px-3 pt-3">
         <GoButton />
+        <MarkedBar />
       </div>
       {cues.length === 0 ? (
         <EmptyState live={live} progress={progress} onFiles={importFiles} />

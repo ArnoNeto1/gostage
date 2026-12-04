@@ -92,6 +92,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
   const channels = useCueChannels(cue.id)
   const channel = channels.length > 0 ? channels[channels.length - 1] : null
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
+  const marked = useUiStore((s) => s.markedCueIds.includes(cue.id))
   const duration = useProjectStore((s) => (cue.assetId ? (s.assets[cue.assetId]?.duration ?? 0) : 0))
   const status = rowStatus(channel, played, cue.assetId !== null, selected)
   const region = playRegion(duration, cue.trimIn, cue.trimOut)
@@ -145,6 +146,17 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
               <GripVertical size={18} aria-hidden />
             </button>
           )}
+          {/* Marcar para "Tocar juntas": não seleciona a linha nem abre o editor (o arraste é só da alça). */}
+          <input
+            type="checkbox"
+            checked={marked}
+            onChange={() => useUiStore.getState().toggleMarked(cue.id)}
+            onClick={keepRow}
+            onDoubleClick={keepRow}
+            aria-label={`Marcar ${cue.name} para tocar junto`}
+            title="Marcar para tocar junto"
+            className="h-5 w-5 shrink-0 cursor-pointer"
+          />
           <span className="w-9 shrink-0 text-center font-mono text-xl font-bold tabular-nums text-dim">
             {String(index + 1).padStart(2, '0')}
           </span>
