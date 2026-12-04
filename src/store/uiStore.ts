@@ -50,6 +50,8 @@ interface UiState {
   library: LibraryTarget | null
   /** Alvo da janela do canal de entrada (`dialog === 'input'`); `null` = fechada. */
   inputDialog: InputDialogTarget | null
+  /** Faixas marcadas para "Tocar juntas". Só na tela: não vão para o evento nem para a cópia. */
+  markedCueIds: readonly string[]
 
   setMode(mode: OperationMode): void
   /** A gestão de eventos e a checagem antes do evento só abrem no modo edição. */
@@ -68,6 +70,9 @@ interface UiState {
   openInputDialog(target: InputDialogTarget): void
   openLibrary(target: LibraryTarget): void
   closeLibrary(): void
+  /** Marca ou desmarca a faixa para "Tocar juntas" (vale no modo edição e no ao vivo). */
+  toggleMarked(cueId: string): void
+  clearMarked(): void
   /** `sticky`: o aviso não some sozinho (os erros nunca somem sozinhos). */
   pushToast(level: ToastLevel, message: string, sticky?: boolean): void
   dismissToast(id: number): void
@@ -86,6 +91,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   settingsOpen: false,
   library: null,
   inputDialog: null,
+  markedCueIds: [],
 
   // Entrar no ao vivo fecha os editores, a biblioteca, a gestão de eventos e a checagem: nada de
   // edição com o evento rolando.
@@ -132,6 +138,13 @@ export const useUiStore = create<UiState>()((set, get) => ({
     if (get().mode === 'edit') set({ library })
   },
   closeLibrary: () => set({ library: null }),
+  toggleMarked: (cueId) =>
+    set((s) => ({
+      markedCueIds: s.markedCueIds.includes(cueId) ? s.markedCueIds.filter((id) => id !== cueId) : [...s.markedCueIds, cueId],
+    })),
+  clearMarked: () => {
+    if (get().markedCueIds.length > 0) set({ markedCueIds: [] })
+  },
   pushToast: (level, message, sticky = false) =>
     set((s) => {
       // O mesmo aviso repetido não empilha.

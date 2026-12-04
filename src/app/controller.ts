@@ -6,6 +6,7 @@ import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 import { padSlotOf, type KeyAction } from './hotkeys'
+import { planMarkedPlay } from './markedPlay'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
 
@@ -85,6 +86,23 @@ export function startAutoFollow(): () => void {
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
 export function playNow(cue: Cue): void {
   engine().playCue(cue)
+}
+
+/**
+ * "Tocar juntas": dispara as faixas marcadas no mesmo instante (regras em `planMarkedPlay`). Avisa as
+ * sem áudio, pula a próxima do TOCAR se ela era do grupo e limpa as marcas, para um segundo toque não
+ * repetir o grupo. Com menos de duas marcadas, nada muda.
+ */
+export function playMarked(): boolean {
+  const ui = useUiStore.getState()
+  const plan = planMarkedPlay(currentCues(), new Set(ui.markedCueIds), ui.selectedCueId)
+  if (plan.play.length === 0 && plan.skipped.length === 0) return false
+  for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
+  let started = false
+  for (const cue of plan.play) if (engine().playCue(cue) !== null) started = true
+  if (plan.nextSelectedId !== undefined) selectCue(plan.nextSelectedId)
+  ui.clearMarked()
+  return started
 }
 
 export const duckToggle = (): void => engine().toggleDuck()
