@@ -186,8 +186,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const current = get().project?.cues.find((c) => c.id === id)
       if (!current) return
       const reset = trimResetForNewAudio(current, patch)
-      // Áudio novo: o trecho que repete era do arquivo anterior e também se desliga.
-      const vampOff = Object.keys(reset).length > 0 ? { vamp: false } : {}
+      // Áudio novo: o trecho que repete era do arquivo anterior: desliga, e os marcadores zeram (religar não os
+      // traz de volta com outro arquivo). Aqui, e não em `trimResetForNewAudio`, que também serve aos efeitos.
+      const vampOff = Object.keys(reset).length > 0 ? { vamp: false, vampStart: 0, vampEnd: 0 } : {}
       const assetId = patch.assetId === undefined ? current.assetId : patch.assetId
       const duration = assetId ? get().assets[assetId]?.duration : undefined
       const next = normalizeCue({ ...current, ...reset, ...vampOff, ...patch, id }, { duration, patch })

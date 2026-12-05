@@ -4,12 +4,14 @@ import {
   VAMP_SNAP,
   defaultVampSection,
   dragVampMarker,
+  enableVampSection,
   nudgeVampMarker,
   snapToDownbeat,
   vampEdgeWarning,
   vampMarkerLimits,
 } from '../src/components/waveform/vampSection'
 import { MIN_VAMP } from '../src/domain/validation'
+import { waveformOf } from './rhythmFixtures'
 
 // Repetir trecho no editor: o encaixe dos marcadores nos tempos fortes, os limites (dentro da região, com o
 // trecho mínimo), o teclado, o trecho padrão ao ligar e o aviso do trecho colado no começo do arquivo.
@@ -124,20 +126,64 @@ describe('trecho padrão ao ligar', () => {
     expect(defaultVampSection({ start: 21, end: 60 }, beats)).toEqual({ vampStart: 21, vampEnd: 29 })
   })
 
-  it('sem batidas: do Trim In até 8 s depois', () => {
+  it('sem batidas: até 8 s depois do Trim In, começando no mínimo em 0,1 s (ligar não mostra o aviso do começo colado)', () => {
     expect(defaultVampSection({ start: 10, end: 60 }, null)).toEqual({ vampStart: 10, vampEnd: 18 })
-    expect(defaultVampSection({ start: 0, end: Number.POSITIVE_INFINITY }, null)).toEqual({ vampStart: 0, vampEnd: 8 })
+    expect(defaultVampSection({ start: 0, end: Number.POSITIVE_INFINITY }, null)).toEqual({ vampStart: 0.1, vampEnd: 8 })
+    expect(vampEdgeWarning(defaultVampSection({ start: 0, end: 60 }, null)?.vampStart ?? 0)).toBeNull()
   })
 
   it('sem batidas e a região curta: até a metade dela (nunca menos que o trecho mínimo)', () => {
     expect(defaultVampSection({ start: 10, end: 20 }, null)).toEqual({ vampStart: 10, vampEnd: 15 })
-    expect(defaultVampSection({ start: 0, end: 15 }, null)).toEqual({ vampStart: 0, vampEnd: 7.5 })
+    expect(defaultVampSection({ start: 0, end: 15 }, null)).toEqual({ vampStart: 0.1, vampEnd: 7.5 })
     expect(defaultVampSection({ start: 10, end: 11.5 }, null)).toEqual({ vampStart: 10, vampEnd: 11 })
+  })
+
+  it('sem batidas, com a forma de onda: começa onde a música começa; o fim continua 8 s depois do Trim In', () => {
+    const silentIntro = waveformOf(60, [{ to: 2, db: -70 }, { to: 60, db: -12 }])
+    const section = defaultVampSection({ start: 0, end: 60 }, null, silentIntro)
+    expect(section?.vampStart).toBeCloseTo(2, 1)
+    expect(section?.vampEnd).toBe(8)
+    // Trim In depois do começo da música: o Trim In.
+    expect(defaultVampSection({ start: 5, end: 60 }, null, silentIntro)).toEqual({ vampStart: 5, vampEnd: 13 })
+    // Música desde o começo do arquivo: 0,1 s.
+    expect(defaultVampSection({ start: 0, end: 60 }, null, waveformOf(60, [{ to: 60, db: -12 }]))).toEqual({ vampStart: 0.1, vampEnd: 8 })
+  })
+
+  it('música que começa tarde (depois de 7 s): o trecho fica com o mínimo de 1 s a partir dela', () => {
+    const section = defaultVampSection({ start: 0, end: 60 }, null, waveformOf(60, [{ to: 7.6, db: -70 }, { to: 60, db: -12 }]))
+    expect(section?.vampStart).toBeCloseTo(7.6, 1)
+    expect(section?.vampEnd).toBeCloseTo(8.6, 1)
+    expect((section?.vampEnd ?? 0) - (section?.vampStart ?? 0)).toBeGreaterThanOrEqual(MIN_VAMP - 1e-6)
+  })
+
+  it('com batidas, a forma de onda não muda o padrão de 4 compassos', () => {
+    const silentIntro = waveformOf(60, [{ to: 2, db: -70 }, { to: 60, db: -12 }])
+    expect(defaultVampSection({ start: 3, end: 60 }, beats, silentIntro)).toEqual({ vampStart: 4.5, vampEnd: 12.5 })
   })
 
   it('região menor que o trecho mínimo: não há trecho', () => {
     expect(defaultVampSection({ start: 10, end: 10.6 }, null)).toBeNull()
     expect(defaultVampSection({ start: 10, end: 10.6 }, beats)).toBeNull()
+  })
+})
+
+describe('religar o Repetir trecho', () => {
+  const region = { start: 3, end: 40 }
+
+  it('com os marcadores guardados ainda valendo na região (1 s ou mais), volta com eles', () => {
+    expect(enableVampSection({ vampStart: 12, vampEnd: 20 }, region, beats)).toEqual({ vampStart: 12, vampEnd: 20 })
+    // Presos à região (o Trim In passou para depois do Início guardado), como o store faz: ainda valem.
+    expect(enableVampSection({ vampStart: 1, vampEnd: 20 }, region, beats)).toEqual({ vampStart: 3, vampEnd: 20 })
+  })
+
+  it('sem marcadores que valham (0/0, menos de 1 s dentro da região, invertidos): o padrão', () => {
+    expect(enableVampSection({ vampStart: 0, vampEnd: 0 }, region, beats)).toEqual({ vampStart: 4.5, vampEnd: 12.5 })
+    expect(enableVampSection({ vampStart: 39.5, vampEnd: 50 }, region, null)).toEqual({ vampStart: 3, vampEnd: 11 })
+    expect(enableVampSection({ vampStart: 20, vampEnd: 12 }, region, null)).toEqual({ vampStart: 3, vampEnd: 11 })
+  })
+
+  it('região menor que o trecho mínimo: nada liga', () => {
+    expect(enableVampSection({ vampStart: 10, vampEnd: 10.5 }, { start: 10, end: 10.6 }, null)).toBeNull()
   })
 })
 

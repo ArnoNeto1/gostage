@@ -99,6 +99,15 @@ describe('loja', () => {
     expect(cue()).toMatchObject({ assetId: 'h1', vamp: true, vampStart: 10, vampEnd: 20 })
   })
 
+  it('trocar o áudio zera os marcadores do trecho: eram do arquivo anterior e nunca voltam com outro (Desfazer devolve)', () => {
+    const added = state().addCue({ name: 'Hino', assetId: 'h1', vamp: true, vampStart: 10, vampEnd: 20 })
+    if (!added) throw new Error('faixa não criada')
+    state().updateCue(added.id, { assetId: 'h2' })
+    expect(cue()).toMatchObject({ assetId: 'h2', vamp: false, vampStart: 0, vampEnd: 0 })
+    state().undo()
+    expect(cue()).toMatchObject({ assetId: 'h1', vamp: true, vampStart: 10, vampEnd: 20 })
+  })
+
   it('usa a duração do arquivo para prender o fim do trecho', () => {
     state().upsertAsset({
       id: 'h1',

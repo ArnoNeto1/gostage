@@ -57,9 +57,16 @@ export interface RhythmQueueOptions {
   gapMs: number
 }
 
+/** A troca inteligente vale nesta faixa: "Emendar na próxima" ligado (na faixa ou no roteiro), a opção e sem "Repetir". */
+export function smartFollowing(cue: Cue, settings: ProjectSettings): boolean {
+  const follow = effectiveFollow(cue, settings)
+  return follow.autoFollow && follow.smartFollow && !cue.loop
+}
+
 /**
  * Áudios que precisam do ritmo, na ordem do roteiro e sem repetir: o de cada faixa com a troca
- * inteligente valendo ("Emendar na próxima" ligado, na faixa ou no roteiro, e sem "Repetir") e o da faixa logo depois dela.
+ * inteligente valendo e o da faixa logo depois dela; e o de cada faixa com o Repetir trecho (o encaixe
+ * dos marcadores e o trecho padrão usam os tempos fortes dela; a próxima não entra por isso).
  * Faixa sem áudio (ou com o áudio fora do evento) fica fora.
  */
 export function rhythmTargets(cues: readonly Cue[], assets: Record<string, AssetMeta>, settings: ProjectSettings): string[] {
@@ -68,8 +75,8 @@ export function rhythmTargets(cues: readonly Cue[], assets: Record<string, Asset
     if (assetId && assets[assetId] && !targets.includes(assetId)) targets.push(assetId)
   }
   cues.forEach((cue, index) => {
-    const follow = effectiveFollow(cue, settings)
-    if (!follow.autoFollow || !follow.smartFollow || cue.loop) return
+    if (cue.vamp) add(cue.assetId)
+    if (!smartFollowing(cue, settings)) return
     add(cue.assetId)
     add(cues[index + 1]?.assetId)
   })
@@ -82,9 +89,9 @@ export function needsRhythm(meta: AssetMeta): boolean {
 }
 
 /**
- * O editor de uma faixa com a troca inteligente abriu: os áudios dela e da próxima vão para a frente
- * da fila, no próximo passo (as regras continuam: só no modo edição, com tudo em silêncio e só os
- * áudios que a fila analisaria). Retorna a função que desfaz o pedido.
+ * O editor de uma faixa com a troca inteligente (ou com o Repetir trecho) abriu: os áudios dela (e da
+ * próxima) vão para a frente da fila, no próximo passo (as regras continuam: só no modo edição, com tudo
+ * em silêncio e só os áudios que a fila analisaria). Vale o pedido mais novo. Retorna a função que desfaz o pedido.
  */
 export function prioritizeRhythm(assetIds: readonly string[]): () => void {
   const priority = [...assetIds]
@@ -92,6 +99,16 @@ export function prioritizeRhythm(assetIds: readonly string[]): () => void {
   return () => {
     if (useRhythmQueue.getState().priority === priority) useRhythmQueue.setState({ priority: [] })
   }
+}
+
+/**
+ * Editor de uma faixa com o Repetir trecho: o áudio dela vai para a frente da fila se ainda falta o ritmo dele.
+ * Com a troca inteligente valendo, o campo dela já pede este áudio (e o da próxima): `null`, para um pedido
+ * não tomar o lugar do outro.
+ */
+export function vampRhythmRequest(cue: Cue, asset: AssetMeta | undefined, settings: ProjectSettings): string | null {
+  if (!cue.vamp || !cue.assetId || !asset || asset.rhythm || smartFollowing(cue, settings)) return null
+  return cue.assetId
 }
 
 /** A análise terminou (bem, com erro ou largada): a trava sai. */

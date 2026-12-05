@@ -45,6 +45,10 @@ export function goButtonText(state: GoButtonState): GoButtonText {
 /** Selo da faixa com trecho, na linha do roteiro. */
 export const vampBadge = (cue: Pick<Cue, 'vamp'>): string | null => (cue.vamp ? 'Trecho' : null)
 
-/** Nota da linha enquanto o disparo repete o trecho. */
-export const vampNote = (channel: Pick<ChannelInfo, 'vamp'> | null): string | null =>
+/**
+ * No lugar do contador regressivo do disparo (linha e "Tocando agora"): enquanto ele repete o trecho, a nota
+ * (o fim só chega depois do TOCAR, e o contador pularia para trás a cada volta); saindo ou sem trecho, `null`:
+ * o contador volta.
+ */
+export const countdownSlot = (channel: Pick<ChannelInfo, 'vamp'> | null): string | null =>
   channel?.vamp === 'repeating' ? 'repetindo trecho' : null

@@ -10,7 +10,7 @@ import { useFrame } from '../../hooks/useFrame'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { IconButton, TextButton } from '../common/buttons'
-import { vampNote } from '../cues/liveText'
+import { countdownSlot } from '../cues/liveText'
 
 const EMPTY_PADS: Pad[] = []
 
@@ -64,10 +64,10 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
   const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
   const countdownRef = useRef<HTMLSpanElement>(null)
   const fillRef = useRef<HTMLSpanElement>(null)
-  // Repetindo o trecho, o contador não alarma (o fim só chega depois do TOCAR), como no Repetir.
-  useChannelTimeline(channel.id, channel.loop || channel.vamp === 'repeating', { countdown: countdownRef, fill: fillRef })
+  useChannelTimeline(channel.id, channel.loop, { countdown: countdownRef, fill: fillRef })
   const preview = isPreviewId(channel.cueId)
-  const note = vampNote(channel)
+  // Repetindo o trecho, "repetindo trecho" no lugar do contador (o fim só chega depois do TOCAR).
+  const slot = countdownSlot(channel)
 
   // Clicar no nome rola o roteiro até a cue (ela pode estar fora da área visível).
   const reveal = (): void => {
@@ -87,14 +87,16 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
         >
           {channel.name}
         </button>
-        <span ref={countdownRef} className="countdown font-mono text-lg font-bold tabular-nums" />
+        {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da nota. */}
+        {slot ? (
+          <span key="vamp" className="flex shrink-0 items-center gap-1 text-sm font-semibold text-vamp">
+            <IterationCcw size={13} aria-hidden />
+            {slot}
+          </span>
+        ) : (
+          <span key="countdown" ref={countdownRef} className="countdown font-mono text-lg font-bold tabular-nums" />
+        )}
       </div>
-      {note && (
-        <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-vamp">
-          <IterationCcw size={13} aria-hidden />
-          {note}
-        </p>
-      )}
       <div className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-base">
         <span
           ref={fillRef}

@@ -1,11 +1,14 @@
+import { musicStart } from '../../audio/transition/energy'
 import { VAMP_EXACT_FROM } from '../../audio/vampTurn'
+import type { AssetWaveform } from '../../domain/types'
 import { MIN_VAMP } from '../../domain/validation'
 import { toTenth, type KeyMove } from './geometry'
 
 // Marcadores do Repetir trecho na forma de onda (funções puras, testadas em tests/vampSection.test.ts): o encaixe
-// nos tempos fortes, os limites (dentro da região, com o trecho mínimo entre eles), o teclado, o trecho padrão ao
-// ligar e o aviso do trecho colado no começo do arquivo. Arrastado sem tempo forte por perto, o marcador fica no
-// décimo de segundo (como as alças do corte); no tempo forte, no milissegundo dele (a volta cai na batida).
+// nos tempos fortes, os limites (dentro da região, com o trecho mínimo entre eles), o teclado, o trecho ao ligar
+// (o guardado ou o padrão) e o aviso do trecho colado no começo do arquivo. Arrastado sem tempo forte por perto, o
+// marcador fica no décimo de segundo (como as alças do corte); no tempo forte, no milissegundo dele (a volta cai na
+// batida).
 
 /** Encaixe: o marcador arrastado gruda no tempo forte mais perto a até isto (s). */
 export const VAMP_SNAP = 0.3
@@ -34,6 +37,8 @@ export interface Span {
 
 /** No milissegundo: tira o ruído do Float32 dos tempos fortes e das somas com décimos. */
 const toMs = (seconds: number): number => Math.round(seconds * 1000) / 1000
+/** O décimo de segundo de cima (o fim do trecho padrão nunca encurta o mínimo de 1 s). */
+const ceilTenth = (seconds: number): number => Math.ceil(seconds * 10 - EPS) / 10
 
 /** Dentro dos limites; se eles se cruzarem (trecho que já não cabe), vale o mínimo. */
 const clampTo = (value: number, { min, max }: { min: number; max: number }): number => Math.max(min, Math.min(max, value))
@@ -108,22 +113,50 @@ function sectionOnBeats(region: Span, downbeats: ArrayLike<number>): VampSection
   return Number.isFinite(vampEnd) && vampEnd - vampStart >= MIN_VAMP - EPS ? { vampStart, vampEnd } : null
 }
 
-/** Sem as batidas: do Trim In até 8 s depois, ou até a metade da região se ela for curta (nunca menos que o mínimo). */
-function sectionBySeconds(region: Span): VampSection | null {
+/**
+ * Sem as batidas: até 8 s depois do Trim In, ou até a metade da região se ela for curta (nunca menos que o mínimo).
+ * Começa onde a música começa (com a forma de onda), nunca antes de `VAMP_EXACT_FROM`: ligar não cai no aviso do
+ * começo colado. Música que começa tão tarde que o trecho ficaria com menos de 1 s: o fim vai a 1 s depois dela.
+ */
+function sectionBySeconds(region: Span, waveform: AssetWaveform | null): VampSection | null {
   const length = region.end - region.start
   if (!(length >= MIN_VAMP - EPS)) return null
+  const music = waveform ? musicStart(waveform, region.start, region.end) : region.start
+  const vampStart = Math.min(toMs(Math.max(region.start, music, VAMP_EXACT_FROM)), region.end - MIN_VAMP)
   const span = Math.max(MIN_VAMP, Math.min(DEFAULT_SECONDS, length / 2))
-  return { vampStart: region.start, vampEnd: toTenth(region.start + span) }
+  const vampEnd = Math.min(region.end, ceilTenth(Math.max(region.start + span, vampStart + MIN_VAMP)))
+  return vampEnd - vampStart >= MIN_VAMP - EPS ? { vampStart, vampEnd } : null
 }
 
 /**
  * Trecho ao ligar o Repetir trecho. Com as batidas: do primeiro tempo forte a partir do Trim In até 4 compassos
  * depois, sem passar da região (os compassos inteiros que couberem; nenhum, até o fim da região). Sem as batidas,
- * ou sem trecho que caiba a partir do tempo forte: do Trim In até 8 s depois, ou até a metade da região se ela for
- * curta. Região menor que o trecho mínimo: `null`.
+ * ou sem trecho que caiba a partir do tempo forte: até 8 s depois do Trim In, ou até a metade da região se ela for
+ * curta, começando onde a música começa e não antes de 0,1 s. Região menor que o trecho mínimo: `null`.
  */
-export function defaultVampSection(region: Span, downbeats: ArrayLike<number> | null): VampSection | null {
-  return (downbeats && downbeats.length > 0 ? sectionOnBeats(region, downbeats) : null) ?? sectionBySeconds(region)
+export function defaultVampSection(
+  region: Span,
+  downbeats: ArrayLike<number> | null,
+  waveform: AssetWaveform | null = null,
+): VampSection | null {
+  return (downbeats && downbeats.length > 0 ? sectionOnBeats(region, downbeats) : null) ?? sectionBySeconds(region, waveform)
+}
+
+/**
+ * Trecho ao ligar o Repetir trecho: o que a faixa já tem guardado, preso à região como o store faz, se ainda tiver
+ * pelo menos 1 s (desligar e ligar de novo não perde o trecho marcado); senão o padrão. Trocar o áudio zera os
+ * marcadores (no store): os de outro arquivo nunca voltam. `null` = não há trecho que caiba.
+ */
+export function enableVampSection(
+  stored: VampSection,
+  region: Span,
+  downbeats: ArrayLike<number> | null,
+  waveform: AssetWaveform | null = null,
+): VampSection | null {
+  const vampStart = Math.min(region.end, Math.max(region.start, stored.vampStart))
+  const vampEnd = Math.min(region.end, Math.max(region.start, stored.vampEnd))
+  if (vampEnd - vampStart >= MIN_VAMP - EPS) return { vampStart, vampEnd }
+  return defaultVampSection(region, downbeats, waveform)
 }
 
 /** O aviso do trecho colado no começo do arquivo (a volta sai por busca, com um tropeço), ou `null`. */

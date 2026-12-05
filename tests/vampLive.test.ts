@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ChannelInfo } from '../src/audio/types'
 import { latestRepeating, liveVampState } from '../src/app/vampLive'
-import { goButtonText, vampBadge, vampNote, type GoButtonState } from '../src/components/cues/liveText'
+import { countdownSlot, goButtonText, vampBadge, type GoButtonState } from '../src/components/cues/liveText'
 
 // Repetir trecho ao vivo: o que o TOCAR mostra em cada estado (repetindo, saindo, normal), o selo da faixa
-// com trecho e a nota "repetindo trecho" na linha. Quem o TOCAR tira da repetição: tests/vampGo.test.ts.
+// com trecho e "repetindo trecho" no lugar do contador. Quem o TOCAR tira da repetição: tests/vampGo.test.ts.
 
 const channel = (id: string, vamp: ChannelInfo['vamp'], extra: Partial<ChannelInfo> = {}): ChannelInfo => ({
   id,
@@ -96,10 +96,10 @@ describe('linha do roteiro', () => {
     expect(vampBadge({ vamp: false })).toBeNull()
   })
 
-  it('"repetindo trecho" só durante a repetição', () => {
-    expect(vampNote(channel('a', 'repeating'))).toBe('repetindo trecho')
-    expect(vampNote(channel('a', 'exiting'))).toBeNull()
-    expect(vampNote(channel('a', 'off'))).toBeNull()
-    expect(vampNote(null)).toBeNull()
+  it('no lugar do contador: "repetindo trecho" durante a repetição; saindo ou sem trecho, o contador volta', () => {
+    expect(countdownSlot(channel('a', 'repeating'))).toBe('repetindo trecho')
+    expect(countdownSlot(channel('a', 'exiting'))).toBeNull()
+    expect(countdownSlot(channel('a', 'off'))).toBeNull()
+    expect(countdownSlot(null)).toBeNull()
   })
 })

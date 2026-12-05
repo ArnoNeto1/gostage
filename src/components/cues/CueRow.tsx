@@ -33,7 +33,7 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { FollowMarker } from './FollowMarker'
-import { vampBadge, vampNote } from './liveText'
+import { countdownSlot, vampBadge } from './liveText'
 import { useSeekDrag } from './useSeekDrag'
 import { canStep, stepVolume } from './volumeStep'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
@@ -105,12 +105,13 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
   const countdownRef = useRef<HTMLSpanElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
-  // Repetindo o trecho, o "fim" do contador só chega depois do TOCAR: sem alarme, como no Repetir.
-  useChannelTimeline(channel?.id ?? null, (channel?.loop ?? false) || channel?.vamp === 'repeating', {
+  useChannelTimeline(channel?.id ?? null, channel?.loop ?? false, {
     countdown: countdownRef,
     fill: fillRef,
     elapsed: elapsedRef,
   })
+  // Repetindo o trecho, "repetindo trecho" no lugar do contador (o fim só chega depois do TOCAR).
+  const slot = countdownSlot(channel)
 
   const frame =
     status === 'playing'
@@ -182,8 +183,13 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
               {STATUS_LABEL[status]}
               {channels.length > 1 && ` (${channels.length}×)`}
             </span>
-            {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da duração. */}
-            {channel ? (
+            {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da duração nem o da nota. */}
+            {channel && slot ? (
+              <span key="vamp" className="min-h-[2.25rem] text-right text-sm leading-tight font-semibold text-vamp">
+                <IterationCcw size={14} className="mr-1 inline-block align-[-2px]" aria-hidden />
+                {slot}
+              </span>
+            ) : channel ? (
               <span key="countdown" ref={countdownRef} className="countdown font-mono text-3xl leading-tight font-bold tabular-nums" />
             ) : (
               <span key="duration" className="font-mono text-2xl leading-tight font-medium tabular-nums text-dim">
@@ -296,7 +302,6 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
   // Clicar ou arrastar na barra pula ao soltar; no ao vivo, só com Alt (um clique perdido não pula a música).
   const seek = useSeekDrag(channel.id, live)
   const paused = channel.status === 'paused'
-  const note = vampNote(channel)
 
   return (
     <div className="flex flex-col gap-2 pl-[3.25rem]" onClick={keepRow} onDoubleClick={keepRow}>
@@ -380,13 +385,7 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
           </IconButton>
           <span className="w-10 font-mono tabular-nums">{Math.round(channel.volume * 100)}%</span>
         </div>
-        {note && (
-          <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-vamp">
-            <IterationCcw size={14} aria-hidden />
-            {note}
-          </span>
-        )}
-        <span className={`${note ? '' : 'ml-auto '}font-mono text-sm tabular-nums text-dim`}>
+        <span className="ml-auto font-mono text-sm tabular-nums text-dim">
           <span ref={elapsedRef}>0:00</span> / {Number.isFinite(total) ? formatDuration(total) : '--:--'}
         </span>
       </div>

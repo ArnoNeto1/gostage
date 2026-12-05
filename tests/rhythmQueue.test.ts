@@ -310,6 +310,15 @@ describe('fila de ritmo: quando analisa', () => {
     expect(useRhythmQueue.getState().priority).toEqual(['a2', 'a1'])
   })
 
+  it('faixa com o Repetir trecho: as batidas dela entram na fila (alvos: tests/vampRhythm.test.ts)', async () => {
+    const project = useProjectStore.getState().project
+    if (!project) throw new Error('sem evento')
+    useProjectStore.setState({ project: { ...project, cues: project.cues.map((c) => (c.id === 'c3' ? { ...c, vamp: true, vampEnd: 20 } : c)) } })
+    prioritizeRhythm(['a3'])
+    start()
+    await vi.waitFor(() => expect(order).toEqual(['a3', 'a1', 'a2']))
+  })
+
   it('prioridade não analisa o que não é alvo (faixa sem a troca inteligente nem antes dela, efeito)', async () => {
     prioritizeRhythm(['a3', 'a4'])
     start()
