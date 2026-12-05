@@ -14,7 +14,7 @@
     <RootNamespace>GoStage.Desktop</RootNamespace>
     <ApplicationIcon>gostage.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.7.4</Version>
+    <Version>0.7.5</Version>
     <Product>GoStage</Product>
     <Company>GoStage</Company>
     <Description>Sonoplastia ao vivo para formaturas, cerimônias e eventos escolares</Description>
