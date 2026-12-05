@@ -283,15 +283,6 @@ describe('windowMetrics', () => {
       expect(w.metrics.confidence).toBe('beat')
       expect(Math.abs((w.metrics.bpm ?? 0) - 139.5)).toBeLessThan(1)
       expect(w.to).toBeLessThanOrEqual(22)
-      expect(w.metrics.steadyTo).not.toBeNull()
-      expect(w.metrics.steadyTo ?? 99).toBeLessThanOrEqual(20.1)
-    })
-
-    it('final mais lento: uma batida que cai na grade por acaso no meio dele não estende o trecho firme', () => {
-      // Em [8, 22], depois de 19,78 s: 20,0 (fora), 20,5 (fora), 21,0 (fora), 21,5 (na grade), 22,0 (fora).
-      const m = windowMetrics(slowEnd(), 8, 22)
-      expect(m.confidence).toBe('beat')
-      expect(m.steadyTo ?? 99).toBeLessThanOrEqual(19.8)
     })
 
     it('fase dos tempos fortes muda no meio: a janela toda dá pulse, o fim dá beat 4', () => {
@@ -309,25 +300,18 @@ describe('windowMetrics', () => {
       expect(w.metrics.barPhase).toBe((((Math.round((late - grid.origin) / grid.period) % 4) + 4) % 4))
     })
 
-    it('janela toda firme: steadyWindow devolve a própria janela e steadyFrom/steadyTo = from/to', () => {
+    it('janela toda firme: steadyWindow devolve a própria janela', () => {
       const rhythm = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 1, to: 59 })
       const w = steadyWindow(rhythm, 0, 60, 'end')
       expect(w).toMatchObject({ from: 0, to: 60 })
-      expect(w.metrics).toMatchObject({ confidence: 'beat', steadyFrom: 0, steadyTo: 60 })
+      expect(w.metrics.confidence).toBe('beat')
       expect(steadyWindow(rhythm, 0, 60, 'start').from).toBe(0)
     })
 
-    it('sem grade, steadyFrom e steadyTo são null', () => {
-      const m = windowMetrics(gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0, to: 3 }), 0, 10)
-      expect(m).toMatchObject({ steadyFrom: null, steadyTo: null })
-    })
-
-    it('o começo bagunçado tira steadyFrom das batidas fora da grade (side start acha a janela firme)', () => {
+    it('começo bagunçado: side start acha a janela firme', () => {
       const messy = [0.2, 0.9, 1.1]
       const good = run(3, 40, 0.5, (i) => i % 4 === 0)
       const rhythm = rhythmOf([...messy, ...good.beats], good.downs)
-      const m = windowMetrics(rhythm, 0, 40)
-      expect(m.steadyFrom ?? 0).toBeGreaterThan(2.9)
       const w = steadyWindow(rhythm, 0, 40, 'start')
       expect(w.metrics.confidence).toBe('beat')
     })

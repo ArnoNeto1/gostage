@@ -163,7 +163,6 @@ describe('describePlan', () => {
     [plain('hymn'), 'O hino toca sempre até o fim: emenda comum.'],
     [plain('hymn-next'), 'A próxima é o hino: emenda comum, e ele começa do início.'],
     [plain('short'), 'Emenda comum: faixa curta demais para escolher o momento.'],
-    [plain('no-exit'), 'Emenda comum: sem fim de frase nem pausa perto do fim.'],
   ]
   for (const [summary, text] of cases) {
     it(`${summary.reason}: ${text}`, () => {

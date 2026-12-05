@@ -19,10 +19,6 @@ export interface WindowMetrics {
   confidence: 'beat' | 'pulse' | 'none'
   /** Índice (mod `beatsPerBar`) da batida da grade que é tempo forte; `null` sem compasso. */
   barPhase: number | null
-  /** Começo do trecho em que as batidas seguem a grade (s); `null` sem grade. */
-  steadyFrom: number | null
-  /** Fim desse trecho (s); `null` sem grade. */
-  steadyTo: number | null
 }
 
 /** Uma janela de medida: as métricas e a janela (s) de onde elas vieram. */
@@ -74,8 +70,6 @@ const NONE: WindowMetrics = {
   grid: null,
   confidence: 'none',
   barPhase: null,
-  steadyFrom: null,
-  steadyTo: null,
 }
 
 /** A batida da grade mais perto de `t`. */
@@ -206,29 +200,6 @@ function dropSpurious(times: number[], strengths: number[], m0: number): { beats
   return { beats, strengths: kept }
 }
 
-/**
- * Limites do trecho firme: a janela toda, a não ser que depois da última dupla de batidas seguidas sobre a
- * grade (a até 50 ms dela) venham 2 ou mais batidas fora dela; aí o trecho acaba nessa dupla. O começo é
- * igual, pela primeira dupla. Uma batida só não basta: um final mais lento volta a cair na grade por acaso
- * a cada poucos tempos.
- */
-function steadyEdges(beats: number[], grid: BeatGrid, from: number, to: number): { from: number; to: number } {
-  const on = beats.map((t) => Math.abs(t - snapToGrid(t, grid)) <= GRID_OUTLIER)
-  const offCount = (part: boolean[]): number => part.filter((x) => !x).length
-  const n = beats.length
-  // Índice da segunda batida da última dupla (−1 sem dupla) e da primeira batida da primeira dupla (n sem dupla).
-  let last = n - 1
-  while (last >= 1 && !(on[last] && on[last - 1])) last--
-  if (last < 1) last = -1
-  let first = 0
-  while (first + 1 < n && !(on[first] && on[first + 1])) first++
-  if (first + 1 >= n) first = n
-  return {
-    from: offCount(on.slice(0, first)) >= 2 ? (beats[first] ?? to) : from,
-    to: offCount(on.slice(last + 1)) >= 2 ? (beats[last] ?? from) : to,
-  }
-}
-
 /** Andamento, compasso e grade de batidas do trecho [from, to] da faixa. */
 export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number): WindowMetrics {
   const raw = beatsIn(rhythm, from, to)
@@ -260,9 +231,8 @@ export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number):
   if (beats.filter((t) => !farFrom(grid)(t)).length < MIN_REGULAR_SHARE * beats.length) return NONE
   const bpm = 60 / grid.period
   if (!(bpm >= MIN_BPM && bpm <= MAX_BPM)) return NONE
-  const { from: steadyFrom, to: steadyTo } = steadyEdges(beats, grid, from, to)
 
-  const pulse: WindowMetrics = { bpm, beatsPerBar: null, barSeconds: null, grid, confidence: 'pulse', barPhase: null, steadyFrom, steadyTo }
+  const pulse: WindowMetrics = { bpm, beatsPerBar: null, barSeconds: null, grid, confidence: 'pulse', barPhase: null }
   const downs: number[] = []
   for (const t of rhythm.downbeats) if (t >= from && t <= to) downs.push(t)
   if (downs.length < MIN_DOWNBEATS) return pulse
@@ -275,8 +245,6 @@ export function windowMetrics(rhythm: AnalyzedRhythm, from: number, to: number):
     grid,
     confidence: 'beat',
     barPhase: bar.phase,
-    steadyFrom,
-    steadyTo,
   }
 }
 
@@ -352,11 +320,4 @@ export function localGrid(rhythm: AnalyzedRhythm, from: number, to: number): Loc
   let maxGap = 0
   for (const d of intervals) maxGap = Math.max(maxGap, d)
   return { grid, maxResidual, residuals, maxGapBeats: maxGap / grid.period, count: beats.length }
-}
-
-/** A primeira batida de [from, to] (sem as espúrias) a mais de `tolerance` s da grade; `null` se nenhuma. */
-export function firstOffGrid(rhythm: AnalyzedRhythm, grid: BeatGrid, from: number, to: number, tolerance: number): number | null {
-  const raw = beatsIn(rhythm, from, to)
-  const { beats } = dropSpurious(raw.beats, raw.strengths, grid.period)
-  return beats.find((t) => Math.abs(t - snapToGrid(t, grid)) > tolerance) ?? null
 }

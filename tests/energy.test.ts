@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { energyChangeDb, musicEnd, musicStart, pauseNear, typicalLevelDb } from '../src/audio/transition/energy'
+import { musicEnd, musicStart, pauseNear, typicalLevelDb } from '../src/audio/transition/energy'
 import type { AssetWaveform } from '../src/domain/types'
 import { waveformOf } from './rhythmFixtures'
 
@@ -65,18 +65,5 @@ describe('pauseNear', () => {
     expect(pauseNear(waveformOf(20, [{ to: 20, db: -15 }]), 0, 20, 10)).toBeNull()
     expect(pauseNear(empty, 0, 20, 10)).toBeNull()
     expect(pauseNear(zeros, 0, 10, 5)).toBeNull()
-  })
-})
-
-describe('energyChangeDb', () => {
-  it('média depois menos média antes', () => {
-    const wf = waveformOf(20, [{ to: 10, db: -30 }, { to: 20, db: -12 }])
-    expect(energyChangeDb(wf, 10, 4)).toBeCloseTo(18, 0)
-    expect(energyChangeDb(wf, 5, 2)).toBeCloseTo(0, 5)
-  })
-  it('fora do arquivo ou vazio dá 0', () => {
-    expect(energyChangeDb(empty, 5, 2)).toBe(0)
-    expect(energyChangeDb(waveformOf(10, [{ to: 10, db: -12 }]), 0, 2)).toBe(0)
-    expect(energyChangeDb(zeros, 5, 2)).toBe(0)
   })
 })

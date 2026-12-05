@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { isSteady, localAlign, type EntrySide, type ExitSide } from '../src/audio/transition/localAlign'
-import { localGrid, windowMetrics } from '../src/audio/transition/rhythmWindow'
+import {
+  beatTrade,
+  entryGrid,
+  exitGrid,
+  exitPoint,
+  isSteady,
+  localAlign,
+  type EntrySide,
+  type ExitSide,
+  type WindowTrade,
+} from '../src/audio/transition/localAlign'
+import { localGrid, snapToGrid } from '../src/audio/transition/rhythmWindow'
 import { RHYTHM_VERSION, type AnalyzedRhythm } from '../src/domain/rhythm'
 
-// Ajuste fino da troca "Na batida" pelo trecho da troca: a grade local (rhythmWindow.ts) e as regras de
-// entrada, saída, velocidade e fase (localAlign.ts). Batidas sintéticas em múltiplos de 20 ms, como o modelo.
+// Pontos e velocidade da troca alinhada pelas grades locais: a grade local (rhythmWindow.ts), os trechos que
+// soam na troca, o tempo forte de saída D, a troca em volta dele e a velocidade (localAlign.ts). Batidas
+// sintéticas em múltiplos de 20 ms, como o modelo.
 
 const q = (t: number): number => Math.round(t / 0.02) * 0.02
 
@@ -38,24 +49,23 @@ function track(period: number, gap: [number, number] = [0, 0]): AnalyzedRhythm {
 const A120 = track(0.5)
 const B120 = track(0.5)
 
-/** A sai em 96,5 s (ponto de hoje 112 s), em 4/4 com compasso de 2 s pela janela. */
+/** A sai em volta do tempo forte de 110,5 s (ponto de hoje 112 s), em 4/4 com período de 0,5 s pela janela; troca até 8 s. */
 const exit = (rhythm = A120, extra: Partial<ExitSide> = {}): ExitSide => ({
   rhythm,
-  exitAt: 96.5,
+  downbeat: 110.5,
   beatsPerBar: 4,
-  barSeconds: 2,
+  period: 0.5,
   todayPoint: 112,
+  longest: 8,
+  end: 119.95,
   ...extra,
 })
 
-/** B entra num tempo forte de [from, from + 8] (fase pela janela de 20 s), cabendo até `latestStart`. */
-function entry(rhythm: AnalyzedRhythm, extra: Partial<EntrySide> = {}): EntrySide {
-  const from = extra.from ?? 0
-  return { rhythm, metrics: windowMetrics(rhythm, from, from + 20), from, to: from + 8, regionStart: from, latestStart: 100, ...extra }
-}
+/** B pela grade local do trecho dela: o primeiro tempo forte 0,5 s depois do começo, período de 0,5 s. */
+const entry = (extra: Partial<EntrySide> = {}): EntrySide => ({ lead: 0.5, period: 0.5, ...extra })
 
-/** A troca pelas janelas: 4 compassos de A, B na velocidade normal, mesma oitava. */
-const TRADE = { crossfade: 8, rate: 1, octave: 1 }
+/** A troca pelas janelas: de 110 s, com 0,5 s de anacruse de B antes de D e 3 compassos de A depois (6,5 s), mesma oitava. */
+const TRADE: WindowTrade = { exitAt: 110, crossfade: 6.5, rate: 1, bars: 3, octave: 1 }
 
 describe('localGrid', () => {
   const beats140 = inFours(run(0.5, 30, 60 / 140))
@@ -108,97 +118,116 @@ describe('localGrid', () => {
   })
 })
 
-describe('localAlign: entrada de B', () => {
-  it('as duas firmes: saída e entrada nos pontos das grades locais, na velocidade normal', () => {
-    expect(localAlign(exit(), entry(B120), TRADE)).toEqual({
-      kind: 'beat',
-      exitAt: expect.closeTo(96.5, 6),
-      startAt: expect.closeTo(0.5, 6),
-      crossfade: 8,
-      rate: 1,
-    })
+describe('exitGrid e entryGrid: o trecho que soa na troca', () => {
+  it('A firme no trecho da troca: a grade local; com uma batida 100 ms fora dela, null', () => {
+    expect(exitGrid(A120, 110, 6.5, 0.5)?.period).toBeCloseTo(0.5, 6)
+    expect(exitGrid(inFours(run(0.5, 119.5, 0.5).map((t) => (t === 113 ? 113.1 : t))), 110, 6.5, 0.5)).toBeNull()
   })
 
-  it('pula os tempos fortes cujo trecho passa por uma pausa e fica no primeiro firme', () => {
-    // Pausa de 3 s (de 3 a 6 s): os trechos que começam em 0,5 e 2,5 s passam por ela; o de 6,5 s não.
-    const b = track(0.5, [3.2, 5.8])
-    expect(windowMetrics(b, 0, 20).confidence).toBe('beat')
-    expect(localAlign(exit(), entry(b), TRADE)).toMatchObject({ kind: 'beat', startAt: expect.closeTo(6.5, 6) })
+  it('no corte de 0,08 s, o trecho de A vai ao menos 8 tempos para trás de D', () => {
+    // Só [D − 1,08, D] teria 3 batidas, menos que as 6 da grade local.
+    const grid = exitGrid(A120, 110.42, 0.08, 0.5)
+    if (!grid) throw new Error('sem grade')
+    expect(snapToGrid(110.5, grid)).toBeCloseTo(110.5, 6)
   })
 
-  it('nenhum tempo forte com trecho firme: corte, sem trecho firme', () => {
-    // Pausa de 2 s (de 6 a 8 s): os trechos que começam em 0,5, 2,5 e 4,5 s passam todos por ela.
-    expect(localAlign(exit(), entry(track(0.5, [6.2, 7.8])), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
+  it('B firme do começo dela até o fim da troca e mais 8 tempos: a grade; com uma pausa nesse trecho, null', () => {
+    // Parada de 2 s (6 a 8 s): dentro do trecho da troca na batida (até 6,5 + 4 s), fora do trecho do corte (até 4,08 s).
+    const stop = track(0.5, [6.2, 7.8])
+    expect(entryGrid(B120, 0, 6.5, 0.5)?.period).toBeCloseTo(0.5, 6)
+    expect(entryGrid(stop, 0, 6.5, 0.5)).toBeNull()
+    expect(entryGrid(stop, 0, 0.08, 0.5)).not.toBeNull()
   })
 
-  it('o tempo forte firme que não deixa B tocar a troca e mais 4 s não vale: corte, sem trecho firme', () => {
-    expect(localAlign(exit(), entry(B120, { latestStart: 0.4 }), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
-  })
-
-  it('B a 60 BPM e troca de 1 compasso (4 s): o trecho da entrada vai até 8 tempos de B, e não só 4,5 s', () => {
-    // Até d + 4,5 s seriam 5 batidas, menos que as 6 da grade local.
-    const a60 = track(1)
-    const trade = { crossfade: 4, rate: 1, octave: 1 }
-    expect(localAlign(exit(a60, { barSeconds: 4 }), entry(track(1)), trade)).toMatchObject({ kind: 'beat', startAt: expect.closeTo(0.5, 6) })
-  })
-
-  it('a entrada vai para o ponto da grade local, mas nunca para antes do Trim In', () => {
-    // O modelo marcou o tempo forte de 10,5 s em 10,52 s; o Trim In está em 10,51 s.
-    const b = inFours(run(10.5, 119.5, 0.5).map((t) => (t === 10.5 ? 10.52 : t)))
-    expect(localAlign(exit(), entry(b, { from: 10.51 }), TRADE)).toMatchObject({ kind: 'beat', startAt: 10.51 })
+  it('B a 60 BPM e troca curta: o trecho vai até 8 tempos de B depois dela', () => {
+    expect(entryGrid(track(1), 0, 0.08, 1)?.period).toBeCloseTo(1, 6)
   })
 })
 
-describe('localAlign: saída de A', () => {
-  // A que freia: batidas de 102,5 s em diante cada vez mais atrasadas (20, 60, 120, 200 ms); a de 103,06 s já está fora.
-  const late = new Map([[102.5, 102.52], [103, 103.06], [103.5, 103.62], [104, 104.2]])
-  const braking = inFours(run(0.5, 119.5, 0.5).map((t) => late.get(t) ?? t))
-
-  it('A que freia na troca: compassos inteiros antes da primeira batida a mais de 40 ms da grade do 1º compasso', () => {
-    expect(localAlign(exit(braking), entry(B120), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(96.5, 6), crossfade: expect.closeTo(6, 6) })
-  })
-
-  it('em 2/4 a 120 BPM, a grade do 1º compasso também tem 8 batidas: a troca encurta em vez de cortar', () => {
-    // Só [exitAt − 1, exitAt + 1 compasso de 1 s] seriam 5 batidas; com 8 tempos, de exitAt − 3 s.
-    expect(localAlign(exit(braking, { beatsPerBar: 2, barSeconds: 1 }), entry(B120), TRADE)).toMatchObject({
-      kind: 'beat',
-      crossfade: expect.closeTo(6, 6),
-    })
-  })
-
-  it('A fora da grade já no primeiro compasso: corte, sem trecho firme', () => {
-    // A batida de 97 s a 100 ms da grade (uma só a até 70 ms passaria como ruído de medida).
-    const a = inFours(run(0.5, 119.5, 0.5).map((t) => (t === 97 ? 97.1 : t)))
-    expect(localAlign(exit(a), entry(B120), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
-  })
-
-  it('a saída vai para o ponto da grade local, mas nunca para depois do ponto de hoje: volta um compasso', () => {
-    // A com as batidas 20 ms depois (0,52 + 0,5·n): a saída de 112 s iria para 112,02 s.
+describe('exitPoint: o tempo forte de saída D na grade local', () => {
+  it('vai para o ponto da grade local, mas nunca para depois do ponto de hoje: volta um compasso', () => {
+    // A com as batidas 20 ms depois (0,52 + 0,5·n): o tempo forte de 112 s iria para 112,02 s.
     const shifted = inFours(run(0.52, 119.52, 0.5))
-    expect(localAlign(exit(shifted, { exitAt: 112 }), entry(B120), { ...TRADE, crossfade: 6 })).toMatchObject({ exitAt: expect.closeTo(110.02, 4) })
-    expect(localAlign(exit(shifted), entry(B120), TRADE)).toMatchObject({ exitAt: expect.closeTo(96.52, 4) })
+    const grid = exitGrid(shifted, 110, 6.5, 0.5)
+    if (!grid) throw new Error('sem grade')
+    expect(exitPoint(112, grid, 4, 112)).toBeCloseTo(110.02, 4)
+    expect(exitPoint(110.5, grid, 4, 112)).toBeCloseTo(110.52, 4)
   })
 })
 
-describe('localAlign: velocidade pelos períodos locais (k · período de B / período de A)', () => {
-  const rateFor = (a: AnalyzedRhythm, b: AnalyzedRhythm, octave = 1) => localAlign(exit(a), entry(b), { ...TRADE, octave })
+describe('beatTrade: a troca na batida em volta de D', () => {
+  it('a anacruse de B antes de D e o maior número de compassos inteiros depois que cabe em N', () => {
+    expect(beatTrade(110.5, 0.5, 2, 1, 8, 119.95)).toEqual({ exitAt: 110, crossfade: 6.5, rate: 1, bars: 3 })
+    expect(beatTrade(110.5, 0, 2, 1, 8, 119.95)).toEqual({ exitAt: 110.5, crossfade: 8, rate: 1, bars: 4 })
+  })
 
-  it('B a 125 BPM contra A a 120: a próxima a 0,96', () => {
-    expect(rateFor(A120, track(0.48))).toMatchObject({ kind: 'beat', rate: expect.closeTo(0.96, 6) })
+  it('sem passar do fim da região de A, e no máximo `cap` compassos', () => {
+    expect(beatTrade(110.5, 0, 2, 1, 8, 115)).toMatchObject({ crossfade: 4, bars: 2 })
+    expect(beatTrade(110.5, 0, 2, 1, 8, 119.95, 2)).toMatchObject({ crossfade: 4, bars: 2 })
+  })
+
+  it('com B mais lenta (0,95), a anacruse dura 0,5/0,95 s de A, e a troca ainda cabe em N', () => {
+    const trade = beatTrade(110.5, 0.5, 2, 0.95, 8, 119.95)
+    expect(trade).toMatchObject({ rate: 0.95, bars: 3, exitAt: expect.closeTo(110.5 - 0.5 / 0.95, 6) })
+    expect(trade?.crossfade).toBeLessThanOrEqual(8)
+  })
+
+  it('as batidas se afastam até 30 ms no fim da troca (contado de D): velocidade normal; mais, a da próxima', () => {
+    // 4 compassos de 2 s depois de D: 120 → 120,2 se afastam 13 ms; 120 → 120,5, 33 ms.
+    expect(beatTrade(110.5, 0, 2, 120 / 120.2, 8, 119.95)?.rate).toBe(1)
+    expect(beatTrade(110.5, 0, 2, 120 / 120.5, 8, 119.95)?.rate).toBeCloseTo(120 / 120.5, 9)
+  })
+
+  it('sem um compasso inteiro depois da anacruse: null', () => {
+    expect(beatTrade(110.5, 0.5, 2, 1, 2.4, 119.95)).toBeNull()
+  })
+})
+
+describe('localAlign: a troca na batida pelas grades locais', () => {
+  it('as duas firmes: D e a troca pelas grades locais, na velocidade normal', () => {
+    expect(localAlign(exit(), entry(), TRADE)).toEqual({ kind: 'beat', exitAt: expect.closeTo(110, 6), crossfade: expect.closeTo(6.5, 6), rate: 1 })
+  })
+
+  it('D no ponto da grade local de A: com as batidas 20 ms depois, a troca começa 20 ms depois', () => {
+    const shifted = inFours(run(0.52, 119.52, 0.5))
+    expect(localAlign(exit(shifted, { downbeat: 110.52 }), entry(), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(110.02, 4) })
+  })
+
+  it('A que freia na troca: sem o encurtamento da troca, corte (sem trecho firme)', () => {
+    // De 113,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e 200 ms).
+    const late = new Map([[113.5, 113.52], [114, 114.06], [114.5, 114.62], [115, 115.2]])
+    const braking = inFours(run(0.5, 119.5, 0.5).map((t) => late.get(t) ?? t))
+    expect(localAlign(exit(braking), entry(), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
+  })
+
+  it('B a 125 BPM contra A a 120: a próxima a 0,96, com a anacruse dela na velocidade dela', () => {
+    expect(localAlign(exit(), entry({ period: 0.48 }), TRADE)).toEqual({
+      kind: 'beat',
+      exitAt: expect.closeTo(110.5 - 0.5 / 0.96, 6),
+      crossfade: expect.closeTo(6 + 0.5 / 0.96, 6),
+      rate: expect.closeTo(0.96, 6),
+    })
   })
 
   it('oitavas: B a 62,5 com k = ½ toca a 0,96; A a 60 e B a 115,4 com k = 2, a 1,04', () => {
-    expect(rateFor(A120, track(0.96), 0.5)).toMatchObject({ kind: 'beat', rate: expect.closeTo(0.96, 6) })
-    const a60 = track(1)
-    expect(localAlign(exit(a60, { barSeconds: 4 }), entry(track(0.52)), { ...TRADE, octave: 2 })).toMatchObject({ kind: 'beat', rate: expect.closeTo(1.04, 6) })
+    expect(localAlign(exit(), entry({ period: 0.96 }), { ...TRADE, octave: 0.5 })).toMatchObject({ kind: 'beat', rate: expect.closeTo(0.96, 6) })
+    // A a 60 BPM: tempo forte de saída em 108,5 s, 1 compasso de 4 s depois da anacruse de B.
+    const a60 = exit(track(1), { downbeat: 108.5, period: 1 })
+    const trade60: WindowTrade = { exitAt: 108, crossfade: 4.5, rate: 1, bars: 1, octave: 2 }
+    expect(localAlign(a60, entry({ period: 0.52 }), trade60)).toMatchObject({ kind: 'beat', rate: expect.closeTo(1.04, 6) })
   })
 
   it('as batidas se afastam até 30 ms no fim da troca: velocidade normal', () => {
-    // 120 → 120,2 BPM: 0,17% em 8 s são 13 ms.
-    expect(rateFor(A120, inFours(run(0.5, 119.5, 60 / 120.2)))).toMatchObject({ kind: 'beat', rate: 1 })
+    // 120 → 120,2 BPM: 0,17% nos 6 s depois de D são 10 ms.
+    expect(localAlign(exit(), entry({ period: 60 / 120.2 }), TRADE)).toMatchObject({ kind: 'beat', rate: 1 })
   })
 
   it('andamentos locais mais de 8% longe: corte, andamentos diferentes', () => {
-    expect(rateFor(A120, track(0.56))).toEqual({ kind: 'cut', reason: 'tempo' })
+    expect(localAlign(exit(), entry({ period: 0.56 }), TRADE)).toEqual({ kind: 'cut', reason: 'tempo' })
+  })
+
+  it('no máximo os compassos das janelas; sem um compasso inteiro, corte', () => {
+    expect(localAlign(exit(), entry(), { ...TRADE, bars: 2 })).toMatchObject({ kind: 'beat', crossfade: expect.closeTo(4.5, 6) })
+    expect(localAlign(exit(A120, { longest: 2.4 }), entry(), TRADE)).toEqual({ kind: 'cut', reason: 'drift' })
   })
 })

@@ -75,8 +75,6 @@ export function describePlan(summary: PlanSummary): string {
       return 'A próxima é o hino: emenda comum, e ele começa do início.'
     case 'short':
       return 'Emenda comum: faixa curta demais para escolher o momento.'
-    case 'no-exit':
-      return 'Emenda comum: sem fim de frase nem pausa perto do fim.'
   }
 }
 

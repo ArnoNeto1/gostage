@@ -1,19 +1,12 @@
 import type { AnalyzedRhythm } from '../../domain/rhythm'
-import {
-  firstOffGrid,
-  localGrid,
-  phaseDownbeats,
-  snapToGrid,
-  type BeatGrid,
-  type LocalGrid,
-  type WindowMetrics,
-} from './rhythmWindow'
+import { localGrid, snapToGrid, type BeatGrid, type LocalGrid } from './rhythmWindow'
 
-// Ajuste fino da troca "Na batida" (função pura, testada em tests/localAlign.test.ts e
-// tests/planTransitionLocal.test.ts). As janelas de 14–30 s (planTransition.ts) escolhem o jeito, a oitava
-// de B e a troca em compassos inteiros de A; a velocidade e a fase saem de grades locais, só das batidas
-// do trecho que soa junto. Pela média da janela, o plano errava a batida em 25–100 ms quando a música
-// muda de andamento, freia ou tem pausa perto da troca.
+// Pontos e velocidade da troca alinhada pelas grades locais (funções puras, testadas em tests/localAlign.test.ts
+// e, pelo planejador inteiro, em tests/planTransitionEnd.test.ts e tests/planTransitionLocal.test.ts). As
+// janelas de 14–30 s (planTransition.ts) escolhem o jeito, a oitava de B e os tempos fortes do modelo; o
+// tempo forte de saída D, o primeiro tempo forte de B e a velocidade saem de grades locais, só das batidas do
+// trecho que soa junto. Pela média da janela, o plano errava a batida em 25–100 ms quando a música muda de
+// andamento, freia ou tem pausa perto da troca.
 
 /** Andamentos (também em dobro ou metade) que diferem mais que isto não soam juntos, nem igualados. */
 export const MAX_TEMPO_DIFF = 0.08
@@ -29,56 +22,55 @@ const NOISY_BEATS = 1
 const MAX_NOISY_RESIDUAL = 0.07
 /** ...e sem pausa: no máximo isto de tempos entre duas batidas (uma batida pulada passa). */
 const MAX_GAP_BEATS = 2.2
-/** O trecho de B vai deste tempo (s) antes do tempo forte até este depois do fim da troca em B. */
-const ENTRY_LEAD = 0.2
-const ENTRY_TAIL = 0.5
 /** O trecho de A começa este tempo (s) antes da saída. */
 const EXIT_LEAD = 1
 /**
- * Todo trecho cobre ao menos isto de tempos do lado dele (pelo período da janela): numa troca de um compasso
- * lento, ou com N curto, o trecho cresce (A para trás, B para a frente) e a grade local ainda tem batidas.
+ * Todo trecho cobre ao menos isto de tempos do lado dele (pelo período da janela): numa troca curta (o corte,
+ * um compasso lento ou N curto), o trecho cresce (A para trás, B para a frente) e a grade local ainda tem batidas.
  */
 const MIN_SPAN_BEATS = 8
 /** Folga para arredondamento de ponto flutuante (s). */
 const EPSILON = 1e-6
 
-/** A faixa que sai: o ritmo, a saída pelas janelas, o compasso dela e o limite da saída. */
+/** A faixa que sai: o ritmo, o tempo forte de saída, o compasso, o período da janela e os limites da troca. */
 export interface ExitSide {
   rhythm: AnalyzedRhythm
-  exitAt: number
-  /** Tempos por compasso e a duração do compasso (s) pela janela. */
+  /** O tempo forte de saída pela grade do trecho do corte (planTransition.ts); o trecho da troca o acerta. */
+  downbeat: number
   beatsPerBar: number
-  barSeconds: number
-  /** O ponto de hoje: a saída nunca passa dele. */
+  /** O período da janela (s): o trecho local tem ao menos 8 tempos dele. */
+  period: number
+  /** O ponto de hoje: D nunca passa dele. */
   todayPoint: number
+  /** A troca dura até isto (s, o N da emenda)... */
+  longest: number
+  /** ...e acaba até aqui (s, no arquivo: o fim da região menos a margem). */
+  end: number
 }
 
-/** A próxima: o ritmo, a janela (fase dos tempos fortes), onde procurar a entrada e onde ela cabe. */
+/** A próxima pela grade local do trecho dela: a anacruse (s, do começo dela ao primeiro tempo forte) e o período (s). */
 export interface EntrySide {
-  rhythm: AnalyzedRhythm
-  metrics: WindowMetrics
-  /** Os tempos fortes candidatos ficam em [from, to] (os limites da entrada pela janela). */
-  from: number
-  to: number
-  /** Trim In (ou 0): a entrada nunca fica antes dele. */
-  regionStart: number
-  /** A última entrada que ainda deixa B tocar a troca e mais 4 s. */
-  latestStart: number
+  lead: number
+  period: number
 }
 
-/** A troca "Na batida" pelas janelas: duração (compassos inteiros de A), velocidade provisória e oitava k de B. */
-export interface WindowTrade {
+/** A troca "Na batida": onde começa (s, em A), quanto dura (s), a velocidade de B e os compassos inteiros de A depois de D. */
+export interface BeatTrade {
+  exitAt: number
   crossfade: number
   rate: number
+  bars: number
+}
+
+/** A troca "Na batida" pelas janelas (planTransition.ts) e a oitava k de B. */
+export interface WindowTrade extends BeatTrade {
   octave: number
 }
 
-/** A troca pelo trecho dela, ou por que ela vira corte (`unsteady`: sem trecho firme; `tempo`: andamentos locais longe). */
+/** A troca pelo trecho dela, ou por que ela vira corte (`unsteady`: o trecho de A não é firme; `tempo`: andamentos locais longe; `drift`: sem compasso inteiro). */
 export type LocalAlign =
-  | { kind: 'beat'; exitAt: number; startAt: number; crossfade: number; rate: number }
-  | { kind: 'cut'; reason: 'unsteady' | 'tempo' }
-
-const UNSTEADY: LocalAlign = { kind: 'cut', reason: 'unsteady' }
+  | { kind: 'beat'; exitAt: number; crossfade: number; rate: number }
+  | { kind: 'cut'; reason: 'unsteady' | 'tempo' | 'drift' }
 
 /**
  * Trecho firme: tem grade local, as batidas a até 40 ms dela (no máximo uma entre 40 e 70 ms, nenhuma além)
@@ -90,68 +82,64 @@ export function isSteady(local: LocalGrid | null): local is LocalGrid {
 }
 
 /**
- * Entrada: o primeiro tempo forte de B (na fase da janela, em [from, to]) cujo trecho [d − 0,2, d + `span` +
- * 0,5] é firme, com `span` = o que B toca na troca (s); o trecho vai ao menos até 8 tempos de B depois de d.
- * Vale o ponto da grade local mais perto dele, sem ficar antes do Trim In; `null` sem tempo forte firme que
- * caiba até `latestStart`.
+ * A grade local do trecho de A que soa na troca, [exitAt − 1, exitAt + crossfade], que começa ao menos 8
+ * tempos (pelo período `period` da janela) antes do fim dele; `null` se o trecho não é firme.
  */
-function steadyEntry(b: EntrySide, span: number): { startAt: number; grid: BeatGrid } | null {
-  const minimum = MIN_SPAN_BEATS * (b.metrics.grid?.period ?? 0)
-  for (const downbeat of phaseDownbeats(b.rhythm, b.metrics)) {
-    if (downbeat < b.from) continue
-    if (downbeat > b.to || downbeat > b.latestStart) return null
-    const local = localGrid(b.rhythm, downbeat - ENTRY_LEAD, downbeat + Math.max(span + ENTRY_TAIL, minimum))
-    if (!isSteady(local)) continue
-    const startAt = Math.max(b.regionStart, snapToGrid(downbeat, local.grid))
-    return startAt <= b.latestStart ? { startAt, grid: local.grid } : null
-  }
-  return null
+export function exitGrid(rhythm: AnalyzedRhythm, exitAt: number, crossfade: number, period: number): BeatGrid | null {
+  const end = exitAt + crossfade
+  const local = localGrid(rhythm, Math.min(exitAt - EXIT_LEAD, end - MIN_SPAN_BEATS * period), end)
+  return isSteady(local) ? local.grid : null
 }
 
 /**
- * Troca firme em A: a inteira se o trecho [exitAt − 1, exitAt + troca] é firme. Senão, compassos inteiros
- * (de `beatsPerBar` períodos locais) que acabam antes da primeira batida a mais de 40 ms da grade do trecho
- * [exitAt − 1, exitAt + 1 compasso], se ele e o trecho encurtado são firmes. `null` com menos de 1 compasso.
- * Cada trecho começa ao menos 8 tempos de A (pela janela) antes do fim dele.
+ * A grade local do trecho de B que soa na troca, do começo dela (`startBase`) até `span` s depois (a troca na
+ * velocidade dela) e mais 8 tempos (pelo período `period` da janela); `null` se o trecho não é firme.
  */
-function steadyExit(a: ExitSide, crossfade: number): { crossfade: number; grid: BeatGrid } | null {
-  const minimum = MIN_SPAN_BEATS * (a.barSeconds / a.beatsPerBar)
-  const span = (length: number): LocalGrid | null =>
-    localGrid(a.rhythm, Math.min(a.exitAt - EXIT_LEAD, a.exitAt + length - minimum), a.exitAt + length)
-  const whole = span(crossfade)
-  if (isSteady(whole)) return { crossfade, grid: whole.grid }
-  const first = span(a.barSeconds)
-  if (!isSteady(first)) return null
-  const off = firstOffGrid(a.rhythm, first.grid, a.exitAt, a.exitAt + crossfade, MAX_RESIDUAL)
-  if (off === null) return null
-  const bar = a.beatsPerBar * first.grid.period
-  const shorter = Math.min((Math.ceil((off - a.exitAt) / bar) - 1) * bar, crossfade)
-  if (shorter < bar - EPSILON) return null
-  const local = span(shorter)
-  return isSteady(local) ? { crossfade: shorter, grid: local.grid } : null
+export function entryGrid(rhythm: AnalyzedRhythm, startBase: number, span: number, period: number): BeatGrid | null {
+  const local = localGrid(rhythm, startBase, startBase + span + MIN_SPAN_BEATS * period)
+  return isSteady(local) ? local.grid : null
 }
 
 /**
- * A troca "Na batida" pelo trecho dela, nesta ordem:
- * 1. a entrada de B no primeiro tempo forte com trecho firme (na velocidade provisória, a das janelas);
- * 2. o trecho de A firme, ou a troca encurtada para compassos inteiros antes de A sair da grade;
- * 3. a velocidade k · período local de B / período local de A, com as regras de sempre: mais de 8% longe
- *    de 1 corta (`tempo`); se na velocidade normal as batidas se afastam até 30 ms na troca, fica 1;
- * 4. a saída no ponto da grade local de A mais perto da escolhida, sem passar do ponto de hoje (senão, o do
- *    compasso anterior); a entrada no ponto da grade local de B.
- * Sem trecho firme num dos lados, corte (`unsteady`).
+ * D: o ponto da grade local de A mais perto do tempo forte de saída, sem passar do ponto de hoje (a grade
+ * pode levá-lo uns ms para depois: aí vale o do compasso anterior).
+ */
+export function exitPoint(downbeat: number, grid: BeatGrid, beatsPerBar: number, todayPoint: number): number {
+  const snapped = snapToGrid(downbeat, grid)
+  return snapped > todayPoint + EPSILON ? snapped - beatsPerBar * grid.period : Math.min(snapped, todayPoint)
+}
+
+/**
+ * A troca "Na batida" em volta do tempo forte D de A, onde cai o primeiro tempo forte de B: começa com a
+ * anacruse de B (`lead` s de B antes dele) e acaba num tempo forte de A, com o maior número de compassos
+ * inteiros (de `bar` s, até `cap`) depois de D que deixa a troca em até `longest` s e sem passar de `end`. A
+ * anacruse conta na menor das duas velocidades (1 ou `ratio`), para os compassos não dependerem dela. B fica
+ * na velocidade normal se as batidas se afastam até 30 ms no fim da troca; senão, toca a `ratio`. `null` sem
+ * um compasso inteiro.
+ */
+export function beatTrade(D: number, lead: number, bar: number, ratio: number, longest: number, end: number, cap = Infinity): BeatTrade | null {
+  const bars = Math.min(cap, Math.floor(Math.min(longest - lead / Math.min(1, ratio), end - D) / bar + EPSILON))
+  if (bars < 1) return null
+  // Na velocidade normal, a defasagem cresce |r − 1| s a cada segundo depois de D, onde as batidas se encontram.
+  const rate = Math.abs(ratio - 1) * bars * bar <= DRIFT_BUDGET ? 1 : ratio
+  return { exitAt: D - lead / rate, crossfade: bars * bar + lead / rate, rate, bars }
+}
+
+/**
+ * A troca "Na batida" pelas grades locais, nesta ordem:
+ * 1. o trecho de A que soa na troca pelas janelas precisa ser firme;
+ * 2. a velocidade k · período local de B / período local de A, com as regras de sempre: mais de 8% longe de
+ *    1 corta (`tempo`);
+ * 3. D no ponto da grade local de A, e a troca em volta dele (`beatTrade`), com compassos do período local e
+ *    no máximo os das janelas; sem um compasso inteiro, corte (`drift`).
+ * Sem o trecho de A firme, corte (`unsteady`).
  */
 export function localAlign(a: ExitSide, b: EntrySide, trade: WindowTrade): LocalAlign {
-  const entry = steadyEntry(b, trade.crossfade * trade.rate)
-  if (!entry) return UNSTEADY
-  const exit = steadyExit(a, trade.crossfade)
-  if (!exit) return UNSTEADY
-  const ratio = (trade.octave * entry.grid.period) / exit.grid.period
+  const grid = exitGrid(a.rhythm, trade.exitAt, trade.crossfade, a.period)
+  if (!grid) return { kind: 'cut', reason: 'unsteady' }
+  const ratio = (trade.octave * b.period) / grid.period
   if (Math.abs(ratio - 1) > MAX_TEMPO_DIFF) return { kind: 'cut', reason: 'tempo' }
-  // Na velocidade normal, a defasagem cresce |r − 1| s a cada segundo de troca.
-  const rate = Math.abs(ratio - 1) * exit.crossfade <= DRIFT_BUDGET ? 1 : ratio
-  // A grade local pode levar a saída uns ms para depois do ponto de hoje: aí vale a do compasso anterior.
-  const snapped = snapToGrid(a.exitAt, exit.grid)
-  const exitAt = snapped > a.todayPoint + EPSILON ? snapped - a.beatsPerBar * exit.grid.period : Math.min(snapped, a.todayPoint)
-  return { kind: 'beat', exitAt, startAt: entry.startAt, crossfade: exit.crossfade, rate }
+  const D = exitPoint(a.downbeat, grid, a.beatsPerBar, a.todayPoint)
+  const local = beatTrade(D, b.lead, a.beatsPerBar * grid.period, ratio, a.longest, a.end, trade.bars)
+  return local ? { kind: 'beat', exitAt: local.exitAt, crossfade: local.crossfade, rate: local.rate } : { kind: 'cut', reason: 'drift' }
 }

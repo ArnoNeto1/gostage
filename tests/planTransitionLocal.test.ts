@@ -6,8 +6,8 @@ import { RHYTHM_VERSION, type AnalyzedRhythm } from '../src/domain/rhythm'
 import { DURATION, STEADY, planChecked, rock, side } from './planFixtures'
 import { gridRhythm, waveformOf } from './rhythmFixtures'
 
-// Troca "Na batida" com a velocidade e a fase pelo trecho da troca (src/audio/transition/localAlign.ts),
-// pelo planejador inteiro. Batidas sintéticas em múltiplos de 20 ms, como o modelo marca.
+// A troca alinhada com os pontos e a velocidade pelos trechos dela (src/audio/transition/localAlign.ts), pelo
+// planejador inteiro. Batidas sintéticas em múltiplos de 20 ms, como o modelo marca.
 
 const q = (t: number): number => Math.round(t / 0.02) * 0.02
 
@@ -30,12 +30,16 @@ function rhythmOf(beats: number[], downbeats: number[]): AnalyzedRhythm {
 
 const track = (cueId: string, rhythm: AnalyzedRhythm) => side(cueId, rhythm, waveformOf(DURATION, STEADY))
 
-/** A batida de B mais perto de cada batida de A na troca, levada para B pelo plano: a diferença (s). */
+/**
+ * A batida de B mais perto de cada batida de A na troca, levada para B pelo plano: a diferença (s). Só as
+ * que caem depois da primeira batida de B (antes dela, na anacruse, B ainda não tem batida).
+ */
 function offsets(a: AnalyzedRhythm, b: AnalyzedRhythm, plan: FollowPlan): number[] {
   const result: number[] = []
   for (const t of a.beats) {
     if (t < plan.exitAt - 0.01 || t > plan.exitAt + plan.crossfade) continue
     const at = plan.startAt + (t - plan.exitAt) * plan.rate
+    if (at < (b.beats[0] ?? 0) - 0.05) continue
     const nearest = b.beats.reduce((best, u) => (Math.abs(u - at) < Math.abs(best - at) ? u : best), Infinity)
     result.push(nearest - at)
   }
@@ -56,60 +60,52 @@ function sparseIntro(intro: number[], introDownbeats: number[]): AnalyzedRhythm 
 
 const A140 = gridRhythm({ bpm: 140, beatsPerBar: 4, from: 0.5, to: DURATION - 0.5, quantize: true })
 
-describe('planTransition: entrada de B no primeiro tempo forte firme', () => {
-  it('introdução esparsa e pausa (0,5; 0,9; 1,8; 2,6; groove de 5,5 s): entra no tempo forte de 5,5 s, na grade local', () => {
-    const b = sparseIntro([0.5, 0.9, 1.8, 2.6], [0.5])
-    const { plan, summary } = planChecked(track('a', A140), track('b', b))
-    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
-    // A grade da janela (puxada pela introdução) punha a entrada 23 ms depois do tempo forte.
-    expect(Math.abs((plan?.startAt ?? 0) - 5.5)).toBeLessThanOrEqual(0.005)
+describe('planTransition: o trecho de B na troca, do começo dela', () => {
+  it('introdução esparsa e pausa antes do groove de 5,5 s: na frase, do começo dela (sem pular para o groove)', () => {
+    // Com o tempo forte da introdução longe da grade do groove (0,5 s) ou a até 40 ms dela (2,08 s): o trecho de
+    // B na troca passa pela introdução e pela pausa.
+    for (const b of [sparseIntro([0.5, 0.9, 1.8, 2.6], [0.5]), sparseIntro([0.8, 1.2, 2.08, 2.54], [2.08])]) {
+      const { plan, summary } = planChecked(track('a', A140), track('b', b))
+      expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
+      expect(plan?.startAt).toBe(0)
+    }
   })
 
-  it('introdução a até 40 ms da grade da janela: o trecho do tempo forte dela passa pela pausa, e a entrada pula para 5,5 s', () => {
-    // A janela aceita a introdução (a entrada pela janela seria o tempo forte de 2,08 s), mas o trecho
-    // de troca que começa nele tem a pausa de 2,96 s (6,9 tempos).
-    const b = sparseIntro([0.8, 1.2, 2.08, 2.54], [2.08])
-    const { plan, summary } = planChecked(track('a', A140), track('b', b))
-    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
-    expect(Math.abs((plan?.startAt ?? 0) - 5.5)).toBeLessThanOrEqual(0.005)
-  })
-
-  it('nenhum tempo forte com trecho firme: corte na batida, com a saída e a entrada pelas janelas', () => {
-    // B a 120 BPM com uma parada de 2 s (6 a 8 s): os trechos dos tempos fortes de 0,5, 2,5 e 4,5 s passam por ela.
+  it('parada no trecho da troca em B: na frase, a próxima sem batida clara', () => {
+    // B a 120 BPM com uma parada de 2 s (6 a 8 s): o trecho de B na troca vai do começo até 6,5 + 4 s.
     const keep = (t: number): boolean => t < 6.2 || t > 7.8
     const b = rhythmOf(run(0.5, DURATION - 0.5, 0.5).filter(keep), run(0.5, DURATION - 0.5, 2).filter(keep))
     const { plan, summary } = planChecked(rock('a', 120), track('b', b))
-    expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady', rate: 1 })
-    expect(plan).toMatchObject({ exitAt: expect.closeTo(96.5, 6), startAt: expect.closeTo(0.5, 6), crossfade: 0.5 })
-    expect(describePlan(summary)).toBe('Corte na batida (sem trecho de batida firme para a troca longa), começa ~24 s antes do fim.')
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b', rate: 1 })
+    expect(plan).toMatchObject({ exitAt: expect.closeTo(110.5, 6), startAt: 0 })
+    expect(describePlan(summary)).toBe('Suave na frase: a próxima não tem batida clara, começa ~10 s antes do fim.')
   })
 })
 
-describe('planTransition: saída de A no trecho firme', () => {
-  it('A que freia no fim da troca: a troca encurta para compassos inteiros antes do trecho que freia, ainda na batida', () => {
-    // A 120 BPM: de 102,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e
-    // 200 ms), pula a de 104,5 s e volta à grade em 105 s.
-    const late = new Map([[102.5, 102.52], [103, 103.06], [103.5, 103.62], [104, 104.2]])
-    const shift = (times: number[]): number[] => times.filter((t) => t !== 104.5).map((t) => late.get(t) ?? t)
+describe('planTransition: o trecho de A na troca', () => {
+  it('A que freia dentro da troca: sem o encurtamento, corte no tempo forte de saída (sem trecho firme)', () => {
+    // A 120 BPM: de 113,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e 200 ms),
+    // pula a de 115,5 s e volta à grade em 116 s. A troca na batida iria de 110 a 116,5 s.
+    const late = new Map([[113.5, 113.52], [114, 114.06], [114.5, 114.62], [115, 115.2]])
+    const shift = (times: number[]): number[] => times.filter((t) => t !== 115.5).map((t) => late.get(t) ?? t)
     const a = rhythmOf(shift(run(0.5, DURATION - 0.5, 0.5)), shift(run(0.5, DURATION - 0.5, 2)))
     const { plan, summary } = planChecked(track('a', a), rock('b', 120))
-    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
-    expect(plan?.exitAt).toBeCloseTo(96.5, 3)
-    // 3 compassos de 2 s: acaba antes da batida de 103,06 s, a primeira a mais de 40 ms da grade.
-    expect(plan?.crossfade).toBeCloseTo(6, 3)
+    expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady' })
+    expect(plan).toMatchObject({ exitAt: expect.closeTo(110.42, 3), crossfade: 0.08 })
+    expect(describePlan(summary)).toBe('Corte na batida (sem trecho de batida firme para a troca longa), começa ~10 s antes do fim.')
   })
 })
 
 describe('planTransition: velocidade e fase pelo trecho da troca', () => {
-  // A a 130,4 BPM (0,46 s, batidas em múltiplos exatos de 20 ms); B a 133 BPM nos primeiros 8 s e 136 depois.
-  // Pela janela de 20 s, B tem ≈ 135 BPM e a velocidade seria 0,965.
+  // A a 130,4 BPM (0,46 s, batidas em múltiplos exatos de 20 ms); B a 133 BPM nos primeiros 12 s e 136 depois.
+  // Pela janela de 20 s, B tem ≈ 134 BPM e a velocidade seria 0,972.
   const PERIOD_A = 0.46
   const a = rhythmOf(run(0.5, DURATION - 0.5, PERIOD_A), run(0.5, DURATION - 0.5, 4 * PERIOD_A))
-  const slow = run(0.5, 8, 60 / 133)
+  const slow = run(0.5, 12, 60 / 133)
   const fast = run((slow[slow.length - 1] ?? 0) + 60 / 136, DURATION - 0.5, 60 / 136)
   const bBeats = [...slow, ...fast]
   const b = rhythmOf(bBeats, bBeats.filter((_, i) => i % 4 === 0))
-  const planned = () => planChecked(track('a', a), track('b', b), 6)
+  const planned = () => planChecked(track('a', a), track('b', b))
 
   it('a velocidade vem do período local de B (133 BPM)', () => {
     const { plan, summary } = planned()
@@ -128,8 +124,9 @@ describe('planTransition: velocidade e fase pelo trecho da troca', () => {
 })
 
 describe('planTransition: troca de um compasso lento (todo trecho local com ao menos 8 batidas)', () => {
+  // Batidas desde 0 s: B começa no primeiro tempo forte dela, sem anacruse, e a troca dura compassos inteiros de A.
   const steady = (cueId: string, bpm: number, beatsPerBar = 4) =>
-    track(cueId, gridRhythm({ bpm, beatsPerBar, from: 0.5, to: DURATION - 0.5, quantize: true }))
+    track(cueId, gridRhythm({ bpm, beatsPerBar, from: 0, to: DURATION - 0.5, quantize: true }))
 
   it('60 BPM em 4/4 dos dois lados e N = 6: um compasso de 4 s, na batida com o ajuste local', () => {
     const { plan, summary } = planChecked(steady('a', 60), steady('b', 60), 6)
@@ -176,8 +173,8 @@ describe('planTransition: balada com batida medida com ruído', () => {
   }
 
   it('60 BPM com ruído de 20 ms: na batida com N = 6, 8 e 12 (uma batida entre 40 e 70 ms da grade passa)', () => {
-    // Com estas sementes, cada trecho de entrada nos 8 s do começo de B tem uma batida a mais de 40 ms da grade
-    // local: com 40 ms para todas, nenhum tempo forte servia e a troca virava corte de 0,75 s.
+    // Com estas sementes, o trecho de B na troca (do começo dela) tem uma batida a mais de 40 ms da grade local:
+    // com 40 ms para todas, ele não seria firme e a troca viraria frase.
     for (const n of [6, 8, 12]) {
       expect(planChecked(track('a', ballad(6)), track('b', ballad(106)), n).summary, `N = ${n}`).toMatchObject({ kind: 'beat', reason: 'match' })
     }

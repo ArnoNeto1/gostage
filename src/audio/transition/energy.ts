@@ -123,18 +123,3 @@ export function pauseNear(waveform: AssetWaveform, from: number, to: number, tar
   }
   return best ? best.time : null
 }
-
-function meanDb(waveform: AssetWaveform, from: number, to: number): number | null {
-  const [first, last] = binRange(waveform, from, to)
-  if (last <= first) return null
-  let sum = 0
-  for (let i = first; i < last; i++) sum += dbAt(waveform, i)
-  return sum / (last - first)
-}
-
-/** Mudança de energia em `at`: média dos dB nos `span` s seguintes menos a dos `span` s anteriores. */
-export function energyChangeDb(waveform: AssetWaveform, at: number, span: number): number {
-  const after = meanDb(waveform, at, at + span)
-  const before = meanDb(waveform, at - span, at)
-  return after === null || before === null ? 0 : after - before
-}
