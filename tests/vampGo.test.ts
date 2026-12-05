@@ -26,6 +26,7 @@ const channel = (id: string, vamp: ChannelInfo['vamp'], startedAt: number, extra
   volume: 1,
   startedAt,
   vamp,
+  lowered: null,
   ...extra,
 })
 

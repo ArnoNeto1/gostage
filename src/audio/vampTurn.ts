@@ -170,7 +170,7 @@ export class Vamp {
     this.reset()
   }
 
-  /** A repetição acaba de vez: o operador abaixou ou parou a faixa, ou ligou o Repetir nela. */
+  /** A repetição acaba de vez: o operador abaixou e parou ou parou a faixa, ou ligou o Repetir nela (o Abaixar sem parar não). */
   off(): void {
     this.reset()
     this.set('off')

@@ -15,6 +15,7 @@ const channel = (id: string, vamp: ChannelInfo['vamp'], extra: Partial<ChannelIn
   volume: 1,
   startedAt: 1,
   vamp,
+  lowered: null,
   ...extra,
 })
 

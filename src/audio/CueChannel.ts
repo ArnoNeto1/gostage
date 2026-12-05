@@ -1,4 +1,4 @@
-import type { Cue, EqBands } from '../domain/types'
+import type { Cue, EqBands, LowerMode } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { EntryChannel } from './alignedEntry'
 import { MICRO_FADE, STOP_GRACE } from './constants'
@@ -7,6 +7,7 @@ import { followDue, type FollowPlan } from './followPlan'
 import { rampTo, rampWith, rampWithAt, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
 import { ChannelFade, END_GUARD, fillTiming, type FadeKind } from './channelFades'
+import { ChannelLower } from './channelLower'
 import type { ChannelHooks, CueChannelOptions } from './channelTypes'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
@@ -18,9 +19,9 @@ let sequence = 0
 
 /**
  * Um disparo de cue no Bus A — instância independente (várias tocam juntas sem se cortar).
- * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → ChannelLevels
- * (volumeGain → equalizador da faixa) → musicBus.
- * Fade e volume em nós separados: mexer no fader durante um fade não quebra o fade.
+ * Cadeia: [SegmentDeck: <audio> → MediaElementSource → segGain] → fadeGain (envelope) → ChannelLower (o
+ * Abaixar sem parar) → ChannelLevels (volumeGain → equalizador da faixa) → musicBus.
+ * Fade, Abaixar e volume em nós separados: mexer no fader ou abaixar durante um fade não quebra o fade.
  * O volumeGain leva o volume do operador × o nivelamento; o fader continua mostrando só o volume.
  */
 export class CueChannel implements EntryChannel {
@@ -43,6 +44,8 @@ export class CueChannel implements EntryChannel {
   private readonly hooks: ChannelHooks
   private readonly fadeGain: GainNode
   private readonly fade: ChannelFade
+  /** Abaixar sem parar: ganho próprio depois do envelope (os fades da faixa seguem valendo por cima). */
+  private readonly lowering: ChannelLower
   private readonly levels: ChannelLevels
   private readonly deck: SegmentDeck
   /** Repetir trecho (`null` = a faixa não repete trecho). */
@@ -84,8 +87,16 @@ export class CueChannel implements EntryChannel {
     this.duration = registry.getDuration(assetId)
     this.fadeGain = new GainNode(ctx, { gain: 0 })
     this.fade = new ChannelFade(ctx, this.fadeGain, () => this.finish())
+    this.lowering = new ChannelLower(ctx, {
+      isPaused: () => this.status === 'paused',
+      canPause: () => this.status === 'loading' || this.status === 'playing' || (this.status === 'fading' && this.fade.kind === 'auto'),
+      pause: () => this.pause(),
+      resume: () => this.resumePlayback(),
+      onChange: () => this.hooks.onChange(this),
+    })
     this.levels = new ChannelLevels(ctx, { volume: cue.volume, leveling: opts.leveling, eq: cue.eq, output: opts.output })
-    this.fadeGain.connect(this.levels.input)
+    this.fadeGain.connect(this.lowering.node)
+    this.lowering.node.connect(this.levels.input)
     this.deck = new SegmentDeck({
       ctx,
       registry,
@@ -116,8 +127,13 @@ export class CueChannel implements EntryChannel {
   /** O start() já foi pedido (a pré-armada e a próxima da entrada alinhada esperam por ele). */
   get isStarted(): boolean { return this.started }
 
-  /** Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador). */
-  get followable(): boolean { return this.status === 'playing' || (this.status === 'fading' && this.fade.kind === 'auto') }
+  /**
+   * Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador). Muda ou
+   * pausada pelo Abaixar, não: a emenda espera o Subir (no fundo, vale).
+   */
+  get followable(): boolean {
+    return !this.lowering.silenced && (this.status === 'playing' || (this.status === 'fading' && this.fade.kind === 'auto'))
+  }
 
   /** Busca (ou giro de loop) em andamento. */
   get seeking(): boolean { return this.deck.isBusy }
@@ -219,6 +235,12 @@ export class CueChannel implements EntryChannel {
   }
 
   resume(): void {
+    // O Continuar numa faixa pausada pelo Abaixar vale o Subir: ela não volta a tocar muda.
+    if (this.status === 'paused' && this.lowering.state === 'pausa') this.lowering.raise()
+    this.resumePlayback()
+  }
+
+  private resumePlayback(): void {
     if (this.dead || this.status !== 'paused') return
     this.fade.pauseTimer.clear()
     if (!this.playStarted) {
@@ -311,6 +333,20 @@ export class CueChannel implements EntryChannel {
     this.hooks.onChange(this)
   }
 
+  /**
+   * Abaixar sem parar, em `duration`: 'fundo' até `level`, 'mudo' ou 'pausa' (até 0, e então pausa no lugar). Não
+   * mexe no Repetir trecho nem nos fades da faixa; já abaixada, troca de jeito a partir do ganho de agora.
+   */
+  lower(mode: LowerMode, level: number, duration: number): void {
+    if (!this.dead && this.status !== 'stopping') this.lowering.lower(mode, level, duration)
+  }
+
+  /** Subir: volta ao volume normal em `duration`, do ganho de agora. Saindo pelo operador (Abaixar e parar, transição), segue saindo. */
+  raise(duration: number): void {
+    if (this.dead || this.status === 'stopping' || (this.status === 'fading' && this.fade.kind === 'manual')) return
+    this.lowering.raise(duration)
+  }
+
   /** Stop "imediato": micro-fade de 20 ms e libera tudo. */
   stop(): void {
     if (this.dead || this.status === 'stopping') return
@@ -347,8 +383,9 @@ export class CueChannel implements EntryChannel {
       this.finish()
       return
     }
-    // Emendar na próxima: avisa uma vez (no ponto do plano, se houver). Fade do operador (botão
-    // Abaixar, Abaixar tudo, transição) cancela a emenda; o fade automático do fim do corte não.
+    // Emendar na próxima: avisa uma vez (no ponto do plano, se houver). Fade do operador (Abaixar e parar,
+    // Abaixar e parar tudo, transição) cancela a emenda; o fade automático do fim do corte não. Muda ou
+    // pausada pelo Abaixar, a emenda espera o Subir; no fundo, vale (`followable`).
     if (!this.followFired && this.followable) {
       const due = followDue({ followSeconds: this.followSeconds, plan: this.followPlan, position, regionLength: region.length, remaining })
       if (due) {
@@ -383,6 +420,7 @@ export class CueChannel implements EntryChannel {
       volume: this.volume,
       startedAt: this.startedAt,
       vamp: this.vamp?.state ?? 'off',
+      lowered: this.lowering.state,
     }
   }
 
@@ -396,6 +434,7 @@ export class CueChannel implements EntryChannel {
     this.vamp?.dispose()
     this.deck.dispose()
     this.fadeGain.disconnect()
+    this.lowering.dispose()
     this.levels.disconnect()
   }
 

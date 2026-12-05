@@ -223,6 +223,45 @@ describe('nivelar o volume das músicas (campos novos)', () => {
   })
 })
 
+describe('Abaixar sem parar (campos novos)', () => {
+  it('evento novo: o botão Abaixar deixa no fundo baixo, a 20%; relido do banco ou de uma cópia, continua assim', () => {
+    expect(DEFAULT_SETTINGS).toMatchObject({ lowerMode: 'fundo', lowerLevel: 0.2 })
+    expect(createProject('x').settings).toMatchObject({ lowerMode: 'fundo', lowerLevel: 0.2 })
+    const project = createProject('Formatura')
+    project.settings = { ...project.settings, lowerMode: 'pausa', lowerLevel: 0.35 }
+    expect(sanitizeProject(structuredClone(project))).toEqual(project)
+  })
+
+  it('evento de versão anterior (sem os campos) abre no fundo baixo, a 20%', () => {
+    expect(sanitizeProject({ id: 'p1', name: 'Antigo', settings: { masterVolume: 0.8 } })?.settings).toMatchObject({
+      lowerMode: 'fundo',
+      lowerLevel: 0.2,
+    })
+    expect(sanitizeProject({ id: 'p2', name: 'Sem ajustes' })?.settings).toMatchObject({ lowerMode: 'fundo', lowerLevel: 0.2 })
+    expect(sanitizeSettings(undefined)).toMatchObject({ lowerMode: 'fundo', lowerLevel: 0.2 })
+  })
+
+  it('os três jeitos voltam como foram guardados; um jeito estranho vira o fundo', () => {
+    for (const lowerMode of ['fundo', 'mudo', 'pausa']) expect(sanitizeSettings({ lowerMode }).lowerMode).toBe(lowerMode)
+    expect(sanitizeSettings({ lowerMode: 'sumir' }).lowerMode).toBe('fundo')
+    expect(sanitizeSettings({ lowerMode: 2 }).lowerMode).toBe('fundo')
+    const settings = createProject('x').settings
+    expect(normalizeSettings({ ...settings, lowerMode: 'parar' as never }).lowerMode).toBe('fundo')
+    expect(normalizeSettings({ ...settings, lowerMode: 'mudo' }).lowerMode).toBe('mudo')
+  })
+
+  it('volume do fundo preso a 5–50%; valor estranho vira 20%', () => {
+    expect(sanitizeSettings({ lowerLevel: 0.35 }).lowerLevel).toBe(0.35)
+    expect(sanitizeSettings({ lowerLevel: 0.01 }).lowerLevel).toBe(0.05)
+    expect(sanitizeSettings({ lowerLevel: 0.9 }).lowerLevel).toBe(0.5)
+    expect(sanitizeSettings({ lowerLevel: 'alto' }).lowerLevel).toBe(0.2)
+    expect(sanitizeSettings({ lowerLevel: Number.NaN }).lowerLevel).toBe(0.2)
+    const settings = createProject('x').settings
+    expect(normalizeSettings({ ...settings, lowerLevel: 2 }).lowerLevel).toBe(0.5)
+    expect(normalizeSettings({ ...settings, lowerLevel: 0 }).lowerLevel).toBe(0.05)
+  })
+})
+
 describe('equalizador (campos novos)', () => {
   const FLAT: EqBands = { low: 0, mid: 0, high: 0 }
 

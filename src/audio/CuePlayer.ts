@@ -1,4 +1,4 @@
-import type { Cue, EqBands } from '../domain/types'
+import type { Cue, EqBands, LowerMode } from '../domain/types'
 import { AlignedEntry } from './alignedEntry'
 import type { AssetRegistry } from './AssetRegistry'
 import { CUE_DEBOUNCE_MS } from './constants'
@@ -150,7 +150,7 @@ export class CuePlayer {
     for (const ch of this.channels.values()) if (predicate(ch.cueId)) ch.stop()
   }
 
-  /** Comando do operador num canal (pausar, continuar, pular, Repetir, abaixar, parar): desfaz as trocas pendentes que saem dele. */
+  /** Comando do operador num canal (pausar, continuar, pular, Repetir, abaixar e parar, parar): desfaz as trocas pendentes que saem dele. */
   touch(channelId: string): void {
     this.cancelPending((pair) => pair.from === channelId)
   }
@@ -173,10 +173,23 @@ export class CuePlayer {
     return true
   }
 
-  /** Abaixar tudo: antes, desfaz as trocas pendentes (a próxima, muda, só para). */
+  /** Abaixar e parar tudo: antes, desfaz as trocas pendentes (a próxima, muda, só para). */
   fadeAll(duration: number): void {
     this.cancelPending()
     for (const ch of this.channels.values()) ch.fadeOut(duration)
+  }
+
+  /**
+   * Abaixar tudo sem parar, no jeito do ajuste. A próxima escondida de uma troca pendente fica de fora: no fundo,
+   * a troca segue como numa faixa comum; com a que sai muda ou pausando, a própria troca se desfaz.
+   */
+  lowerAll(mode: LowerMode, level: number, duration: number): void {
+    for (const ch of this.channels.values()) if (!this.hidden.has(ch)) ch.lower(mode, level, duration)
+  }
+
+  /** Subir tudo: as abaixadas voltam ao volume normal (as pausadas pelo Abaixar retomam). */
+  raiseAll(duration: number): void {
+    for (const ch of this.channels.values()) ch.raise(duration)
   }
 
   /** "Nivelar o volume das músicas" mudou: cada faixa (e a pré-armada) vai ao ganho novo, em rampa. */

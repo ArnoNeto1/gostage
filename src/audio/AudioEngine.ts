@@ -252,6 +252,7 @@ export class AudioEngine {
     ctxState: () => this.ctx?.state,
     resume: () => void this.resume(),
     manualFadeOut: () => this.settings.manualFadeOut,
+    lowering: () => this.settings,
   })
 
   pauseChannel(id: string): void { this.channels.pause(id) }
@@ -259,7 +260,12 @@ export class AudioEngine {
   seekChannel(id: string, position: number): void { this.channels.seek(id, position) }
   setChannelVolume(id: string, volume: number): void { this.channels.setVolume(id, volume) }
   setChannelLoop(id: string, loop: boolean): void { this.channels.setLoop(id, loop) }
+  /** Abaixar e parar: fade-out e fim (no tempo do botão Abaixar, sem `duration`). */
   fadeOutChannel(id: string, duration?: number): void { this.channels.fadeOut(id, duration) }
+  /** Abaixar sem parar, no jeito do ajuste do evento ("O botão Abaixar") e no tempo do botão Abaixar. */
+  lowerChannel(id: string): void { this.channels.lower(id) }
+  /** Subir: a faixa abaixada volta ao volume normal, no mesmo tempo (a pausada pelo Abaixar retoma). */
+  raiseChannel(id: string): void { this.channels.raise(id) }
   stopChannel(id: string): void { this.channels.stop(id) }
   /** Repetir trecho: o TOCAR sai da repetição do canal, no fim da volta que está tocando. */
   exitVamp(channelId: string): void { this.channels.exitVamp(channelId) }
@@ -333,10 +339,25 @@ export class AudioEngine {
     this.setDuck(!this.duckActive)
   }
 
-  /** Fade-out suave em tudo que toca (roteiro + pads). Não mexe no master: a próxima cue sai normal. */
+  /** Abaixar e parar tudo: fade-out suave em tudo que toca (roteiro + pads). Não mexe no master: a próxima cue sai normal. */
   fadeAll(duration: number = this.settings.fadeAllDuration): void {
     this.cues?.fadeAll(duration)
     this.pads?.fadeAll(duration)
+    this.queueNotify()
+  }
+
+  /** Abaixar tudo sem parar: as faixas do roteiro no jeito do ajuste; os efeitos saem com fade e param, como no fadeAll. */
+  lowerAll(): void {
+    const { lowerMode, lowerLevel, fadeAllDuration } = this.settings
+    this.cues?.lowerAll(lowerMode, lowerLevel, fadeAllDuration)
+    this.pads?.fadeAll(fadeAllDuration)
+    this.queueNotify()
+  }
+
+  /** Subir tudo: as faixas abaixadas voltam ao volume normal no tempo do Abaixar tudo (as pausadas pelo Abaixar retomam). */
+  raiseAll(): void {
+    if (this.ctx && this.ctx.state !== 'running') void this.resume()
+    this.cues?.raiseAll(this.settings.fadeAllDuration)
     this.queueNotify()
   }
 

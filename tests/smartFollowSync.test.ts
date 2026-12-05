@@ -53,6 +53,7 @@ const channel = (status: ChannelInfo['status'] = 'playing'): ChannelInfo => ({
   volume: 1,
   startedAt: 0,
   vamp: 'off',
+  lowered: null,
 })
 
 function setChannels(channels: ChannelInfo[]): void {

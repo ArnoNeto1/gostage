@@ -5,7 +5,7 @@ import type { ChannelStatus } from './types'
 /** O que a entrada alinhada usa de um disparo do roteiro (o CueChannel; nos testes, um de mentira). */
 export interface EntryChannel {
   readonly status: ChannelStatus
-  /** Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador). */
+  /** Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador); nem muda ou pausada pelo Abaixar. */
   readonly followable: boolean
   /** Busca em andamento. */
   readonly seeking: boolean
@@ -47,8 +47,8 @@ const RATE_RETURN_SECONDS = 8
  * (busca e empurrão de velocidade, ainda muda) e sobe no instante exato em que A chega a `exitAt`,
  * agendado no relógio do áudio junto com a descida de A.
  * Esse agendamento é o compromisso (`SCHEDULE_LEAD` antes de B soar, `onCommit`): só a partir dele a
- * troca vale. Até lá ela está pendente, e o operador a desfaz (`abort`): se ele pausa, para ou abaixa A,
- * B para sem som e A volta a poder emendar. Se A acaba ou falha sozinha antes dele, B entra já, com a
+ * troca vale. Até lá ela está pendente, e o operador a desfaz (`abort`): se ele pausa, para ou abaixa e para A
+ * (ou a abaixa muda ou em pausa; no fundo, a troca segue), B para sem som e A volta a poder emendar. Se A acaba ou falha sozinha antes dele, B entra já, com a
  * troca do plano, e esse é o compromisso. Depois do compromisso, se o operador mexe em B, a entrada sai;
  * se tira A da troca agendada, B segue subindo. No fim, a velocidade de B sempre volta a 1.
  * Com o andamento igualado (`plan.rate` ≠ 1), B toca na velocidade base `plan.rate` desde que começa, e

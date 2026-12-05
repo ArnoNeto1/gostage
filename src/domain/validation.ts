@@ -4,6 +4,7 @@ import type {
   Cue,
   DuckMode,
   EqBands,
+  LowerMode,
   Pad,
   PadBank,
   PadMode,
@@ -83,6 +84,8 @@ export const LIMITS = {
   duckTime: [0.05, 5],
   fadeAll: [0.5, 15],
   manualFadeOut: [0.5, 15],
+  /** Volume do fundo do botão Abaixar (ganho linear). */
+  lowerLevel: [0.05, 0.5],
   loopCrossfade: [0, 5],
   /** Loudness medida (LUFS): abaixo de −70 nada passa do gate; acima de +20 é dado estranho. */
   loudness: [-70, 20],
@@ -104,6 +107,7 @@ export const MIN_VAMP = 1
 export const TRANSITIONS: readonly TransitionMode[] = ['overlap', 'fadeOutOthers', 'crossfade']
 export const PAD_MODES: readonly PadMode[] = ['overlap', 'retrigger', 'toggle']
 export const DUCK_MODES: readonly DuckMode[] = ['toggle', 'push']
+export const LOWER_MODES: readonly LowerMode[] = ['fundo', 'mudo', 'pausa']
 const BANKS: readonly PadBank[] = ['A', 'B']
 
 export function clamp(value: number, min: number, max: number): number {
@@ -231,6 +235,8 @@ export function normalizeSettings(s: ProjectSettings): ProjectSettings {
     sequenceFollowSeconds: clampTo(s.sequenceFollowSeconds, LIMITS.autoFollow),
     // Só um `false` explícito desliga: o padrão do roteiro é a troca inteligente ligada.
     sequenceSmartFollow: s.sequenceSmartFollow !== false,
+    lowerMode: LOWER_MODES.includes(s.lowerMode) ? s.lowerMode : DEFAULT_SETTINGS.lowerMode,
+    lowerLevel: clampTo(s.lowerLevel, LIMITS.lowerLevel),
   }
 }
 
@@ -347,6 +353,9 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     sequenceFollow: readBool(o, 'sequenceFollow', d.sequenceFollow),
     sequenceFollowSeconds: readNum(o, 'sequenceFollowSeconds', d.sequenceFollowSeconds),
     sequenceSmartFollow: readBool(o, 'sequenceSmartFollow', d.sequenceSmartFollow),
+    // Evento de versão anterior (sem os campos): o botão Abaixar deixa no fundo baixo, a 20%.
+    lowerMode: readOneOf(o, 'lowerMode', LOWER_MODES, d.lowerMode),
+    lowerLevel: readNum(o, 'lowerLevel', d.lowerLevel),
   })
 }
 

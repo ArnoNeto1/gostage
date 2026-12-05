@@ -1,3 +1,4 @@
+import type { ProjectSettings } from '../domain/types'
 import type { CueChannel } from './CueChannel'
 import type { CuePlayer } from './CuePlayer'
 import type { PreviewOutput } from './PreviewOutput'
@@ -10,6 +11,8 @@ export interface ChannelCommandsDeps {
   ctxState: () => string | undefined
   resume: () => void
   manualFadeOut: () => number
+  /** O jeito do botão Abaixar e o volume do fundo (ajustes do evento). */
+  lowering: () => Pick<ProjectSettings, 'lowerMode' | 'lowerLevel'>
 }
 
 /**
@@ -53,8 +56,26 @@ export class ChannelCommands {
     this.channel(id)?.setLoop(loop)
   }
 
+  /** Abaixar e parar: fade-out e fim. */
   fadeOut(id: string, duration: number = this.deps.manualFadeOut()): void {
     this.channel(id)?.fadeOut(duration)
+  }
+
+  /**
+   * Abaixar sem parar, no jeito do ajuste e no tempo do botão Abaixar. Como o volume, não desfaz a troca pendente
+   * que sai dele: no fundo, ela segue; muda ou pausando, a própria troca se desfaz.
+   */
+  lower(id: string): void {
+    const { lowerMode, lowerLevel } = this.deps.lowering()
+    this.channel(id, false)?.lower(lowerMode, lowerLevel, this.deps.manualFadeOut())
+  }
+
+  /** Subir: volta ao volume normal no tempo do botão Abaixar (a pausada pelo Abaixar retoma). */
+  raise(id: string): void {
+    const ch = this.channel(id, false)
+    if (!ch) return
+    if (this.deps.ctxState() !== 'running') this.deps.resume()
+    ch.raise(this.deps.manualFadeOut())
   }
 
   stop(id: string): void {

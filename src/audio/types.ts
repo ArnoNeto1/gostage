@@ -1,3 +1,5 @@
+import type { LowerMode } from '../domain/types'
+
 export type ChannelStatus = 'loading' | 'playing' | 'paused' | 'fading' | 'stopping' | 'ended' | 'error'
 
 /** Repetir trecho: 'repeating' repete; 'exiting' sai no fim da volta que toca; 'off' sem trecho (ou já saiu). */
@@ -15,6 +17,8 @@ export interface ChannelInfo {
   startedAt: number
   /** Repetir trecho (o TOCAR com uma faixa em 'repeating' sai da repetição). */
   vamp: VampState
+  /** Abaixada pelo botão Abaixar (sem parar), e de que jeito; `null` = no volume normal (o Subir volta a ele). */
+  lowered: LowerMode | null
 }
 
 /** Tempos de um canal, preenchidos por frame sem alocar. */

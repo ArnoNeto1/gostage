@@ -64,6 +64,8 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   sequenceFollow: false,
   sequenceFollowSeconds: 6,
   sequenceSmartFollow: true,
+  lowerMode: 'fundo',
+  lowerLevel: 0.2,
 }
 
 export function padHotkey(slot: number): string {

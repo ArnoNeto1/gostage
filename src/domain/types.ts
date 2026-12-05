@@ -9,6 +9,12 @@ export type PadBank = 'A' | 'B'
 /** Ducking por alternância (clica liga/desliga) ou "push-to-duck" (segura para abaixar). */
 export type DuckMode = 'toggle' | 'push'
 
+/**
+ * O que o botão Abaixar (e o Abaixar tudo) faz, sem parar a música: 'fundo' desce até o volume do fundo e
+ * segue tocando; 'mudo' desce até 0 e segue tocando; 'pausa' desce até 0 e pausa no lugar. O Subir volta.
+ */
+export type LowerMode = 'fundo' | 'mudo' | 'pausa'
+
 export type TagId = 'entrada' | 'hino' | 'fundo' | 'homenagem' | 'encerramento' | 'vinheta' | 'outro'
 
 export type PadColor = 'slate' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'cyan' | 'pink'
@@ -124,6 +130,10 @@ export interface ProjectSettings {
   sequenceFollowSeconds: number
   /** Troca inteligente nas emendas do roteiro. Evento anterior = ligada. */
   sequenceSmartFollow: boolean
+  /** O botão Abaixar (e o Abaixar tudo): o jeito de abaixar sem parar. Evento anterior = 'fundo'. */
+  lowerMode: LowerMode
+  /** Volume do fundo no jeito 'fundo' (ganho linear, de 0,05 a 0,5; 0,2 = 20%). Evento anterior = 0,2. */
+  lowerLevel: number
 }
 
 /** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */
