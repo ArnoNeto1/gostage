@@ -18,6 +18,11 @@ import type { VampState } from './types'
  * de antes do Trim In podem soar no começo da passagem, subindo.
  */
 export const VAMP_PREROLL = 0.5
+/**
+ * Com vampStart antes disto (s, no arquivo) não cabe o pré-rolo do próximo e a volta sai por busca (um tropeço):
+ * o editor avisa. A partir de ~0,07 s as voltas já saem exatas; 0,1 s deixa folga para o vigia atrasar.
+ */
+export const VAMP_EXACT_FROM = 0.1
 /** A passagem da volta (s): potência constante, acabando exatamente em vampEnd. */
 export const VAMP_CROSSFADE = 0.03
 /** Se a busca do próximo segmento não avisar que acabou, ele segue depois disto (ms). */

@@ -6,6 +6,7 @@ import {
   Copy,
   CornerRightDown,
   GripVertical,
+  IterationCcw,
   Minus,
   Pause,
   Pencil,
@@ -32,6 +33,7 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { FollowMarker } from './FollowMarker'
+import { vampBadge, vampNote } from './liveText'
 import { useSeekDrag } from './useSeekDrag'
 import { canStep, stepVolume } from './volumeStep'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
@@ -103,7 +105,8 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
   const countdownRef = useRef<HTMLSpanElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
   const elapsedRef = useRef<HTMLSpanElement>(null)
-  useChannelTimeline(channel?.id ?? null, channel?.loop ?? false, {
+  // Repetindo o trecho, o "fim" do contador só chega depois do TOCAR: sem alarme, como no Repetir.
+  useChannelTimeline(channel?.id ?? null, (channel?.loop ?? false) || channel?.vamp === 'repeating', {
     countdown: countdownRef,
     fill: fillRef,
     elapsed: elapsedRef,
@@ -211,6 +214,7 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
   const trimmed = cue.trimIn > 0 || cue.trimOut !== null
   const settings = useProjectStore((s) => s.project?.settings)
   const follow = settings ? effectiveFollow(cue, settings) : cue
+  const vamp = vampBadge(cue)
   return (
     <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs font-medium">
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
@@ -223,6 +227,7 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
         </Badge>
       )}
       {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Repetir</Badge>}
+      {vamp && <Badge icon={<IterationCcw size={12} aria-hidden />}>{vamp}</Badge>}
       {follow.autoFollow && !cue.loop && (
         <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(follow.autoFollowSeconds)}</Badge>
       )}
@@ -291,6 +296,7 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
   // Clicar ou arrastar na barra pula ao soltar; no ao vivo, só com Alt (um clique perdido não pula a música).
   const seek = useSeekDrag(channel.id, live)
   const paused = channel.status === 'paused'
+  const note = vampNote(channel)
 
   return (
     <div className="flex flex-col gap-2 pl-[3.25rem]" onClick={keepRow} onDoubleClick={keepRow}>
@@ -374,7 +380,13 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
           </IconButton>
           <span className="w-10 font-mono tabular-nums">{Math.round(channel.volume * 100)}%</span>
         </div>
-        <span className="ml-auto font-mono text-sm tabular-nums text-dim">
+        {note && (
+          <span className="ml-auto flex items-center gap-1 text-sm font-semibold text-vamp">
+            <IterationCcw size={14} aria-hidden />
+            {note}
+          </span>
+        )}
+        <span className={`${note ? '' : 'ml-auto '}font-mono text-sm tabular-nums text-dim`}>
           <span ref={elapsedRef}>0:00</span> / {Number.isFinite(total) ? formatDuration(total) : '--:--'}
         </span>
       </div>

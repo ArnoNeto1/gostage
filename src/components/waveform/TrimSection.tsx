@@ -9,7 +9,16 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { TextButton } from '../common/buttons'
 import { TimeInput } from '../common/TimeInput'
 import type { WaveformStatus } from './useWaveformStatus'
+import { vampEdgeWarning, type VampSection } from './vampSection'
+import { VampMarkers } from './VampMarkers'
 import { WaveformView, type Trim } from './WaveformView'
+
+/** Repetir trecho ligado (só faixas do roteiro): o trecho, os tempos fortes para o encaixe e a gravação. */
+export interface TrimVamp extends VampSection {
+  /** Tempos fortes analisados (s, no arquivo); `null` = sem análise. */
+  downbeats: ArrayLike<number> | null
+  onChange(patch: Partial<VampSection>): void
+}
 
 interface TrimSectionProps {
   /** Faixa ou efeito sendo editado: a prévia dele toca com o id `preview:<id>`. */
@@ -24,6 +33,8 @@ interface TrimSectionProps {
   onChange(patch: Partial<Trim>): void
   /** Efeitos: tempos com décimos (duram poucos segundos). */
   short?: boolean
+  /** Repetir trecho ligado: os marcadores na onda, "Ouvir a volta" e o aviso do trecho colado no começo. */
+  vamp?: TrimVamp
 }
 
 /** Tempo com décimos (efeitos); desconhecido = `--:--`. */
@@ -36,7 +47,7 @@ const longTime = (seconds: number): string => (Number.isFinite(seconds) ? format
  * campos de tempo, "Marcar aqui" e a prévia. Arrastar uma alça só mexe no estado local (os campos
  * acompanham) e grava ao soltar.
  */
-export function TrimSection({ target, duration, waveform, previewSource, readPosition, onChange, short = false }: TrimSectionProps) {
+export function TrimSection({ target, duration, waveform, previewSource, readPosition, onChange, short = false, vamp }: TrimSectionProps) {
   const engine = AudioEngine.get()
   const previewId = `${PREVIEW_PREFIX}${target.id}`
   const ready = usePlaybackStore((s) => s.engine.ready)
@@ -54,6 +65,19 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
   const time = short ? shortTime : longTime
   const message =
     waveform.kind === 'waiting' ? waveform.message : waveform.kind === 'ready' && waveform.silent ? 'Arquivo em silêncio' : null
+  const edge = vamp ? vampEdgeWarning(vamp.vampStart) : null
+  const overlay = vamp
+    ? (width: number) => (
+        <VampMarkers
+          duration={timeline}
+          width={width}
+          region={region}
+          section={{ vampStart: vamp.vampStart, vampEnd: vamp.vampEnd }}
+          downbeats={vamp.downbeats}
+          onCommit={vamp.onChange}
+        />
+      )
+    : undefined
 
   const play = (part: PreviewPart): void => void engine.previewCue(previewSource, part)
 
@@ -77,6 +101,7 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
           onPlayFrom={canPreview ? (seconds) => play(seconds) : null}
           readPosition={readPosition}
           message={message}
+          overlay={overlay}
         />
       )}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -99,6 +124,12 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
         Toca {time(region.length)} de {time(timeline)}. Arraste as alças (ou use as setas) ou digite em minutos e segundos,
         como {short ? '0:02,5' : '1:23,5'}. Clique na onda para ouvir a partir daquele ponto.
       </p>
+      {edge && (
+        <p role="status" className="flex items-start gap-1.5 text-xs font-semibold text-warn">
+          <TriangleExclamationPoint size={14} className="mt-px shrink-0" aria-hidden />
+          {edge}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => play('start')}>
           Ouvir o começo
@@ -106,6 +137,11 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
         <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => play('end')}>
           Ouvir o final
         </TextButton>
+        {vamp && (
+          <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => play('turn')}>
+            Ouvir a volta
+          </TextButton>
+        )}
         {previewing && (
           <TextButton tone="stop" icon={<Square size={13} fill="currentColor" aria-hidden />} onClick={() => engine.stopPreview()}>
             Parar prévia

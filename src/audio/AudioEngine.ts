@@ -118,7 +118,10 @@ export class AudioEngine {
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
     ctx.addEventListener('statechange', this.onStateChange)
     ctx.addEventListener('error', this.onContextError)
-    this.watchdog = setInterval(() => this.cues?.tick(ctx.currentTime), WATCHDOG_MS)
+    this.watchdog = setInterval(() => {
+      this.cues?.tick(ctx.currentTime)
+      this.preview.tick() // "Ouvir a volta" nas caixas do evento (no fone, o vigia do fone)
+    }, WATCHDOG_MS)
     await ctx.resume()
     await this.outputs.attach()
     // Sem await: pedido de permissão aberto nunca segura a ativação das músicas e dos efeitos.
@@ -265,7 +268,7 @@ export class AudioEngine {
   readChannelTiming(id: string, out: ChannelTiming): boolean { return this.channels.readTiming(id, out) }
 
   /**
-   * Prévia no editor: `seconds` a partir do Trim In, o final até o Trim Out ou de um ponto do arquivo. Não
+   * Prévia no editor: `seconds` a partir do Trim In, o final até o Trim Out, a volta do trecho ou de um ponto do arquivo. Não
    * marca "já tocada", não aplica transição e substitui a anterior. Sai nas caixas do evento ou no fone (PreviewOutput).
    */
   previewCue(cue: Cue, part: PreviewPart, seconds: number = PREVIEW_SECONDS): Promise<string | null> {

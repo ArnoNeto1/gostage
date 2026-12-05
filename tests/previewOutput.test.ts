@@ -203,6 +203,18 @@ describe('PreviewOutput: rota da prévia', () => {
     expect(contexts[0].sinkId).toBe('')
   })
 
+  it('"Ouvir a volta" no fone: abre 3 s antes do fim do trecho e mantém o trecho (a volta e a parada: tests/vampPreview.test.ts)', async () => {
+    const { preview, mainPlayer } = setup()
+    preview.setDevice('fone-1')
+    const id = await preview.play({ ...cue, vamp: true, vampStart: 20, vampEnd: 30 }, 'turn', 6)
+    await flush()
+    expect(mainPlayer.play).not.toHaveBeenCalled()
+    expect(preview.positionOf('c1')).toBe(27)
+    expect(preview.infos()).toEqual([expect.objectContaining({ id, cueId: 'preview:c1', vamp: 'repeating' })])
+    // Sem trecho válido não há volta para ouvir: nada toca.
+    expect(await preview.play({ ...cue, vamp: false }, 'turn', 6)).toBeNull()
+  })
+
   it('clique na forma de onda: prévia a partir daquele ponto, ignorando o trecho, nas duas rotas', async () => {
     const { preview, mainPlayer } = setup()
     expect(await preview.play(cue, 72.5, 6)).toBe('ch-caixas')

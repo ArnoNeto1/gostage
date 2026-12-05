@@ -10,7 +10,7 @@
 @import "tailwindcss";
 
 /* Paleta funcional de console: verde = tocando/GO, âmbar = fade/atenção/ducking,
-   vermelho = stop/clip/fim iminente, azul = selecionado. */
+   vermelho = stop/clip/fim iminente, azul = selecionado, violeta = trecho que repete. */
 @theme {
   /* Atenção: com a cor "base", a classe text-base vira COR (texto escuro), não tamanho.
      Para fonte de 16 px use text-[1rem]. */
@@ -27,6 +27,7 @@
   --color-warn: #e8a23a;
   --color-stop: #e5484d;
   --color-select: #3e7bfa;
+  --color-vamp: #a78bfa;
 
   /* Barlow: família de sinalização, legível à distância. Condensada para títulos e controles. */
   --font-sans: "Barlow", "Segoe UI", system-ui, sans-serif;

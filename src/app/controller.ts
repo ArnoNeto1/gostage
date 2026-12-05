@@ -1,8 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
-import { createTriggerGuard, isPreviewId } from '../audio/decisions'
+import { createTriggerGuard } from '../audio/decisions'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
-import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { effectiveFollow, withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -10,6 +9,7 @@ import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 import { padSlotOf, type KeyAction } from './hotkeys'
 import { planMarkedPlay } from './markedPlay'
+import { latestRepeating } from './vampLive'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
 
@@ -40,18 +40,6 @@ export function selectRelative(delta: 1 | -1): void {
   const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   const target = index < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, index + delta))
   selectCue(list[target].id)
-}
-
-const ACTIVE: ReadonlySet<ChannelStatus> = new Set<ChannelStatus>(['loading', 'playing', 'paused', 'fading'])
-
-/** O canal ativo mais recente que repete um trecho (a prévia do editor fica de fora), ou `null`. */
-function latestRepeating(channels: readonly ChannelInfo[]): ChannelInfo | null {
-  let latest: ChannelInfo | null = null
-  for (const ch of channels) {
-    if (ch.vamp !== 'repeating' || !ACTIVE.has(ch.status) || isPreviewId(ch.cueId)) continue
-    if (!latest || ch.startedAt >= latest.startedAt) latest = ch
-  }
-  return latest
 }
 
 /**

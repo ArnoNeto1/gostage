@@ -71,6 +71,30 @@ export function keyMove(key: string, shift: boolean): KeyMove | null {
   }
 }
 
+/** Meia largura da área de pegar de cada alça (px). */
+const GRIP = 8
+
+/** Área de pegar de uma alça (px): onde começa, a largura e onde fica a linha dela. */
+export interface GripArea {
+  left: number
+  width: number
+  line: number
+}
+
+/**
+ * Áreas de pegar de duas alças, a da esquerda em `xs` e a da direita em `xe` (o Começo e o Fim do corte, ou o
+ * Início e o Fim do trecho). Coladas, cada uma fica com o seu lado: a da esquerda à esquerda, a outra à direita.
+ */
+export function gripAreas(xs: number, xe: number): { left: GripArea; right: GripArea } {
+  const split = xe - xs < 2 * GRIP ? (xs + xe) / 2 : null
+  const leftEnd = split ?? xs + GRIP
+  const rightStart = split ?? xe - GRIP
+  return {
+    left: { left: xs - GRIP, width: leftEnd - xs + GRIP, line: xs },
+    right: { left: rightStart, width: xe + GRIP - rightStart, line: xe },
+  }
+}
+
 /** Começo depois de uma tecla (`start` = onde a alça está agora). */
 export function nudgeStart(move: KeyMove, start: number, duration: number, trimOut: number | null): number {
   if (move === 'min') return 0

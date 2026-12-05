@@ -108,8 +108,9 @@ export class CuePlayer {
    * proteção e a transição dela só valem no compromisso. O disparo manual (sem `follow`) desfaz as pendentes.
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
+   * `from`: abre neste ponto do arquivo em vez do Trim In ("Ouvir a volta": perto do fim do trecho).
    */
-  play(cue: Cue, follow?: FollowStart): string | null {
+  play(cue: Cue, follow?: FollowStart, from?: number): string | null {
     if (!follow) this.cancelPending()
     if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
       this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
@@ -125,7 +126,7 @@ export class CuePlayer {
 
     let channel: CueChannel
     const standby = this.standby
-    const startAt = follow?.plan?.startAt
+    const startAt = follow?.plan?.startAt ?? from
     const fromTrimIn = startAt === undefined || Math.abs(startAt - cue.trimIn) <= STANDBY_START_TOLERANCE
     if (standby && standby.key === standbyKey(cue) && !standby.channel.isDisposed && fromTrimIn) {
       this.standby = null

@@ -2,6 +2,7 @@ import { FLAT_EQ } from '../domain/defaults'
 import type { AssetLoudness, Cue, Pad, PadMode, TransitionMode } from '../domain/types'
 import { LEVELING, PAD_MAX_SECONDS, PAD_UNKNOWN_MAX_BYTES } from './constants'
 import type { OutputDevice, PreviewPart, PreviewRoute } from './types'
+import { vampWindow } from './vampTurn'
 
 // Regras puras do motor (sem Web Audio) — testadas em tests/decisions.test.ts.
 
@@ -167,20 +168,46 @@ export const isPreviewId = (cueId: string): boolean => cueId.startsWith(PREVIEW_
 /** A prévia de um ponto do arquivo começa, no máximo, isto antes do fim (s): o trecho nunca fica vazio. */
 const PREVIEW_FROM_MIN = 0.1
 
+/** "Ouvir a volta": quanto a prévia toca antes do fim do trecho e depois do começo dele (s). */
+export const TURN_PREVIEW_SECONDS = 3
+
+/** "Ouvir a volta": onde a prévia abre, o fim do trecho e onde ela para depois da volta (s, no arquivo). */
+export interface TurnPreview {
+  from: number
+  end: number
+  stopAt: number
+}
+
+/**
+ * "Ouvir a volta": de `max(vampStart, vampEnd − 3)` até 3 s depois de vampStart, passando por uma volta. O
+ * trecho é o que o motor repete (preso à região tocada); sem trecho válido, `null` (não há volta para ouvir).
+ */
+export function turnPreview(cue: Cue, duration: number): TurnPreview | null {
+  if (!cue.vamp) return null
+  const window = vampWindow(cue.vampStart, cue.vampEnd, playRegion(duration, cue.trimIn, cue.trimOut))
+  if (!window) return null
+  return {
+    from: Math.max(window.start, window.end - TURN_PREVIEW_SECONDS),
+    end: window.end,
+    stopAt: window.start + TURN_PREVIEW_SECONDS,
+  }
+}
+
 /**
  * Cue temporária para a prévia do editor: `seconds` a partir do Trim In ('start'), o trecho final
  * até o Trim Out ('end') ou `seconds` a partir de um ponto do arquivo (número, em s), ignorando o
- * trecho — o clique na forma de onda. Sem loop e sem transição.
+ * trecho — o clique na forma de onda. Sem loop e sem transição. 'turn' ("Ouvir a volta") fica com o
+ * corte e o trecho da faixa: onde ela abre e onde para (`turnPreview`) ficam com a PreviewOutput.
  */
 export function buildPreviewCue(cue: Cue, part: PreviewPart, seconds: number, duration: number): Cue {
-  let start: number
-  let stop: number
+  let start = cue.trimIn
+  let stop: number | null = cue.trimOut
   if (typeof part === 'number') {
     const known = Number.isFinite(duration) && duration > 0
     const from = Number.isFinite(part) && part > 0 ? part : 0
     start = known ? Math.min(from, Math.max(0, duration - PREVIEW_FROM_MIN)) : from
     stop = known ? Math.min(duration, start + seconds) : start + seconds
-  } else {
+  } else if (part !== 'turn') {
     const region = playRegion(duration, cue.trimIn, cue.trimOut)
     const end = Number.isFinite(region.end) ? region.end : region.start + seconds
     start = part === 'start' ? region.start : Math.max(region.start, end - seconds)
@@ -193,8 +220,8 @@ export function buildPreviewCue(cue: Cue, part: PreviewPart, seconds: number, du
     trimIn: start,
     trimOut: stop,
     loop: false,
-    // A prévia comum toca a região reta; "Ouvir a volta" (Task 4) é quem mantém o trecho.
-    vamp: false,
+    // A prévia comum toca a região reta; só "Ouvir a volta" mantém o trecho (a volta vai a vampStart).
+    vamp: part === 'turn' && cue.vamp,
     transition: 'overlap',
     fadeIn: 0,
     fadeOut: 0.5,

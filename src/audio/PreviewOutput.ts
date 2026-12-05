@@ -10,6 +10,8 @@ import {
   previewSinkId,
   sanitizePreviewDevice,
   sanitizePreviewVolume,
+  turnPreview,
+  type TurnPreview,
 } from './decisions'
 import { applySinkId, supportsSinkSelection } from './outputDevices'
 import { rampTo } from './ramp'
@@ -17,6 +19,8 @@ import type { ChannelInfo, ChannelTiming, EngineNotice, OutputState, PreviewPart
 
 /** Sem prévia tocando no fone por este tempo, o contexto dele é fechado (ms). */
 const IDLE_RELEASE_MS = 20_000
+/** "Ouvir a volta" sem a volta até este tanto (s) depois do fim do trecho (não deveria acontecer): para. */
+const TURN_MISSED = 0.5
 
 const UNAVAILABLE =
   'Fone da prévia desconectado: a prévia não toca até ele voltar. Reconecte o fone ou troque em Ajustes de áudio.'
@@ -38,6 +42,16 @@ export interface PreviewOutputHooks {
   notice(level: EngineNotice['level'], scope: EngineNotice['scope'], message: string, refId?: string): void
 }
 
+/** "Ouvir a volta" tocando: o canal, quem o toca, o fim do trecho e onde parar depois da volta. */
+interface TurnWatch {
+  readonly player: CuePlayer
+  readonly id: string
+  readonly end: number
+  readonly stopAt: number
+  /** A repetição já acabou (depois da primeira volta). */
+  exited: boolean
+}
+
 /** O fone aberto: AudioContext próprio, com o setSinkId já confirmado. */
 interface Phones {
   readonly ctx: AudioContext
@@ -49,7 +63,7 @@ interface Phones {
 }
 
 /**
- * Prévia do editor ("Ouvir o começo/o final"). Sem fone escolhido, toca no roteiro do evento, como
+ * Prévia do editor ("Ouvir o começo/o final/a volta"). Sem fone escolhido, toca no roteiro do evento, como
  * sempre. Com fone (PFL), toca num SEGUNDO AudioContext com setSinkId(fone), aberto sob demanda (o
  * clique em "Ouvir" é o gesto do usuário) e fechado quando fica ocioso.
  * Segurança: com fone escolhido, a prévia nunca cai na saída padrão (seria o público ouvindo). Fone
@@ -68,6 +82,8 @@ export class PreviewOutput {
   private request = 0
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
+  /** "Ouvir a volta" em andamento (`null` = nenhuma). */
+  private turn: TurnWatch | null = null
 
   constructor(registry: AssetRegistry, hooks: PreviewOutputHooks) {
     this.registry = registry
@@ -99,9 +115,10 @@ export class PreviewOutput {
   }
 
   /**
-   * Toca a prévia (substitui a anterior): o começo ou o final do trecho, ou a partir de um ponto do
-   * arquivo (`part` numérico, clique na forma de onda). No fone, só depois do setSinkId confirmado: se
-   * o fone não abre, a prévia não toca e o operador é avisado. Retorna o id do canal, ou `null`.
+   * Toca a prévia (substitui a anterior): o começo ou o final do trecho, a volta do Repetir trecho
+   * ('turn'), ou a partir de um ponto do arquivo (`part` numérico, clique na forma de onda). No fone, só
+   * depois do setSinkId confirmado: se o fone não abre, a prévia não toca e o operador é avisado.
+   * Retorna o id do canal, ou `null` (também para 'turn' sem trecho válido).
    */
   async play(cue: Cue, part: PreviewPart, seconds: number): Promise<string | null> {
     const main = this.hooks.main()
@@ -111,10 +128,13 @@ export class PreviewOutput {
     }
     if (!cue.assetId) return null
     this.stop()
-    const preview = buildPreviewCue(cue, part, seconds, this.registry.getDuration(cue.assetId))
+    const duration = this.registry.getDuration(cue.assetId)
+    const turn = part === 'turn' ? turnPreview(cue, duration) : null
+    if (part === 'turn' && !turn) return null
+    const preview = buildPreviewCue(cue, part, seconds, duration)
     if (this.state.route === 'main') {
       if (main.ctx.state !== 'running') this.hooks.resumeMain()
-      return main.player.play(preview)
+      return this.start(main.player, preview, turn)
     }
     if (!this.supported || this.absent) {
       this.hooks.notice('error', 'output', this.supported ? UNAVAILABLE : UNSUPPORTED, cue.id)
@@ -126,7 +146,7 @@ export class PreviewOutput {
     if (!phones || phones !== this.phones || request !== this.request) return null
     this.cancelIdleRelease()
     if (phones.ctx.state !== 'running') void phones.ctx.resume().catch(() => undefined)
-    const id = phones.player.play({ ...preview, name: `Prévia no fone: ${cue.name}` })
+    const id = this.start(phones.player, { ...preview, name: `Prévia no fone: ${cue.name}` }, turn)
     // Não tocou (áudio fora do registro): o fone continua ocioso e fecha no tempo de sempre — senão o
     // segundo AudioContext ficaria aberto até a próxima prévia.
     if (id === null) this.scheduleIdleRelease()
@@ -136,6 +156,7 @@ export class PreviewOutput {
   /** Para a prévia nas duas rotas (micro-fade) e desiste da que ainda abre o fone. Nunca lança. */
   stop(): void {
     this.request++
+    this.turn = null
     try {
       this.hooks.main()?.player.stopMatching(isPreviewId)
     } catch (err) {
@@ -146,6 +167,34 @@ export class PreviewOutput {
     } catch (err) {
       console.error('[GoStage] prévia: fone', err)
     }
+  }
+
+  /**
+   * Vigia de "Ouvir a volta" (no vigia do roteiro e no do fone, a cada ~20 ms): depois da primeira volta a
+   * repetição acaba (uma volta só, mesmo num trecho curto, que passaria de novo pelo fim antes do ponto de
+   * parar) e a prévia para em `stopAt`, com a saída gradual dela acabando nele. Sem a volta até passar do
+   * fim do trecho (não deveria acontecer), para ali: a prévia nunca segue tocando sozinha.
+   */
+  tick(): void {
+    const turn = this.turn
+    if (!turn) return
+    const channel = turn.player.get(turn.id)
+    if (!channel?.isActive) {
+      this.turn = null
+      return
+    }
+    const position = channel.readPosition()
+    // Durante a busca (a volta de reserva) a posição ainda pode ser a de antes da volta.
+    if (position === null || channel.seeking) return
+    const turned = channel.vampTurns > 0
+    if (turned && !turn.exited) {
+      turn.exited = true
+      channel.exitVamp()
+    }
+    const fade = channel.fadeOutDefault
+    if (position < (turned ? turn.stopAt - fade : turn.end + TURN_MISSED)) return
+    this.turn = null
+    channel.fadeOut(fade)
   }
 
   /**
@@ -213,6 +262,13 @@ export class PreviewOutput {
 
   // ------------------------------------------------------------------ interno
 
+  /** Toca a prévia num dos dois roteiros; "Ouvir a volta" abre perto do fim do trecho e fica no vigia até parar. */
+  private start(player: CuePlayer, preview: Cue, turn: TurnPreview | null): string | null {
+    const id = turn ? player.play(preview, undefined, turn.from) : player.play(preview)
+    if (turn && id !== null) this.turn = { player, id, end: turn.end, stopAt: turn.stopAt, exited: false }
+    return id
+  }
+
   /** Fone aberto para a escolha atual (reaproveita o contexto enquanto ele está aberto). */
   private openPhones(): Promise<Phones | null> {
     const deviceId = this.state.deviceId
@@ -276,7 +332,10 @@ export class PreviewOutput {
     })
     ctx.addEventListener('error', this.onContextError)
     ctx.addEventListener('statechange', this.onStateChange)
-    const watchdog = setInterval(() => player.tick(ctx.currentTime), WATCHDOG_MS)
+    const watchdog = setInterval(() => {
+      player.tick(ctx.currentTime)
+      this.tick()
+    }, WATCHDOG_MS)
     const phones: Phones = { ctx, gain, player, deviceId, watchdog }
     this.phones = phones
     this.scheduleIdleRelease()

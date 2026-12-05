@@ -12,7 +12,7 @@ export function useCueChannels(cueId: string): ChannelInfo[] {
   const signature = usePlaybackStore((s) => {
     let sig = ''
     for (const ch of s.engine.channels) {
-      if (ch.cueId === cueId) sig += `${ch.id}:${ch.status}:${ch.loop ? 1 : 0}:${ch.volume.toFixed(2)};`
+      if (ch.cueId === cueId) sig += `${ch.id}:${ch.status}:${ch.loop ? 1 : 0}:${ch.vamp}:${ch.volume.toFixed(2)};`
     }
     return sig
   })

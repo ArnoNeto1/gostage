@@ -64,10 +64,11 @@ export interface OutputState {
 export type PreviewRoute = 'main' | 'phones' | 'unavailable'
 
 /**
- * O que a prévia do editor toca: o começo do trecho ('start'), o final dele ('end') ou, com um
- * número, a partir daquele ponto do arquivo (s), ignorando o trecho (clique na forma de onda).
+ * O que a prévia do editor toca: o começo do trecho ('start'), o final dele ('end'), a volta do Repetir
+ * trecho ('turn': de perto do fim do trecho até logo depois do começo dele, passando por uma volta) ou,
+ * com um número, a partir daquele ponto do arquivo (s), ignorando o trecho (clique na forma de onda).
  */
-export type PreviewPart = 'start' | 'end' | number
+export type PreviewPart = 'start' | 'end' | 'turn' | number
 
 /** Prévia no fone: preferências desta máquina e estado do fone. */
 export interface PreviewState {

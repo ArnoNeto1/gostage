@@ -1,33 +1,37 @@
 import { go } from '../../app/controller'
+import { liveVampState } from '../../app/vampLive'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { goButtonText } from './liveText'
 
-/** TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: Espaço). */
+/**
+ * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: Espaço). Com uma faixa repetindo o trecho,
+ * o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
+ */
 export function GoButton() {
   const ready = usePlaybackStore((s) => s.engine.ready)
+  const vamp = usePlaybackStore((s) => liveVampState(s.engine.channels))
   const selectedId = useUiStore((s) => s.selectedCueId)
   const index = useProjectStore((s) => (selectedId ? (s.project?.cues.findIndex((c) => c.id === selectedId) ?? -1) : -1))
   const name = useProjectStore((s) => (index >= 0 ? s.project?.cues[index]?.name : undefined))
   const total = useProjectStore((s) => s.project?.cues.length ?? 0)
   const hasCue = index >= 0 && name !== undefined
-  const enabled = ready && hasCue
-
-  let caption: string
-  if (!ready) caption = 'Ative o áudio para começar'
-  else if (hasCue) caption = `Próxima: faixa ${String(index + 1).padStart(2, '0')} de ${total}`
-  else caption = total > 0 ? 'Fim do roteiro' : 'Roteiro vazio'
+  const text = goButtonText({ ready, hasCue, index, total, vamp })
 
   return (
     <button
       type="button"
-      disabled={!enabled}
+      disabled={!text.enabled}
       onClick={() => void go()}
       className="group flex h-24 w-full items-center gap-5 rounded-xl border-2 px-5 text-left transition-colors enabled:border-go enabled:bg-go enabled:text-go-ink enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:border-line disabled:bg-panel-2 disabled:text-faint"
     >
-      <span className="font-display text-6xl font-bold leading-none tracking-tight">TOCAR</span>
+      {/* SAIR DA REPETIÇÃO é comprido: menor, e quebra em duas linhas se faltar espaço. */}
+      <span className={`font-display font-bold leading-none tracking-tight ${text.action === 'TOCAR' ? 'text-6xl' : 'text-4xl'}`}>
+        {text.action}
+      </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm font-semibold opacity-75">{caption}</span>
+        <span className="text-sm font-semibold opacity-75">{text.caption}</span>
         <span className="truncate font-display text-3xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
       </span>
       <kbd className="shrink-0 rounded-md border-2 border-current/40 px-2.5 py-1 font-mono text-sm font-bold opacity-80">

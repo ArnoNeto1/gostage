@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { playRegion } from '../../audio/decisions'
 import type { AssetWaveform } from '../../domain/types'
 import { useFrame } from '../../hooks/useFrame'
@@ -8,6 +8,7 @@ import {
   clampEnd,
   clampStart,
   clockText,
+  gripAreas,
   keyMove,
   maxStart,
   minEnd,
@@ -17,6 +18,7 @@ import {
   spokenTime,
   timeToX,
   xToTime,
+  type GripArea,
 } from './geometry'
 
 /** Corte: Começo e Fim do trecho (`trimOut` `null` = até o fim do arquivo). */
@@ -42,6 +44,8 @@ interface WaveformViewProps {
   readPosition(): number | null
   /** Aviso sobre a onda (calculando, indisponível, silêncio). */
   message: string | null
+  /** Camada por cima da onda (os marcadores do Repetir trecho), desenhada com a largura dela (px). */
+  overlay?: (width: number) => ReactNode
 }
 
 interface Size {
@@ -50,8 +54,6 @@ interface Size {
   dpr: number
 }
 
-/** Meia largura da área de pegar de cada alça (px). */
-const GRIP = 8
 const round1 = (value: number): number => Math.round(value * 10) / 10
 
 /** Tamanho do elemento (px CSS) e a densidade de pixels da tela, que muda ao levar a janela a outro monitor. */
@@ -88,23 +90,12 @@ function themePalette(): WaveformPalette {
   return { wave: select, dim: token('faint', '#5b6679'), region: select, grid: token('line', '#262f3f') }
 }
 
-/** Área de pegar de cada alça. Coladas, cada uma fica com o seu lado: o Começo à esquerda, o Fim à direita. */
-function gripAreas(xs: number, xe: number): Record<Handle, { left: number; width: number; line: number }> {
-  const split = xe - xs < 2 * GRIP ? (xs + xe) / 2 : null
-  const inRight = split ?? xs + GRIP
-  const outLeft = split ?? xe - GRIP
-  return {
-    in: { left: xs - GRIP, width: inRight - xs + GRIP, line: xs },
-    out: { left: outLeft, width: xe + GRIP - outLeft, line: xe },
-  }
-}
-
 /**
  * Forma de onda do arquivo inteiro com o trecho que toca: alças Começo e Fim (arrastar, setas),
  * clique para ouvir de um ponto e cursor de reprodução. O canvas só redesenha quando muda o tamanho,
  * os dados ou o trecho; o cursor é um elemento à parte, movido a cada quadro.
  */
-export function WaveformView({ waveform, duration, trim, onDraft, onCommit, onPlayFrom, readPosition, message }: WaveformViewProps) {
+export function WaveformView({ waveform, duration, trim, onDraft, onCommit, onPlayFrom, readPosition, message, overlay }: WaveformViewProps) {
   const boxRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const cursorRef = useRef<HTMLDivElement>(null)
@@ -202,7 +193,9 @@ export function WaveformView({ waveform, duration, trim, onDraft, onCommit, onPl
     )
   }
 
-  const grips = gripAreas(timeToX(start, duration, size.width), timeToX(end, duration, size.width))
+  // Coladas, cada alça fica com o seu lado: o Começo à esquerda, o Fim à direita.
+  const areas = gripAreas(timeToX(start, duration, size.width), timeToX(end, duration, size.width))
+  const grips: Record<Handle, GripArea> = { in: areas.left, out: areas.right }
   const shown = dragging ?? focused
   const shownX = shown === 'in' ? grips.in.line : grips.out.line
   const shownText = shown === 'out' && trim.trimOut === null ? 'até o fim' : clockText(shown === 'in' ? start : end)
@@ -266,6 +259,7 @@ export function WaveformView({ waveform, duration, trim, onDraft, onCommit, onPl
         />
         {interactive && renderHandle('in')}
         {interactive && renderHandle('out')}
+        {interactive && overlay?.(size.width)}
         {interactive && shown && (
           <span
             aria-hidden

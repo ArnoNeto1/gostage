@@ -1,9 +1,9 @@
 import { ArrowRightLeft, Layers, Trash, TrendingDown } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
-import { levelingGainDb } from '../../audio/decisions'
+import { levelingGainDb, playRegion } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
-import type { AssetLoudness, Cue, TagId, TransitionMode } from '../../domain/types'
+import type { AssetLoudness, AssetRhythm, Cue, TagId, TransitionMode } from '../../domain/types'
 import { sequenceLockText } from '../../domain/sequence'
 import { LIMITS } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
@@ -27,6 +27,7 @@ import { SmartFollowField } from './SmartFollowField'
 import { SeparateVoiceButton } from '../separation/SeparateVoiceButton'
 import { TrimSection } from '../waveform/TrimSection'
 import { useCueWaveform } from '../waveform/useWaveformStatus'
+import { defaultVampSection } from '../waveform/vampSection'
 
 type Update = (patch: Partial<Cue>) => void
 
@@ -168,6 +169,13 @@ export function CueEditor() {
               checked={cue.loop}
               onChange={(loop) => update({ loop })}
             />
+            {/* Exclusivo com o de cima (normalizeCue): ligar um desliga o outro. */}
+            <SwitchField
+              label="Repetir um trecho até o TOCAR"
+              description="Repete o trecho marcado na forma de onda até o TOCAR; depois a música segue até o fim. Bom para a entrada da noiva."
+              checked={cue.vamp}
+              onChange={(on) => update(on ? vampOnPatch(cue) : { vamp: false })}
+            />
             {/* Vale na hora, também no que já está tocando desta faixa e na prévia (pela ponte do motor). */}
             <EqFields legend="Equalizador" value={cue.eq} onChange={(eq) => update({ eq })} />
           </div>
@@ -222,10 +230,28 @@ export function CueEditor() {
   )
 }
 
+/** Tempos fortes analisados do áudio (s, no arquivo), ou `null` sem análise. */
+const downbeatsOf = (rhythm: AssetRhythm | null | undefined): Float32Array | null =>
+  rhythm?.status === 'analyzed' ? rhythm.downbeats : null
+
+/**
+ * Ligar o Repetir trecho: junto com o trecho padrão (com as batidas, 4 compassos a partir do primeiro tempo forte;
+ * sem, 8 s a partir do Trim In), numa gravação só (um passo de Desfazer). Sem trecho que caiba, o pedido é recusado.
+ */
+function vampOnPatch(cue: Cue): Partial<Cue> {
+  const asset = cue.assetId ? useProjectStore.getState().assets[cue.assetId] : undefined
+  const region = playRegion(asset?.duration ?? 0, cue.trimIn, cue.trimOut)
+  return { vamp: true, ...defaultVampSection(region, downbeatsOf(asset?.rhythm)) }
+}
+
 /** "Trecho que toca" da faixa: forma de onda da fila de medição; cursor na prévia ou na própria faixa. */
 function CueTrim({ cue, update }: { cue: Cue; update: Update }) {
   const duration = useProjectStore((s) => (cue.assetId ? (s.assets[cue.assetId]?.duration ?? 0) : 0))
+  const rhythm = useProjectStore((s) => (cue.assetId ? s.assets[cue.assetId]?.rhythm : undefined))
   const waveform = useCueWaveform(cue.assetId)
+  const vamp = cue.vamp
+    ? { vampStart: cue.vampStart, vampEnd: cue.vampEnd, downbeats: downbeatsOf(rhythm), onChange: update }
+    : undefined
   return (
     <TrimSection
       target={cue}
@@ -234,6 +260,7 @@ function CueTrim({ cue, update }: { cue: Cue; update: Update }) {
       previewSource={cue}
       readPosition={() => AudioEngine.get().readCuePosition(cue.id)}
       onChange={update}
+      vamp={vamp}
     />
   )
 }
