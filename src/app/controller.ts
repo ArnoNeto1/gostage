@@ -1,7 +1,8 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
-import { createTriggerGuard } from '../audio/decisions'
+import { createTriggerGuard, isPreviewId } from '../audio/decisions'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
+import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { effectiveFollow, withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -39,12 +40,31 @@ export function selectRelative(delta: 1 | -1): void {
   selectCue(list[target].id)
 }
 
+const ACTIVE: ReadonlySet<ChannelStatus> = new Set<ChannelStatus>(['loading', 'playing', 'paused', 'fading'])
+
+/** O canal ativo mais recente que repete um trecho (a prévia do editor fica de fora), ou `null`. */
+function latestRepeating(channels: readonly ChannelInfo[]): ChannelInfo | null {
+  let latest: ChannelInfo | null = null
+  for (const ch of channels) {
+    if (ch.vamp !== 'repeating' || !ACTIVE.has(ch.status) || isPreviewId(ch.cueId)) continue
+    if (!latest || ch.startedAt >= latest.startedAt) latest = ch
+  }
+  return latest
+}
+
 /**
  * GO: dispara a cue selecionada e avança a seleção para a próxima (`null` no fim do roteiro).
  * Cue sem áudio é pulada com aviso, para o evento não travar nela.
+ * Com uma faixa repetindo um trecho, o TOCAR só sai da repetição (da mais recente), sem tocar nem mudar a
+ * seleção; o seguinte toca a próxima. O passador de slides vem por aqui; a emenda e o Tocar juntas, não.
  */
 export function go(): boolean {
   if (!goGuard('go')) return false
+  const repeating = latestRepeating(engine().getSnapshot().channels)
+  if (repeating) {
+    engine().exitVamp(repeating.id)
+    return true
+  }
   const list = currentCues()
   const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   if (index < 0) return false

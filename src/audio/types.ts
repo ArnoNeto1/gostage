@@ -1,5 +1,8 @@
 export type ChannelStatus = 'loading' | 'playing' | 'paused' | 'fading' | 'stopping' | 'ended' | 'error'
 
+/** Repetir trecho: 'repeating' repete; 'exiting' sai no fim da volta que toca; 'off' sem trecho (ou já saiu). */
+export type VampState = 'off' | 'repeating' | 'exiting'
+
 /** Estado discreto de um canal do roteiro (muda só em eventos de ciclo de vida). */
 export interface ChannelInfo {
   id: string
@@ -10,6 +13,8 @@ export interface ChannelInfo {
   /** Fader ao vivo do canal (ganho linear 0–1.5). */
   volume: number
   startedAt: number
+  /** Repetir trecho (o TOCAR com uma faixa em 'repeating' sai da repetição). */
+  vamp: VampState
 }
 
 /** Tempos de um canal, preenchidos por frame sem alocar. */

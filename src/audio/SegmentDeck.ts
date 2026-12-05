@@ -1,7 +1,7 @@
 import type { AssetRegistry } from './AssetRegistry'
 import { LOOP_PRELOAD_LEAD, MEDIA_READY_TIMEOUT_MS, MICRO_FADE } from './constants'
 import { closeMediaSegment, describeMediaError, openMediaSegment, type MediaSegment } from './mediaSegment'
-import { rampTo } from './ramp'
+import { rampTo, rampWithAt } from './ramp'
 
 /** Se o evento `seeked` não vier, libera o deck mesmo assim (ms). */
 const SEEK_TIMEOUT_MS = 1500
@@ -27,13 +27,16 @@ export interface DeckOptions {
 
 /**
  * Os <audio> de um canal do roteiro: o segmento principal, o pré-carregado para o próximo
- * giro do loop e os que estão saindo num crossfade. Trocas e seeks sempre com micro-fade.
+ * giro do loop, o da próxima volta do trecho (à parte, cuidado pelo Vamp) e os que estão saindo
+ * numa passagem. Trocas e seeks sempre com micro-fade (ou na passagem agendada da volta do trecho).
  * Cada segmento segura uma referência da ObjectURL do asset (liberada ao fechar).
  */
 export class SegmentDeck {
   private readonly opts: DeckOptions
   private current: MediaSegment | null = null
   private next: MediaSegment | null = null
+  /** Segmentos à parte: o da próxima volta do trecho, aberto parado e mudo. Fecham junto com o deck. */
+  private readonly aside = new Set<MediaSegment>()
   private readonly retiring = new Set<MediaSegment>()
   private opening: Promise<MediaSegment> | null = null
   private openingNext = false
@@ -42,7 +45,7 @@ export class SegmentDeck {
   /** Seek pedido enquanto ocupado: aplicado assim que o deck libera (o último pedido vence). */
   private queuedSeek: number | null = null
   /** Velocidade pedida para o segmento principal (vale também quando ele termina de abrir). */
-  private rate = 1
+  private requestedRate = 1
   private disposed = false
   private readonly timers = new Set<ReturnType<typeof setTimeout>>()
 
@@ -63,6 +66,11 @@ export class SegmentDeck {
     return this.busy
   }
 
+  /** Velocidade pedida para o segmento principal. */
+  get rate(): number {
+    return this.requestedRate
+  }
+
   /** Abre o segmento principal no Trim In, ou em `openAt` (idempotente). */
   ensureMain(): Promise<MediaSegment> {
     if (this.current) return Promise.resolve(this.current)
@@ -74,7 +82,7 @@ export class SegmentDeck {
             this.closeSegment(segment)
             throw new Error('Canal descartado durante o carregamento')
           }
-          segment.el.playbackRate = this.rate
+          segment.el.playbackRate = this.requestedRate
           this.current = segment
           return segment
         },
@@ -106,7 +114,7 @@ export class SegmentDeck {
    */
   setRate(rate: number): void {
     if (this.disposed || !Number.isFinite(rate) || rate <= 0) return
-    this.rate = rate
+    this.requestedRate = rate
     if (this.current) this.current.el.playbackRate = rate
   }
 
@@ -140,13 +148,55 @@ export class SegmentDeck {
     this.next = null
   }
 
+  /** Abre um segmento à parte (o da próxima volta do trecho), parado e mudo em `at`. Falha nele não é fatal. */
+  async openAside(at: number): Promise<MediaSegment> {
+    const segment = await this.openSegment('loop', 0, at)
+    if (this.disposed) {
+      this.closeSegment(segment)
+      throw new Error('Canal descartado durante o carregamento')
+    }
+    this.aside.add(segment)
+    return segment
+  }
+
+  closeAside(segment: MediaSegment): void {
+    this.aside.delete(segment)
+    this.closeSegment(segment)
+  }
+
+  /**
+   * Volta do trecho: `segment` (à parte, tocando mudo e alinhado) vira o principal, na velocidade pedida.
+   * A passagem de potência constante dura `duration` e acaba em `t0` (relógio do áudio): o antigo desce e
+   * fecha depois dela; o novo sobe.
+   */
+  swapIn(segment: MediaSegment, t0: number, duration: number): void {
+    const old = this.current
+    this.aside.delete(segment)
+    if (!old || this.disposed || segment.disposed) {
+      this.closeSegment(segment)
+      return
+    }
+    segment.role = 'main'
+    segment.el.playbackRate = this.requestedRate
+    this.current = segment
+    this.retiring.add(old)
+    const now = this.opts.ctx.currentTime
+    rampWithAt('equalPower', old.gain.gain, 0, duration, now, t0 - duration)
+    const end = rampWithAt('equalPower', segment.gain.gain, 1, duration, now, t0 - duration)
+    this.later(() => {
+      this.retiring.delete(old)
+      this.closeSegment(old)
+    }, (end - now) * 1000 + 40)
+  }
+
   /** Fecha todos os segmentos e timers. Idempotente. Só chame com o canal já mudo. */
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
     for (const timer of this.timers) clearTimeout(timer)
     this.timers.clear()
-    for (const segment of [this.current, this.next, ...this.retiring]) if (segment) this.closeSegment(segment)
+    for (const segment of [this.current, this.next, ...this.aside, ...this.retiring]) if (segment) this.closeSegment(segment)
+    this.aside.clear()
     this.retiring.clear()
     this.current = null
     this.next = null
@@ -184,8 +234,9 @@ export class SegmentDeck {
 
   private onSegmentError(segment: MediaSegment): void {
     if (segment.role === 'loop' || this.retiring.has(segment)) {
-      // Segmento auxiliar: descarta; o loop cai no giro por "seek".
+      // Segmento auxiliar: descarta; o loop (e a volta do trecho) cai no giro por "seek".
       if (this.next === segment) this.next = null
+      this.aside.delete(segment)
       this.retiring.delete(segment)
       this.closeSegment(segment)
       return

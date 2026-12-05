@@ -258,6 +258,8 @@ export class AudioEngine {
   setChannelLoop(id: string, loop: boolean): void { this.channels.setLoop(id, loop) }
   fadeOutChannel(id: string, duration?: number): void { this.channels.fadeOut(id, duration) }
   stopChannel(id: string): void { this.channels.stop(id) }
+  /** Repetir trecho: o TOCAR sai da repetição do canal, no fim da volta que está tocando. */
+  exitVamp(channelId: string): void { this.channels.exitVamp(channelId) }
 
   /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
   readChannelTiming(id: string, out: ChannelTiming): boolean { return this.channels.readTiming(id, out) }

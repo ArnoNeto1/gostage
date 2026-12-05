@@ -61,6 +61,11 @@ export class ChannelCommands {
     this.channel(id)?.stop()
   }
 
+  /** O TOCAR com a faixa repetindo o trecho: sai no fim da volta. Não é um toque: a troca pendente que sai dele segue. */
+  exitVamp(id: string): void {
+    this.channel(id, false)?.exitVamp()
+  }
+
   /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
   readTiming(id: string, out: ChannelTiming): boolean {
     return (this.deps.cues()?.readTiming(id, out) ?? false) || this.deps.preview.readTiming(id, out)

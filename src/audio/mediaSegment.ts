@@ -6,7 +6,7 @@ export interface MediaSegment {
   readonly el: HTMLAudioElement
   readonly source: MediaElementAudioSourceNode
   readonly gain: GainNode
-  /** 'loop' = pré-carregado para o próximo giro do loop (falha nele não é fatal). */
+  /** 'loop' = pré-carregado para o próximo giro do loop ou a próxima volta do trecho (falha nele não é fatal). */
   role: 'main' | 'loop'
   disposed: boolean
   /** Listener de erro instalado depois de aberto. Sai ao fechar: o Chrome retém o <audio> ligado

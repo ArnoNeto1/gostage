@@ -52,6 +52,7 @@ const channel = (status: ChannelInfo['status'] = 'playing'): ChannelInfo => ({
   loop: false,
   volume: 1,
   startedAt: 0,
+  vamp: 'off',
 })
 
 function setChannels(channels: ChannelInfo[]): void {

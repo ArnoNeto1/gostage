@@ -63,6 +63,8 @@ export class FakeAudio extends EventTarget {
   duration = 100
   error = null
   playbackRate = 1
+  /** Fechado pelo deck (sem `src`): saiu do grafo. */
+  closed = false
   private time = 0
   constructor() {
     super()
@@ -90,8 +92,19 @@ export class FakeAudio extends EventTarget {
   pause(): void {
     this.paused = true
   }
+  /** O relógio andou `seconds`: tocando, a posição anda na velocidade dele (sem busca) e para no fim, como o <audio>. */
+  advance(seconds: number): void {
+    if (this.paused) return
+    this.time = Math.min(this.duration, this.time + seconds * this.playbackRate)
+    if (this.time >= this.duration) {
+      this.ended = true
+      this.paused = true
+    }
+  }
   load(): void {}
-  removeAttribute(): void {}
+  removeAttribute(): void {
+    this.closed = true
+  }
 }
 
 export const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))

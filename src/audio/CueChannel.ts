@@ -10,6 +10,7 @@ import { ChannelFade, END_GUARD, fillTiming, type FadeKind } from './channelFade
 import type { ChannelHooks, CueChannelOptions } from './channelTypes'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
+import { Vamp } from './vampTurn'
 
 export type { ChannelHooks, CueChannelOptions } from './channelTypes'
 
@@ -42,6 +43,8 @@ export class CueChannel implements EntryChannel {
   private readonly fade: ChannelFade
   private readonly levels: ChannelLevels
   private readonly deck: SegmentDeck
+  /** Repetir trecho (`null` = a faixa não repete trecho). */
+  private vamp: Vamp | null
   private trimOut: number | null
   private loopCrossfade: number
   /** "Emendar na próxima": segundos antes do fim (0 = não emenda). */
@@ -94,6 +97,7 @@ export class CueChannel implements EntryChannel {
         this.duration = seconds
       },
     })
+    this.vamp = this.createVamp(cue)
   }
 
   /** Volume do operador (o fader); o nivelamento fica por baixo, em ChannelLevels. */
@@ -133,6 +137,8 @@ export class CueChannel implements EntryChannel {
     this.loopCrossfade = loopCrossfade
     this.followSeconds = cue.autoFollow ? cue.autoFollowSeconds : 0
     this.levels.prime(cue.volume, leveling, cue.eq)
+    this.vamp?.dispose()
+    this.vamp = this.createVamp(cue)
   }
 
   /** Pré-carrega o <audio> no Trim In, sem tocar (GO instantâneo depois). */
@@ -199,6 +205,7 @@ export class CueChannel implements EntryChannel {
     if (this.status !== 'playing' && this.status !== 'fading') return
     const wasFading = this.status === 'fading'
     this.status = 'paused'
+    this.vamp?.pause()
     this.fade.mute(wasFading, () => {
       if (this.status === 'paused') this.deck.pauseMain()
     })
@@ -245,7 +252,9 @@ export class CueChannel implements EntryChannel {
       this.hooks.onChange(this)
     }
     this.fade.forgetAuto()
-    this.deck.seek(clamp(position, region.start, last))
+    const target = clamp(position, region.start, last)
+    this.vamp?.seek(target)
+    this.deck.seek(target)
   }
 
   setVolume(volume: number): void {
@@ -273,12 +282,20 @@ export class CueChannel implements EntryChannel {
     if (this.dead || this.loop === loop) return
     this.loop = loop
     if (!loop) this.deck.dropNext()
+    else this.vamp?.off() // o Repetir assume: a repetição do trecho acaba
     this.hooks.onChange(this)
   }
 
-  /** Fade-out e fim. Se já está em fade, só encurta (nunca alonga). Com `at`, a rampa só começa nesse instante. */
+  /** TOCAR com a faixa repetindo o trecho: sai no fim da volta que está tocando. */
+  exitVamp(): void { if (!this.dead) this.vamp?.exit() }
+
+  /**
+   * Fade-out e fim. Se já está em fade, só encurta (nunca alonga). Com `at`, a rampa só começa nesse instante.
+   * O do operador (e o de uma transição) acaba a repetição do trecho: a faixa sai reta, como hoje.
+   */
   fadeOut(duration: number, kind: FadeKind = 'manual', curve: RampCurve = 'linear', at?: number): void {
     if (this.dead || this.status === 'stopping') return
+    if (kind === 'manual') this.vamp?.off()
     if (this.status === 'loading' || this.status === 'paused') {
       this.stop()
       return
@@ -291,6 +308,7 @@ export class CueChannel implements EntryChannel {
   /** Stop "imediato": micro-fade de 20 ms e libera tudo. */
   stop(): void {
     if (this.dead || this.status === 'stopping') return
+    this.vamp?.off()
     if (!this.started || !this.playStarted) {
       // Ainda não soou (pré-armado ou carregando): libera direto.
       this.finish()
@@ -316,13 +334,16 @@ export class CueChannel implements EntryChannel {
       this.deck.loopTick(remaining, loopCrossfadeFor(region.length, this.loopCrossfade))
       return
     }
+    // Repetir trecho: repetindo, o canal não olha fim, emenda nem fade do fim; saindo, a emenda ainda espera.
+    const vamp = this.vamp ? this.vamp.tick(now, position) : 'off'
+    if (vamp === 'repeating') return
     if (this.deck.ended) {
       this.finish()
       return
     }
     // Emendar na próxima: avisa uma vez (no ponto do plano, se houver). Fade do operador (botão
     // Abaixar, Abaixar tudo, transição) cancela a emenda; o fade automático do fim do corte não.
-    if (!this.followFired && this.followable) {
+    if (vamp === 'off' && !this.followFired && this.followable) {
       const due = followDue({ followSeconds: this.followSeconds, plan: this.followPlan, position, regionLength: region.length, remaining })
       if (due) {
         this.followFired = true
@@ -355,6 +376,7 @@ export class CueChannel implements EntryChannel {
       loop: this.loop,
       volume: this.volume,
       startedAt: this.startedAt,
+      vamp: this.vamp?.state ?? 'off',
     }
   }
 
@@ -365,6 +387,7 @@ export class CueChannel implements EntryChannel {
     if (this.status !== 'error') this.status = 'ended'
     this.fade.finishTimer.clear()
     this.fade.pauseTimer.clear()
+    this.vamp?.dispose()
     this.deck.dispose()
     this.fadeGain.disconnect()
     this.levels.disconnect()
@@ -374,6 +397,11 @@ export class CueChannel implements EntryChannel {
 
   private region(): PlayRegion {
     return playRegion(this.duration, this.trimIn, this.trimOut)
+  }
+
+  private createVamp(cue: Cue): Vamp | null {
+    const { deck, trimIn, openAt } = this
+    return Vamp.of(cue, { deck, trimIn, openAt, region: () => this.region(), onChange: () => this.hooks.onChange(this) })
   }
 
   /** Rampa do envelope até zero e libera ao terminar. */
