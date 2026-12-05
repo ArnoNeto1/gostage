@@ -1,42 +1,17 @@
 import type { Cue, EqBands } from '../domain/types'
 import { clamp } from '../domain/validation'
 import type { EntryChannel } from './alignedEntry'
-import type { AssetRegistry } from './AssetRegistry'
-import { MICRO_FADE, STOP_GRACE, WATCHDOG_MS } from './constants'
+import { MICRO_FADE, STOP_GRACE } from './constants'
 import { autoEndFade, loopCrossfadeFor, playRegion, type PlayRegion } from './decisions'
-import { followDue, type FollowDue, type FollowPlan } from './followPlan'
+import { followDue, type FollowPlan } from './followPlan'
 import { rampTo, rampWith, rampWithAt, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
-import { OneShotTimer } from './oneShotTimer'
+import { ChannelFade, END_GUARD, fillTiming, type FadeKind } from './channelFades'
+import type { ChannelHooks, CueChannelOptions } from './channelTypes'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
 
-/** A rampa final começa com esta folga antes do fim da região (cobre o jitter do watchdog). */
-const END_GUARD = MICRO_FADE + (2 * WATCHDOG_MS) / 1000
-
-/** 'auto' = fade do Trim Out; 'manual' = do operador (Fade All, botão Fade, transições). */
-type FadeKind = 'auto' | 'manual'
-
-export interface ChannelHooks {
-  onChange(channel: CueChannel): void
-  onEnded(channel: CueChannel): void
-  onError(channel: CueChannel, message: string): void
-  /** Hora de emendar na próxima (uma vez por disparo): a duração da troca e o plano que ela cumpre. */
-  onFollow(channel: CueChannel, due: FollowDue): void
-}
-
-export interface CueChannelOptions {
-  ctx: AudioContext
-  output: AudioNode
-  registry: AssetRegistry
-  cue: Cue
-  loopCrossfade: number
-  /** Ganho linear de "Nivelar o volume das músicas" (1 = sem ajuste). */
-  leveling: number
-  /** Posição (s, no arquivo) em que o disparo começa (emenda com plano); sem isso, no Trim In. */
-  startAt?: number
-  hooks: ChannelHooks
-}
+export type { ChannelHooks, CueChannelOptions } from './channelTypes'
 
 let sequence = 0
 
@@ -64,6 +39,7 @@ export class CueChannel implements EntryChannel {
   private readonly ctx: AudioContext
   private readonly hooks: ChannelHooks
   private readonly fadeGain: GainNode
+  private readonly fade: ChannelFade
   private readonly levels: ChannelLevels
   private readonly deck: SegmentDeck
   private trimOut: number | null
@@ -78,18 +54,9 @@ export class CueChannel implements EntryChannel {
   /** O play() do elemento já resolveu (o áudio chegou a correr). */
   private playStarted = false
   private disposed = false
-  private endFadeStarted = false
-  private fadeKind: FadeKind | null = null
-  private fadeEndsAt = Number.POSITIVE_INFINITY
-  /** Fade interrompido por uma pausa — o resume continua de onde parou. */
-  private pausedFade: { level: number; remaining: number; kind: FadeKind } | null = null
-  /** Fade-in de uma cue pausada ainda carregando (aplicado no resume). */
-  private pendingFadeIn = 0
   /** Entrada alinhada pedida antes do play() resolver: sobe assim que ele resolver. */
   private pendingEntry: { at: number; duration: number } | null = null
   private stopRequestedAt = 0
-  private readonly finishTimer = new OneShotTimer()
-  private readonly pauseTimer = new OneShotTimer()
 
   constructor(opts: CueChannelOptions) {
     const { ctx, cue, registry } = opts
@@ -110,6 +77,7 @@ export class CueChannel implements EntryChannel {
     this.hooks = opts.hooks
     this.duration = registry.getDuration(assetId)
     this.fadeGain = new GainNode(ctx, { gain: 0 })
+    this.fade = new ChannelFade(ctx, this.fadeGain, () => this.finish())
     this.levels = new ChannelLevels(ctx, { volume: cue.volume, leveling: opts.leveling, eq: cue.eq, output: opts.output })
     this.fadeGain.connect(this.levels.input)
     this.deck = new SegmentDeck({
@@ -136,15 +104,13 @@ export class CueChannel implements EntryChannel {
     return this.status === 'loading' || this.status === 'playing' || this.status === 'paused' || this.status === 'fading'
   }
 
-  get isDisposed(): boolean {
-    return this.disposed
-  }
+  get isDisposed(): boolean { return this.disposed }
 
   /** O start() já foi pedido (a pré-armada e a próxima da entrada alinhada esperam por ele). */
   get isStarted(): boolean { return this.started }
 
   /** Dá para emendar a partir dele: tocando, ou no fade automático do fim do corte (não num do operador). */
-  get followable(): boolean { return this.status === 'playing' || (this.status === 'fading' && this.fadeKind === 'auto') }
+  get followable(): boolean { return this.status === 'playing' || (this.status === 'fading' && this.fade.kind === 'auto') }
 
   /** Busca (ou giro de loop) em andamento. */
   get seeking(): boolean { return this.deck.isBusy }
@@ -185,7 +151,7 @@ export class CueChannel implements EntryChannel {
       if (this.dead) return
       if (this.status === 'paused') {
         // Pausada durante o carregamento: fica parada e muda; o resume aplica o fade-in.
-        this.pendingFadeIn = fadeIn
+        this.fade.pendingIn = fadeIn
         this.deck.pauseMain()
         return
       }
@@ -231,20 +197,9 @@ export class CueChannel implements EntryChannel {
       return
     }
     if (this.status !== 'playing' && this.status !== 'fading') return
-    const now = this.ctx.currentTime
-    if (this.status === 'fading' && this.fadeKind) {
-      this.pausedFade = {
-        level: this.fadeGain.gain.value,
-        remaining: Math.max(MICRO_FADE, this.fadeEndsAt - now),
-        kind: this.fadeKind,
-      }
-    }
-    this.finishTimer.clear()
-    this.fadeEndsAt = Number.POSITIVE_INFINITY
-    this.fadeKind = null
-    const end = rampTo(this.fadeGain.gain, 0, MICRO_FADE, now)
+    const wasFading = this.status === 'fading'
     this.status = 'paused'
-    this.pauseTimer.set((end - now) * 1000 + 5, () => {
+    this.fade.mute(wasFading, () => {
       if (this.status === 'paused') this.deck.pauseMain()
     })
     this.hooks.onChange(this)
@@ -252,37 +207,25 @@ export class CueChannel implements EntryChannel {
 
   resume(): void {
     if (this.dead || this.status !== 'paused') return
-    this.pauseTimer.clear()
+    this.fade.pauseTimer.clear()
     if (!this.playStarted) {
       // Ainda carregando: só desfaz a pausa pendente.
       this.status = 'loading'
       this.hooks.onChange(this)
       return
     }
-    const fade = this.pausedFade
-    this.pausedFade = null
-    const fadeIn = this.pendingFadeIn
-    this.pendingFadeIn = 0
+    const fade = this.fade.paused
+    this.fade.paused = null
+    const fadeIn = this.fade.pendingIn
+    this.fade.pendingIn = 0
     this.status = fade ? 'fading' : 'playing'
-    this.fadeKind = fade ? fade.kind : null
+    this.fade.kind = fade ? fade.kind : null
     this.hooks.onChange(this)
     this.deck
       .resumeMain()
       .then(() => {
         if (this.dead || (this.status !== 'playing' && this.status !== 'fading')) return
-        const now = this.ctx.currentTime
-        if (fade && this.status === 'fading') {
-          // Continua o fade de onde parou: volta ao nível da pausa e segue até zero no tempo que faltava.
-          const param = this.fadeGain.gain
-          param.cancelScheduledValues(now)
-          param.setValueAtTime(param.value, now)
-          param.linearRampToValueAtTime(fade.level, now + MICRO_FADE)
-          param.linearRampToValueAtTime(0, now + MICRO_FADE + fade.remaining)
-          this.fadeEndsAt = now + MICRO_FADE + fade.remaining
-          this.finishTimer.set((MICRO_FADE + fade.remaining) * 1000 + 30, () => this.finish())
-        } else {
-          rampTo(this.fadeGain.gain, 1, fadeIn, now)
-        }
+        this.fade.restore(this.status === 'fading' ? fade : null, fadeIn)
       })
       .catch((err: unknown) => this.handlePlayError(err))
   }
@@ -296,16 +239,12 @@ export class CueChannel implements EntryChannel {
     if (this.status !== 'playing' && this.status !== 'paused' && this.status !== 'fading') return
     const region = this.region()
     const last = Number.isFinite(region.end) ? Math.max(region.start, region.end - 0.05) : Number.POSITIVE_INFINITY
-    if (this.status === 'fading' && this.fadeKind === 'auto') {
-      this.finishTimer.clear()
-      this.fadeEndsAt = Number.POSITIVE_INFINITY
-      this.fadeKind = null
+    if (this.status === 'fading' && this.fade.kind === 'auto') {
+      this.fade.cancelAuto()
       this.status = 'playing'
-      rampTo(this.fadeGain.gain, 1, MICRO_FADE, this.ctx.currentTime)
       this.hooks.onChange(this)
     }
-    if (this.pausedFade?.kind === 'auto') this.pausedFade = null
-    if (this.fadeKind === null && this.pausedFade === null) this.endFadeStarted = false
+    this.fade.forgetAuto()
     this.deck.seek(clamp(position, region.start, last))
   }
 
@@ -344,18 +283,8 @@ export class CueChannel implements EntryChannel {
       this.stop()
       return
     }
-    const now = this.ctx.currentTime
-    const from = Math.max(now, at ?? now)
-    const wanted = from + Math.max(duration, MICRO_FADE)
-    if (this.status === 'fading' && this.fadeEndsAt <= wanted) {
-      if (kind === 'manual') this.fadeKind = 'manual'
-      return
-    }
-    const end = rampWithAt(curve, this.fadeGain.gain, 0, duration, now, from)
-    this.fadeEndsAt = end
-    this.fadeKind = kind === 'manual' || this.fadeKind === 'manual' ? 'manual' : 'auto'
+    if (!this.fade.begin(duration, kind, curve, at, this.status === 'fading')) return
     this.status = 'fading'
-    this.finishTimer.set((end - now) * 1000 + 30, () => this.finish())
     this.hooks.onChange(this)
   }
 
@@ -400,10 +329,10 @@ export class CueChannel implements EntryChannel {
         this.hooks.onFollow(this, due)
       }
     }
-    if (!this.endFadeStarted && this.status === 'playing') {
+    if (!this.fade.endStarted && this.status === 'playing') {
       const fade = autoEndFade(region, this.trimOut, this.duration, this.fadeOutDefault)
       if (fade > 0 && remaining <= fade) {
-        this.endFadeStarted = true
+        this.fade.endStarted = true
         this.fadeOut(Math.max(remaining, MICRO_FADE), 'auto')
         return
       }
@@ -414,14 +343,7 @@ export class CueChannel implements EntryChannel {
 
   readTiming(out: ChannelTiming): ChannelTiming {
     const region = this.region()
-    const position = this.deck.position ?? region.start
-    out.position = position
-    out.regionStart = region.start
-    out.regionEnd = region.end
-    out.length = region.length
-    out.elapsed = Math.max(0, position - region.start)
-    out.remaining = Math.max(0, region.end - position)
-    return out
+    return fillTiming(region, this.deck.position ?? region.start, out)
   }
 
   toInfo(): ChannelInfo {
@@ -441,8 +363,8 @@ export class CueChannel implements EntryChannel {
     if (this.disposed) return
     this.disposed = true
     if (this.status !== 'error') this.status = 'ended'
-    this.finishTimer.clear()
-    this.pauseTimer.clear()
+    this.fade.finishTimer.clear()
+    this.fade.pauseTimer.clear()
     this.deck.dispose()
     this.fadeGain.disconnect()
     this.levels.disconnect()
@@ -461,7 +383,7 @@ export class CueChannel implements EntryChannel {
     const end = rampTo(this.fadeGain.gain, 0, duration, now)
     this.status = 'stopping'
     this.stopRequestedAt = now
-    this.finishTimer.set((end - now) * 1000 + 30, () => this.finish())
+    this.fade.finishTimer.set((end - now) * 1000 + 30, () => this.finish())
     this.hooks.onChange(this)
   }
 
@@ -483,9 +405,9 @@ export class CueChannel implements EntryChannel {
     if (this.dead) return
     this.status = 'error'
     const message = err instanceof Error ? err.message : String(err)
-    this.pauseTimer.clear()
+    this.fade.pauseTimer.clear()
     rampTo(this.fadeGain.gain, 0, MICRO_FADE, this.ctx.currentTime)
-    this.finishTimer.set(MICRO_FADE * 1000 + 30, () => this.dispose())
+    this.fade.finishTimer.set(MICRO_FADE * 1000 + 30, () => this.dispose())
     this.hooks.onError(this, message)
   }
 }

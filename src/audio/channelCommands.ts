@@ -1,0 +1,68 @@
+import type { CueChannel } from './CueChannel'
+import type { CuePlayer } from './CuePlayer'
+import type { PreviewOutput } from './PreviewOutput'
+import type { ChannelTiming } from './types'
+
+export interface ChannelCommandsDeps {
+  cues: () => CuePlayer | null
+  preview: PreviewOutput
+  /** Estado do AudioContext (`undefined` se o motor ainda não ativou). */
+  ctxState: () => string | undefined
+  resume: () => void
+  manualFadeOut: () => number
+}
+
+/**
+ * Comandos do operador sobre um canal já tocando: do roteiro (CuePlayer) ou da prévia no fone
+ * (ids de canal são únicos entre os dois). O AudioEngine repassa para cá.
+ */
+export class ChannelCommands {
+  private readonly deps: ChannelCommandsDeps
+
+  constructor(deps: ChannelCommandsDeps) {
+    this.deps = deps
+  }
+
+  /** Comando do operador (`touch`): antes, desfaz a troca alinhada pendente que sai dele (o volume do canal não desfaz). */
+  private channel(id: string, touch = true): CueChannel | undefined {
+    const cues = this.deps.cues()
+    if (touch) cues?.touch(id)
+    return cues?.get(id) ?? this.deps.preview.get(id)
+  }
+
+  pause(id: string): void {
+    this.channel(id)?.pause()
+  }
+
+  resume(id: string): void {
+    const ch = this.channel(id)
+    if (!ch) return
+    if (this.deps.ctxState() !== 'running') this.deps.resume()
+    ch.resume()
+  }
+
+  seek(id: string, position: number): void {
+    this.channel(id)?.seek(position)
+  }
+
+  setVolume(id: string, volume: number): void {
+    this.channel(id, false)?.setVolume(volume)
+  }
+
+  setLoop(id: string, loop: boolean): void {
+    this.channel(id)?.setLoop(loop)
+  }
+
+  fadeOut(id: string, duration: number = this.deps.manualFadeOut()): void {
+    this.channel(id)?.fadeOut(duration)
+  }
+
+  stop(id: string): void {
+    this.channel(id)?.stop()
+  }
+
+  /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
+  readTiming(id: string, out: ChannelTiming): boolean {
+    return (this.deps.cues()?.readTiming(id, out) ?? false) || this.deps.preview.readTiming(id, out)
+  }
+}

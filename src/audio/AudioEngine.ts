@@ -2,14 +2,14 @@ import { DEFAULT_SETTINGS } from '../domain/defaults'
 import type { Cue, EqBands, Pad, ProjectSettings } from '../domain/types'
 import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
-import type { CueChannel } from './CueChannel'
+import { ChannelCommands } from './channelCommands'
 import { CuePlayer, type FollowStart } from './CuePlayer'
 import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
 import { OutputRouter } from './outputDevices'
-import { decodePadAudio } from './padDecode'
+import { PadCommands } from './padCommands'
 import { PadPlayer } from './PadPlayer'
 import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
@@ -123,7 +123,7 @@ export class AudioEngine {
     await this.outputs.attach()
     // Sem await: pedido de permissão aberto nunca segura a ativação das músicas e dos efeitos.
     void this.inputs.attach(ctx, chain.inputBus)
-    void this.decodePads(this.registry.padAssetIds())
+    void this.padCommands.decode(this.registry.padAssetIds())
     this.queueNotify()
   }
 
@@ -242,48 +242,25 @@ export class AudioEngine {
     this.preview.setCueEq(cueId, eq)
   }
 
-  /** Canal do roteiro ou da prévia no fone (ids de canal são únicos entre os dois). Comando do operador
-   *  (`touch`): antes, desfaz a troca alinhada pendente que sai dele (o volume do canal não desfaz). */
-  private channel(id: string, touch = true): CueChannel | undefined {
-    if (touch) this.cues?.touch(id)
-    return this.cues?.get(id) ?? this.preview.get(id)
-  }
+  /** Comandos de canal (roteiro e prévia no fone): a lógica fica em `ChannelCommands`. */
+  private readonly channels = new ChannelCommands({
+    cues: () => this.cues,
+    preview: this.preview,
+    ctxState: () => this.ctx?.state,
+    resume: () => void this.resume(),
+    manualFadeOut: () => this.settings.manualFadeOut,
+  })
 
-  pauseChannel(id: string): void {
-    this.channel(id)?.pause()
-  }
-
-  resumeChannel(id: string): void {
-    const ch = this.channel(id)
-    if (!ch) return
-    if (this.ctx?.state !== 'running') void this.resume()
-    ch.resume()
-  }
-
-  seekChannel(id: string, position: number): void {
-    this.channel(id)?.seek(position)
-  }
-
-  setChannelVolume(id: string, volume: number): void {
-    this.channel(id, false)?.setVolume(volume)
-  }
-
-  setChannelLoop(id: string, loop: boolean): void {
-    this.channel(id)?.setLoop(loop)
-  }
-
-  fadeOutChannel(id: string, duration: number = this.settings.manualFadeOut): void {
-    this.channel(id)?.fadeOut(duration)
-  }
-
-  stopChannel(id: string): void {
-    this.channel(id)?.stop()
-  }
+  pauseChannel(id: string): void { this.channels.pause(id) }
+  resumeChannel(id: string): void { this.channels.resume(id) }
+  seekChannel(id: string, position: number): void { this.channels.seek(id, position) }
+  setChannelVolume(id: string, volume: number): void { this.channels.setVolume(id, volume) }
+  setChannelLoop(id: string, loop: boolean): void { this.channels.setLoop(id, loop) }
+  fadeOutChannel(id: string, duration?: number): void { this.channels.fadeOut(id, duration) }
+  stopChannel(id: string): void { this.channels.stop(id) }
 
   /** Preenche os tempos do canal (sem alocar). `false` se o canal não existe. */
-  readChannelTiming(id: string, out: ChannelTiming): boolean {
-    return (this.cues?.readTiming(id, out) ?? false) || this.preview.readTiming(id, out)
-  }
+  readChannelTiming(id: string, out: ChannelTiming): boolean { return this.channels.readTiming(id, out) }
 
   /**
    * Prévia no editor: `seconds` a partir do Trim In, o final até o Trim Out ou de um ponto do arquivo. Não
@@ -304,74 +281,29 @@ export class AudioEngine {
 
   // ------------------------------------------------------------------ Bus B — pads
 
-  /** Marca áudios como de pad e decodifica (agora, ou ao ativar o motor). */
-  preparePads(assetIds: Iterable<string>): void {
-    const ids: string[] = []
-    for (const id of assetIds) {
-      this.registry.markPadAsset(id)
-      ids.push(id)
-    }
-    if (this.ctx) void this.decodePads(ids)
-  }
+  /** Preparo, disparo e liberação dos pads: a lógica fica em `PadCommands`. */
+  private readonly padCommands = new PadCommands({
+    registry: this.registry,
+    ctx: () => this.ctx,
+    pads: () => this.pads,
+    resume: () => void this.resume(),
+    queueNotify: () => this.queueNotify(),
+    notice: (...args) => this.notice(...args),
+  })
 
-  isPadReady(assetId: string): boolean {
-    return this.registry.getBuffer(assetId) !== undefined
-  }
-
-  /** Dispara um pad. Nunca dispara "atrasado": se o áudio ainda não está decodificado, recusa e avisa. */
-  triggerPad(pad: Pad): boolean {
-    const ctx = this.ctx
-    const pads = this.pads
-    if (!ctx || !pads) {
-      this.notice('error', 'context', 'Ative o áudio antes de tocar', pad.id)
-      return false
-    }
-    if (!pad.assetId) return false
-    const buffer = this.registry.getBuffer(pad.assetId)
-    if (!buffer) {
-      this.preparePads([pad.assetId])
-      this.notice('warning', 'pad', `"${pad.name}" ainda está carregando`, pad.id)
-      return false
-    }
-    if (ctx.state !== 'running') void this.resume()
-    pads.trigger(pad, buffer)
-    return true
-  }
-
-  stopPad(padId: string): void {
-    this.pads?.stopPad(padId)
-  }
-
-  fadeOutPad(padId: string, duration: number): void {
-    this.pads?.fadePad(padId, duration)
-  }
-
-  setPadVolume(padId: string, volume: number): void {
-    this.pads?.setVolume(padId, volume)
-  }
-
-  releasePad(padId: string): void {
-    this.pads?.releasePad(padId)
-    this.queueNotify()
-  }
+  preparePads(assetIds: Iterable<string>): void { this.padCommands.prepare(assetIds) }
+  isPadReady(assetId: string): boolean { return this.padCommands.isReady(assetId) }
+  triggerPad(pad: Pad): boolean { return this.padCommands.trigger(pad) }
+  stopPad(padId: string): void { this.pads?.stopPad(padId) }
+  fadeOutPad(padId: string, duration: number): void { this.pads?.fadePad(padId, duration) }
+  setPadVolume(padId: string, volume: number): void { this.pads?.setVolume(padId, volume) }
+  releasePad(padId: string): void { this.padCommands.release(padId) }
 
   /** Nenhum pad usa mais este áudio (pad trocado ou esvaziado): libera a RAM do AudioBuffer. */
-  releasePadAudio(assetId: string): void {
-    this.registry.dropDecoded(assetId)
-  }
+  releasePadAudio(assetId: string): void { this.registry.dropDecoded(assetId) }
 
   /** Progresso 0–1 do pad dentro do trecho (voz mais recente); −1 se parado. */
-  readPadProgress(padId: string): number {
-    return this.pads?.progress(padId) ?? -1
-  }
-
-  private async decodePads(ids: string[]): Promise<void> {
-    if (!this.ctx) return
-    await decodePadAudio(this.ctx, this.registry, ids, {
-      notice: (level, message, id) => this.notice(level, 'pad', message, id),
-      onDecoded: () => this.queueNotify(),
-    })
-  }
+  readPadProgress(padId: string): number { return this.pads?.progress(padId) ?? -1 }
 
   // ------------------------------------------------------------------ master
 
