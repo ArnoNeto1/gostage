@@ -3,6 +3,7 @@ import type { FollowKind } from '../src/audio/followPlan'
 import type { PlanReason, PlanSummary } from '../src/audio/transition/planTransition'
 import {
   BEATS_CREDIT,
+  SMART_FOLLOW_DESCRIPTION,
   describePlan,
   describeRhythm,
   smartFollowBlock,
@@ -128,6 +129,10 @@ describe('describeRhythm', () => {
   it('o crédito do modelo', () => {
     expect(BEATS_CREDIT).toBe('Batidas por IA no próprio computador, sem internet: modelo Beat This!, da Universidade Johannes Kepler de Linz, licença MIT.')
   })
+
+  it('a descrição da opção (editor da faixa e Sequência): a atual quase até o fim, a próxima do começo', () => {
+    expect(SMART_FOLLOW_DESCRIPTION).toBe('A que está tocando vai quase até o fim e a próxima entra do começo dela; quando dá, em cima da batida.')
+  })
 })
 
 describe('describePlan', () => {
@@ -150,7 +155,7 @@ describe('describePlan', () => {
     ],
     [planned('cut', 'meter'), 'Corte na batida (compassos diferentes), começa ~9 s antes do fim.'],
     [planned('cut', 'tempo', { bpmB: 95.6 }), 'Corte na batida (andamentos diferentes: 124 e 96 BPM), começa ~9 s antes do fim.'],
-    [planned('cut', 'drift'), 'Corte na batida (a emenda é mais curta que um compasso), começa ~9 s antes do fim.'],
+    [planned('cut', 'drift'), 'Corte na batida (a emenda é curta demais para entrar na batida), começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-a'), 'Suave na frase: esta música não tem batida clara, começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-b'), 'Suave na frase: a próxima não tem batida clara, começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-both'), 'Suave na frase: nenhuma das duas tem batida clara, começa ~9 s antes do fim.'],

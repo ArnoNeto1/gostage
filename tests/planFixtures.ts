@@ -103,7 +103,8 @@ export function planChecked(a: TransitionSide, b: TransitionSide, n = N, aligned
   expect(plan.startAt + plan.crossfade).toBeLessThanOrEqual(b.regionEnd)
   expect(plan.startAt + plan.crossfade * plan.rate).toBeLessThanOrEqual(b.regionEnd)
   expect(plan.preroll).toBe(plan.kind === 'phrase' ? 0 : PREROLL_SECONDS)
-  expect(summary.secondsBeforeEnd).toBe(a.regionEnd - plan.exitAt)
+  // Quanto antes do fim que se ouve (o Trim Out ou o fim musical, sem a cauda em silêncio) a troca começa.
+  expect(summary.secondsBeforeEnd).toBe(endA - plan.exitAt)
   // Só na batida a próxima acompanha o andamento (até 8%), e só quando sem isso as batidas se afastariam
   // mais que 30 ms até o fim da troca; nos outros jeitos, a velocidade normal.
   if (plan.kind === 'beat' && plan.rate !== 1) {

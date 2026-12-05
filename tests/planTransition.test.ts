@@ -19,11 +19,12 @@ import {
 } from './planFixtures'
 import { gridRhythm, waveformOf, type LevelSegment } from './rhythmFixtures'
 
-// Faixas de 120 s. Com A a 120 BPM em 4/4 e N = 8 s: o ponto de hoje é 112 s e o tempo forte de saída D, o
-// último antes dele, é 110,5 s. A próxima entra no começo musical (`rock`: 0 s, o primeiro tempo forte em
-// 0,5 s); `rockOnDownbeat` começa no tempo forte, sem anacruse, e a troca na batida dura compassos inteiros
-// de A. As faixas comuns e a conferência das invariantes (`planChecked`) ficam em tests/planFixtures.ts; as
-// regras da troca no fim, em tests/planTransitionEnd.test.ts.
+// Faixas de 120 s. Com A a 120 BPM em 4/4 e N = 8 s, o ponto de hoje é 112 s. A próxima entra no começo
+// musical (`rock`: 0 s, o primeiro tempo forte em 0,5 s): na batida, o tempo forte de saída D é 112,5 s e a
+// troca começa 0,5 s antes, no ponto de hoje. `rockOnDownbeat` começa no tempo forte, sem anacruse: D é o de
+// 110,5 s, como no corte, e a troca na batida dura compassos inteiros de A. As faixas comuns e a conferência
+// das invariantes (`planChecked`) ficam em tests/planFixtures.ts; as regras da troca no fim, em
+// tests/planTransitionEnd.test.ts.
 
 const FAILED: AssetRhythm = { status: 'failed', version: RHYTHM_VERSION }
 const SKIPPED: AssetRhythm = { status: 'skipped', version: RHYTHM_VERSION }
@@ -52,9 +53,9 @@ describe('planTransition: na batida', () => {
     expect(plan?.crossfade).toBeCloseTo(8, 6)
   })
 
-  it('B toca do começo dela, e o primeiro tempo forte dela (0,5 s) cai no tempo forte de saída de A (110,5 s)', () => {
+  it('B toca do começo dela, e o primeiro tempo forte dela (0,5 s) cai no tempo forte de saída de A (112,5 s)', () => {
     const { plan } = planChecked(rock('a', 120), rock('b', 120))
-    expect(plan).toMatchObject({ startAt: 0, exitAt: expect.closeTo(110, 6), preroll: PREROLL_SECONDS })
+    expect(plan).toMatchObject({ startAt: 0, exitAt: expect.closeTo(112, 6), preroll: PREROLL_SECONDS })
   })
 
   it('120 → 120: N arredondado para baixo em compassos inteiros', () => {
@@ -90,6 +91,17 @@ describe('planTransition: na batida', () => {
     const trimmed = { regionStart: 10.505, trimmedIn: true }
     const b = side('b', rhythmOf(beats, beats.filter((_, k) => k % 4 === 0)), waveformOf(DURATION, STEADY), trimmed)
     expect(planChecked(rock('a', 120), b).plan).toMatchObject({ startAt: 10.505, exitAt: expect.closeTo(110.5, 2) })
+  })
+
+  it('sem a marca do modelo nos últimos compassos de A: na batida, pelo ponto da grade na fase votada', () => {
+    // O modelo não marcou tempos fortes de 95 a 113 s; pela grade e pela fase votada, D = 112,5 s. Antes, sem
+    // marca no último compasso, a troca ia para a frase ("esta música não tem batida clara").
+    const steady = steadyBeats(120)
+    const downbeats = Float32Array.from([...steady.downbeats].filter((t) => t < 95 || t > 113))
+    const a = side('a', { ...steady, downbeats }, waveformOf(DURATION, NEAR))
+    const { plan, summary } = planChecked(a, rock('b', 120))
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan).toMatchObject({ startAt: 0, exitAt: expect.closeTo(112, 3) })
   })
 })
 
@@ -202,15 +214,6 @@ describe('planTransition: suave na frase', () => {
     expect(summary).toMatchObject({ kind: 'phrase', reason: 'unaligned' })
     expect(plan).toMatchObject({ exitAt: 110.5, startAt: 0, crossfade: N, preroll: 0 })
   })
-
-  it('sem tempo forte de A no último compasso: no respiro, como se A não tivesse batida clara', () => {
-    const steady = steadyBeats(120)
-    const downbeats = Float32Array.from([...steady.downbeats].filter((t) => t < 95 || t > 113))
-    const a = side('a', { ...steady, downbeats }, waveformOf(DURATION, NEAR))
-    const { plan, summary } = planChecked(a, rock('b', 120))
-    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-a' })
-    expectWithin(plan?.exitAt, 110.8, 111.3)
-  })
 })
 
 describe('planTransition: emenda comum', () => {
@@ -285,14 +288,15 @@ describe('planTransition: saída e entrada', () => {
     expect(planChecked(piano('a', BREATH), piano('b', silentHead)).plan?.startAt).toBeCloseTo(2, 6)
   })
 
-  it('sem tempo forte nos 8 s do começo: na frase, do começo dela', () => {
-    // Batidas desde 1 s, tempos fortes só a partir de 9 s: nenhum no primeiro compasso de B.
+  it('sem a marca do modelo nos 8 s do começo: na batida, do começo dela, pelo ponto da grade na fase votada', () => {
+    // Batidas desde 1 s, tempos fortes marcados só a partir de 9 s: pela grade e pela fase votada, o primeiro é
+    // 1 s, e ele cai em D (112,5 s); a troca começa 1 s antes.
     const steady = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 1, to: DURATION - 0.5 })
     const downbeats = Float32Array.from([...steady.downbeats].filter((t) => t >= 9))
     const b = side('b', { ...steady, downbeats }, waveformOf(DURATION, STEADY))
     const { plan, summary } = planChecked(rock('a', 120), b)
-    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
-    expect(plan?.startAt).toBe(0)
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan).toMatchObject({ startAt: 0, exitAt: expect.closeTo(111.5, 3) })
   })
 
   it('sem tempo forte nem batida nos 8 s do começo, a próxima entra na frase', () => {
@@ -303,14 +307,15 @@ describe('planTransition: saída e entrada', () => {
     expect(plan?.startAt).toBe(0)
   })
 
-  it('próxima de N + 4 s com o primeiro tempo forte em 6,5 s: na frase, do começo dela, e dura a troca inteira', () => {
-    // N = 12 e B de 16 s: nenhum tempo forte no primeiro compasso de B.
+  it('próxima de N + 4 s com o primeiro tempo forte marcado em 6,5 s: na batida, do começo dela, e dura a troca inteira', () => {
+    // N = 12 e B de 16 s: sem marca no primeiro compasso, vale o ponto da grade (0,5 s).
     const beats = gridRhythm({ bpm: 120, beatsPerBar: 4, from: 0.5, to: 15.5 })
     const downbeats = Float32Array.from([...beats.downbeats].filter((t) => t >= 6.5))
     const b = side('b', { ...beats, downbeats }, waveformOf(16, STEADY))
     const { plan, summary } = planChecked(rock('a', 120), b, 12)
-    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-b' })
-    expect(plan).toMatchObject({ startAt: 0, crossfade: 12 })
+    expect(summary).toMatchObject({ kind: 'beat', reason: 'match' })
+    expect(plan?.startAt).toBe(0)
+    expect((plan?.startAt ?? 0) + (plan?.crossfade ?? 0) * (plan?.rate ?? 1)).toBeLessThanOrEqual(16)
   })
 
   it('o ponto de hoje conta do fim musical, sem a cauda em silêncio', () => {

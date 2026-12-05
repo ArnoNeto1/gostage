@@ -1,5 +1,5 @@
 import { Minus, Plus } from 'lucide-react'
-import { smartFollowBlock } from '../../audio/transition/smartFollowText'
+import { SMART_FOLLOW_DESCRIPTION, smartFollowBlock } from '../../audio/transition/smartFollowText'
 import { applyFollowMessage } from '../../domain/sequence'
 import { LIMITS } from '../../domain/validation'
 import { useRhythmQueue } from '../../services/rhythmQueue'
@@ -55,7 +55,7 @@ function SequenceBody() {
           <div className="min-w-64 flex-1">
             <SwitchField
               label="Troca inteligente"
-              description="Escolhe o momento da troca: no fim de uma frase da música e, quando dá, em cima da batida."
+              description={SMART_FOLLOW_DESCRIPTION}
               checked={settings.sequenceSmartFollow}
               disabled={block !== null}
               onChange={(sequenceSmartFollow) => update({ sequenceSmartFollow })}

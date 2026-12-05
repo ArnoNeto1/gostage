@@ -193,6 +193,25 @@ describe('localAlign: a troca na batida pelas grades locais', () => {
     expect(localAlign(exit(shifted, { downbeat: 110.52 }), entry(), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(110.02, 4) })
   })
 
+  it('D pode passar do ponto de hoje pela anacruse de B; a saída não passa', () => {
+    // D = 112,5 s e 0,5 s de anacruse: a troca começa no ponto de hoje (112 s).
+    expect(localAlign(exit(A120, { downbeat: 112.5 }), entry(), { ...TRADE, exitAt: 112 })).toEqual({
+      kind: 'beat',
+      exitAt: expect.closeTo(112, 6),
+      crossfade: expect.closeTo(6.5, 6),
+      rate: 1,
+    })
+  })
+
+  it('a grade local leva a saída para depois do ponto de hoje: volta um compasso; só por arredondamento, fica nele', () => {
+    // A com as batidas 20 ms depois: D = 112,52 s levaria a saída a 112,02 s.
+    const shifted = inFours(run(0.52, 119.52, 0.5))
+    expect(localAlign(exit(shifted, { downbeat: 112.52 }), entry(), { ...TRADE, exitAt: 112.02 })).toMatchObject({ exitAt: expect.closeTo(110.02, 4) })
+    // 0,05 ms depois do ponto de hoje (arredondamento): a saída fica no ponto de hoje.
+    const rounded = localAlign(exit(A120, { downbeat: 112.5 }), entry({ lead: 0.49995 }), { ...TRADE, exitAt: 112 })
+    expect(rounded).toMatchObject({ kind: 'beat', exitAt: 112 })
+  })
+
   it('A que freia na troca: sem o encurtamento da troca e sem corte, frase (o trecho de A não é firme)', () => {
     // De 113,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e 200 ms).
     const late = new Map([[113.5, 113.52], [114, 114.06], [114.5, 114.62], [115, 115.2]])

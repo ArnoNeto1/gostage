@@ -31,20 +31,25 @@ const EXIT_LEAD = 1
 const MIN_SPAN_BEATS = 8
 /** Folga para arredondamento de ponto flutuante (s). */
 const EPSILON = 1e-6
+/**
+ * A saída que passa do ponto de hoje até isto (s) passou por arredondamento (as marcas vêm em float32): ela
+ * fica no ponto de hoje, e o tempo forte erra no máximo isto, inaudível. Mais que isto, volta um compasso.
+ */
+export const ROUNDING_SLACK = 1e-4
 
 /** A faixa que sai: o ritmo, o tempo forte de saída, o compasso, o período da janela e os limites da troca. */
 export interface ExitSide {
   rhythm: AnalyzedRhythm
-  /** O tempo forte de saída pela grade do trecho do corte (planTransition.ts); o trecho da troca o acerta. */
+  /** O tempo forte de saída D pelas janelas (planTransition.ts); a grade do trecho da troca o acerta. */
   downbeat: number
   beatsPerBar: number
   /** O período da janela (s): o trecho local tem ao menos 8 tempos dele. */
   period: number
-  /** O ponto de hoje: D nunca passa dele. */
+  /** O ponto de hoje: a saída nunca passa dele (D pode passar, pela anacruse de B). */
   todayPoint: number
   /** A troca dura até isto (s, o N da emenda)... */
   longest: number
-  /** ...e acaba até aqui (s, no arquivo: o fim da região menos a margem). */
+  /** ...e acaba até aqui (s, no arquivo: o fim de A menos a margem). */
   end: number
 }
 
@@ -105,8 +110,8 @@ export function entryGrid(rhythm: AnalyzedRhythm, startBase: number, span: numbe
 }
 
 /**
- * D: o ponto da grade local de A mais perto do tempo forte de saída, sem passar do ponto de hoje (a grade
- * pode levá-lo uns ms para depois: aí vale o do compasso anterior).
+ * D do corte: o ponto da grade local de A mais perto do tempo forte de saída, sem passar do ponto de hoje (a
+ * grade pode levá-lo uns ms para depois: aí vale o do compasso anterior).
  */
 export function exitPoint(downbeat: number, grid: BeatGrid, beatsPerBar: number, todayPoint: number): number {
   const snapped = snapToGrid(downbeat, grid)
@@ -135,7 +140,8 @@ export function beatTrade(D: number, lead: number, bar: number, ratio: number, l
  * 2. a velocidade k · período local de B / período local de A, com as regras de sempre: mais de 8% longe de
  *    1 corta (`tempo`);
  * 3. D no ponto da grade local de A, e a troca em volta dele (`beatTrade`), com compassos do período local e
- *    no máximo os das janelas; sem um compasso inteiro, corte (`drift`).
+ *    no máximo os das janelas; sem um compasso inteiro, corte (`drift`). D pode passar do ponto de hoje, pela
+ *    anacruse de B; a saída não: se a grade a leva para depois dele, vale o tempo forte do compasso anterior.
  * Sem o trecho de A firme, frase: um final que freia (comum em cerimônia) não vira um corte seco antes do fim.
  */
 export function localAlign(a: ExitSide, b: EntrySide, trade: WindowTrade): LocalAlign {
@@ -143,7 +149,11 @@ export function localAlign(a: ExitSide, b: EntrySide, trade: WindowTrade): Local
   if (!grid) return { kind: 'phrase' }
   const ratio = (trade.octave * b.period) / grid.period
   if (Math.abs(ratio - 1) > MAX_TEMPO_DIFF) return { kind: 'cut', reason: 'tempo' }
-  const D = exitPoint(a.downbeat, grid, a.beatsPerBar, a.todayPoint)
-  const local = beatTrade(D, b.lead, a.beatsPerBar * grid.period, ratio, a.longest, a.end, trade.bars)
-  return local ? { kind: 'beat', exitAt: local.exitAt, crossfade: local.crossfade, rate: local.rate } : { kind: 'cut', reason: 'drift' }
+  const bar = a.beatsPerBar * grid.period
+  const around = (D: number): BeatTrade | null => beatTrade(D, b.lead, bar, ratio, a.longest, a.end, trade.bars)
+  const D = snapToGrid(a.downbeat, grid)
+  let local = around(D)
+  if (local && local.exitAt > a.todayPoint + ROUNDING_SLACK) local = around(D - bar)
+  if (!local) return { kind: 'cut', reason: 'drift' }
+  return { kind: 'beat', exitAt: Math.min(local.exitAt, a.todayPoint), crossfade: local.crossfade, rate: local.rate }
 }

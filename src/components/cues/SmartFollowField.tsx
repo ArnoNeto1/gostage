@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { transitionSide } from '../../app/smartFollowSync'
 import { planTransition } from '../../audio/transition/planTransition'
-import { BEATS_CREDIT, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
+import { BEATS_CREDIT, SMART_FOLLOW_DESCRIPTION, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
 import { sequenceLockText, withEffectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
@@ -54,7 +54,7 @@ export function SmartFollowField({ cue: ownCue, update }: { cue: Cue; update: (p
     <div className="flex flex-col gap-1.5">
       <SwitchField
         label="Troca inteligente"
-        description={locked ?? 'Escolhe o momento da troca: no fim de uma frase da música e, quando dá, em cima da batida.'}
+        description={locked ?? SMART_FOLLOW_DESCRIPTION}
         checked={cue.smartFollow}
         disabled={block !== null || locked !== null}
         onChange={(smartFollow) => update({ smartFollow })}

@@ -186,18 +186,20 @@ describe('finish: as invariantes do plano', () => {
   const b = rock('b', 120)
   const plan: FollowPlan = { kind: 'beat', exitAt: 96.5, crossfade: 8, startAt: 0.5, preroll: 2, rate: 1, nextCueId: 'b' }
   const plainShort: PlanSummary = { kind: 'plain', reason: 'short', bpmA: 120, bpmB: 120, secondsBeforeEnd: null, rate: 1 }
+  /** Ponto de hoje em 112 s e fim de A (fim musical) em 120 s. */
+  const LIMITS = { todayPoint: 112, endA: 120 }
 
   it('recusa (emenda comum) uma velocidade NaN, infinita, zero ou negativa', () => {
-    expect(finish(a, b, 112, plan, 'match', 120, 120).plan).toEqual(plan)
+    expect(finish(a, b, LIMITS, plan, 'match', 120, 120).plan).toEqual(plan)
     for (const rate of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
-      expect(finish(a, b, 112, { ...plan, rate }, 'match', 120, 120)).toEqual({ plan: null, summary: plainShort })
+      expect(finish(a, b, LIMITS, { ...plan, rate }, 'match', 120, 120)).toEqual({ plan: null, summary: plainShort })
     }
   })
 
   it('recusa a próxima que não dura a troca na velocidade dela', () => {
     // B acaba em 9 s: a 1, ela toca de 0,5 a 8,5 s; a 1,08, precisaria ir até 9,14 s.
     const shortB = { ...b, regionEnd: 9 }
-    expect(finish(a, shortB, 112, plan, 'match', 120, 120).plan).toEqual(plan)
-    expect(finish(a, shortB, 112, { ...plan, rate: 1.08 }, 'match', 120, 120)).toEqual({ plan: null, summary: plainShort })
+    expect(finish(a, shortB, LIMITS, plan, 'match', 120, 120).plan).toEqual(plan)
+    expect(finish(a, shortB, LIMITS, { ...plan, rate: 1.08 }, 'match', 120, 120)).toEqual({ plan: null, summary: plainShort })
   })
 })

@@ -13,6 +13,9 @@ const SAME_TEMPO_RATIO = 1.03
 
 export const BEATS_CREDIT = 'Batidas por IA no próprio computador, sem internet: modelo Beat This!, da Universidade Johannes Kepler de Linz, licença MIT.'
 
+/** A descrição da opção "Troca inteligente", no editor da faixa e na janela da Sequência. */
+export const SMART_FOLLOW_DESCRIPTION = 'A que está tocando vai quase até o fim e a próxima entra do começo dela; quando dá, em cima da batida.'
+
 export interface SmartFollowConditions {
   /** Está dentro do app de Windows. */
   desktop: boolean
@@ -50,7 +53,7 @@ export function describePlan(summary: PlanSummary): string {
     case 'tempo':
       return `Corte na batida (andamentos diferentes: ${rounded(summary.bpmA)} e ${rounded(summary.bpmB)} BPM), ${when}`
     case 'drift':
-      return `Corte na batida (a emenda é mais curta que um compasso), ${when}`
+      return `Corte na batida (a emenda é curta demais para entrar na batida), ${when}`
     case 'no-beat-a':
       return `Suave na frase: esta música não tem batida clara, ${when}`
     case 'no-beat-b':
