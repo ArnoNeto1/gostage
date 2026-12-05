@@ -135,7 +135,7 @@ describe('versão da cópia de segurança', () => {
   })
 
   it('cópia de evento com o roteiro em sequência sai com a versão 4; sem ele, continua 3 (abre na 0.7.x)', () => {
-    expect(BACKUP_VERSION).toBe(4)
+    expect(BACKUP_VERSION).toBe(5)
     expect(buildManifest(event(), []).version).toBe(3)
     const on = event()
     on.settings.sequenceFollow = true
@@ -151,9 +151,19 @@ describe('versão da cópia de segurança', () => {
     expect(result4.project.settings.sequenceFollow).toBe(true)
   })
 
-  it('recusa a versão 5 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 5))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 5)))).rejects.toThrow(TOO_NEW)
+  it('cópia com alguma faixa em repetir trecho sai com a versão 5, e volta igual', async () => {
+    const withVamp = event()
+    withVamp.cues[0] = { ...withVamp.cues[0], vamp: true, vampStart: 1, vampEnd: 2.5 }
+    expect(buildManifest(withVamp, []).version).toBe(5)
+    withVamp.settings.sequenceFollow = true
+    expect(buildManifest(withVamp, []).version).toBe(5)
+    const result = await importProjectZip(await zipOf(manifestJson(withVamp, 5)))
+    expect(result.project.cues[0]).toMatchObject({ vamp: true, vampStart: 1, vampEnd: 2.5 })
+  })
+
+  it('recusa a versão 6 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 6))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 6)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 

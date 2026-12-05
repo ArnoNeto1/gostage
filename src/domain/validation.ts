@@ -98,6 +98,9 @@ export const EQ_STEP = 0.5
 /** Menor região tocável entre Trim In e Trim Out (s). */
 export const MIN_REGION = 0.1
 
+/** Menor trecho que o Repetir trecho aceita (s): menos que isso vira estalo, não repetição. */
+export const MIN_VAMP = 1
+
 export const TRANSITIONS: readonly TransitionMode[] = ['overlap', 'fadeOutOthers', 'crossfade']
 export const PAD_MODES: readonly PadMode[] = ['overlap', 'retrigger', 'toggle']
 export const DUCK_MODES: readonly DuckMode[] = ['toggle', 'push']
@@ -148,13 +151,47 @@ export const isFlatEq = (eq: EqBands): boolean => eq.low === 0 && eq.mid === 0 &
 /** Os mesmos ganhos nas três faixas? */
 export const sameEq = (a: EqBands, b: EqBands): boolean => a.low === b.low && a.mid === b.mid && a.high === b.high
 
-export function normalizeCue(cue: Cue): Cue {
+/** Contexto opcional de `normalizeCue`: o que só quem edita sabe. */
+export interface NormalizeCueOptions {
+  /** Duração do arquivo (s), quando conhecida: limita o fim do trecho se a faixa não tem Fim. */
+  duration?: number
+  /** O que o pedido de edição trouxe. Se `vamp` e `loop` ficariam ligados juntos, vale o que chegou agora. */
+  patch?: Partial<Cue>
+}
+
+/**
+ * Repetir trecho: marcadores presos à região [trimIn, trimOut ?? duração] e trecho de pelo menos
+ * `MIN_VAMP`; senão desliga. Não convive com `loop`: o que está no pedido vence; sem pedido, o `vamp`.
+ */
+function normalizeVamp(
+  cue: Cue,
+  trim: { trimIn: number; trimOut: number | null },
+  { duration, patch }: NormalizeCueOptions,
+): Pick<Cue, 'vamp' | 'vampStart' | 'vampEnd' | 'loop'> {
+  const finite = (n: number): number => (Number.isFinite(n) ? n : 0)
+  const loopWins = patch?.loop === true && patch.vamp !== true
+  let vamp = cue.vamp === true && !loopWins
+  const known = duration !== undefined && Number.isFinite(duration) && duration > 0
+  const end = trim.trimOut ?? (known ? duration : Infinity)
+  let vampStart = finite(cue.vampStart)
+  let vampEnd = finite(cue.vampEnd)
+  if (vamp) {
+    vampStart = clamp(vampStart, trim.trimIn, end)
+    vampEnd = clamp(vampEnd, trim.trimIn, end)
+    if (vampEnd - vampStart < MIN_VAMP - TRIM_EPSILON) vamp = false
+  }
+  return { vamp, vampStart, vampEnd, loop: vamp ? false : cue.loop === true }
+}
+
+export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
+  const trim = normalizeTrim(cue.trimIn, cue.trimOut)
   return {
     ...cue,
     name: cue.name.slice(0, 200),
     note: cue.note.slice(0, 2000),
     volume: clampTo(cue.volume, LIMITS.cueVolume),
-    ...normalizeTrim(cue.trimIn, cue.trimOut),
+    ...trim,
+    ...normalizeVamp(cue, trim, options),
     fadeIn: clampTo(cue.fadeIn, LIMITS.fadeIn),
     fadeOut: clampTo(cue.fadeOut, LIMITS.fadeOut),
     crossfadeDuration: clampTo(cue.crossfadeDuration, LIMITS.crossfade),
@@ -255,6 +292,9 @@ export function sanitizeCue(raw: unknown): Cue | null {
     fadeIn: readNum(raw, 'fadeIn', base.fadeIn),
     fadeOut: readNum(raw, 'fadeOut', base.fadeOut),
     loop: readBool(raw, 'loop', false),
+    vamp: readBool(raw, 'vamp', false),
+    vampStart: readNum(raw, 'vampStart', 0),
+    vampEnd: readNum(raw, 'vampEnd', 0),
     transition: readOneOf(raw, 'transition', TRANSITIONS, 'overlap'),
     crossfadeDuration: readNum(raw, 'crossfadeDuration', base.crossfadeDuration),
     autoFollow: readBool(raw, 'autoFollow', false),

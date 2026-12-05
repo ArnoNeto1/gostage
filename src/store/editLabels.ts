@@ -18,6 +18,8 @@ const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'volume',
   'trimIn',
   'trimOut',
+  'vampStart',
+  'vampEnd',
   'fadeIn',
   'fadeOut',
   'crossfadeDuration',

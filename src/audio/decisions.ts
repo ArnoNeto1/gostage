@@ -193,6 +193,8 @@ export function buildPreviewCue(cue: Cue, part: PreviewPart, seconds: number, du
     trimIn: start,
     trimOut: stop,
     loop: false,
+    // A prévia comum toca a região reta; "Ouvir a volta" (Task 4) é quem mantém o trecho.
+    vamp: false,
     transition: 'overlap',
     fadeIn: 0,
     fadeOut: 0.5,
@@ -218,6 +220,9 @@ export function padPreviewCue(pad: Pad): Cue {
     fadeIn: 0,
     fadeOut: 0.5,
     loop: false,
+    vamp: false,
+    vampStart: 0,
+    vampEnd: 0,
     transition: 'overlap',
     crossfadeDuration: 0.5,
     autoFollow: false,

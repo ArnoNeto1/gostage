@@ -20,6 +20,7 @@ export type CheckId =
   | 'pads'
   | 'leveling'
   | 'smartFollow'
+  | `vamp-${string}`
   | 'storage'
   | 'backup'
   | 'battery'
@@ -74,7 +75,7 @@ export interface ChecklistInput {
   }
   /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
    * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean }[]
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -270,6 +271,18 @@ function smartFollowItem({ cues, storage }: ChecklistInput): CheckItem | null {
   }
 }
 
+/** Uma faixa com trecho repetido: informa que o TOCAR seguinte sai da repetição (não é problema). */
+function vampItems({ cues }: ChecklistInput): CheckItem[] {
+  return cues
+    .filter((cue) => cue.vamp === true)
+    .map((cue) => ({
+      id: `vamp-${cue.id}` as const,
+      tone: 'info' as const,
+      title: 'Repetir trecho',
+      text: `«${shorten(cue.name)}» repete um trecho: o TOCAR seguinte sai da repetição.`,
+    }))
+}
+
 function storageItem({ storage }: ChecklistInput): CheckItem {
   const base = { id: 'storage', title: 'Armazenamento' } as const
   const lowSpace = storage.freeBytes !== null && storage.freeBytes < LOW_SPACE_BYTES
@@ -381,6 +394,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     padsItem(input),
     levelingItem(input),
     smartFollowItem(input),
+    ...vampItems(input),
     storageItem(input),
     backupItem(input),
     batteryItem(input),

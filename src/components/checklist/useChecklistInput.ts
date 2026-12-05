@@ -152,6 +152,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         seconds: Number.isFinite(length) ? length : 0,
         measured: meta?.loudness != null,
         smartFollow,
+        vamp: cue.vamp,
         smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),
       }
     }),

@@ -43,6 +43,15 @@ export interface Cue {
   /** Fade-out padrão: usado ao chegar no Trim Out e quando outra cue "Fade Out Anterior" derruba esta. */
   fadeOut: number
   loop: boolean
+  /**
+   * Repetir trecho: ao chegar em `vampEnd` a faixa volta a `vampStart` e repete até o operador
+   * apertar TOCAR; aí segue até o fim. Não convive com `loop`. Evento de versão anterior = desligado.
+   */
+  vamp: boolean
+  /** Começo do trecho que repete (s, no arquivo). Vale com `vamp`. */
+  vampStart: number
+  /** Fim do trecho que repete (s, no arquivo). Vale com `vamp`. */
+  vampEnd: number
   transition: TransitionMode
   /** Duração do crossfade (cue que entra e cues que saem) quando `transition = 'crossfade'`. */
   crossfadeDuration: number

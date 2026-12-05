@@ -21,7 +21,7 @@ export interface PrintCue {
   duration: string
   /** Como entra: "Sobrepor", "Abaixar as anteriores", "Transição cruzada (4 s)"... */
   enters: string
-  /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Emendar na próxima (6 s)". */
+  /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Repete o trecho até o TOCAR", "Emendar na próxima (6 s)". */
   exits: string
 }
 
@@ -75,6 +75,7 @@ export function cueExits(
   settings: ProjectSettings,
 ): string {
   if (cue.loop) return 'Repetir (até abaixar)'
+  if (cue.vamp) return 'Repete o trecho até o TOCAR'
   const follow = effectiveFollow(cue, settings)
   if (follow.autoFollow) return `Emendar na próxima (${seconds(follow.autoFollowSeconds)})`
   const fade = autoEndFade(playRegion(duration, cue.trimIn, cue.trimOut), cue.trimOut, duration, cue.fadeOut)

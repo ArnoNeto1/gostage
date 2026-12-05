@@ -14,10 +14,11 @@ export const BACKUP_FORMAT = 'stagecue-backup'
 /**
  * Versão do manifesto. 2 (v0.3.0): os efeitos ganharam corte (Começo/Fim). 3 (v0.4.0): equalizador
  * nas faixas e no Geral. 4: roteiro em sequência ligado; só grava 4 quem tem a chave ligada,
- * as demais cópias continuam 3 e abrem na 0.7.x. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
+ * as demais cópias continuam 3 e abrem na 0.7.x. 5: alguma faixa repete um trecho (vamp); só grava 5
+ * quem usa, com ou sem a sequência. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
  * nova"): com 2, a v0.3.0 importaria esta cópia calada e perderia o equalizador.
  */
-export const BACKUP_VERSION = 4
+export const BACKUP_VERSION = 5
 /**
  * A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). Cópia 1 ou 2
  * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
@@ -75,6 +76,12 @@ export function assetPath(asset: { id: string; name: string }): string {
   return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
 }
 
+/** A versão mínima que entende o evento: 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
+function manifestVersion(project: Project): number {
+  if (project.cues.some((cue) => cue.vamp === true)) return 5
+  return project.settings.sequenceFollow === true ? 4 : 3
+}
+
 /**
  * Manifesto do backup. Os campos de cada áudio são copiados um a um, de propósito: a forma de onda
  * (até ~24 KB por áudio) fica de fora e é recalculada pela fila depois de importar.
@@ -82,7 +89,7 @@ export function assetPath(asset: { id: string; name: string }): string {
 export function buildManifest(project: Project, assets: readonly AssetMeta[], now: Date = new Date()): BackupManifest {
   return {
     format: BACKUP_FORMAT,
-    version: project.settings.sequenceFollow === true ? BACKUP_VERSION : 3,
+    version: manifestVersion(project),
     app: 'StageCue',
     exportedAt: now.toISOString(),
     project,
@@ -136,7 +143,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   const version = raw.version
   if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
   if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
-  // Só as versões que existem (1 a 4): 0, negativa ou quebrada não é cópia do app.
+  // Só as versões que existem (1 a 5): 0, negativa ou quebrada não é cópia do app.
   if (!Number.isInteger(version) || version < OLDEST_BACKUP_VERSION) return { ok: false, error: NOT_A_BACKUP }
 
   const rawProject = raw.project

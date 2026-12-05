@@ -168,7 +168,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
 
     addCue: (partial = {}, index) => {
       if (!get().project) return null
-      const cue = normalizeCue(createCue(partial))
+      const duration = partial.assetId ? get().assets[partial.assetId]?.duration : undefined
+      const cue = normalizeCue(createCue(partial), { duration })
       mutate(
         (p) => {
           const cues = p.cues.slice()
@@ -184,7 +185,12 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     updateCue: (id, patch) => {
       const current = get().project?.cues.find((c) => c.id === id)
       if (!current) return
-      const next = normalizeCue({ ...current, ...trimResetForNewAudio(current, patch), ...patch, id })
+      const reset = trimResetForNewAudio(current, patch)
+      // Áudio novo: o trecho que repete era do arquivo anterior e também se desliga.
+      const vampOff = Object.keys(reset).length > 0 ? { vamp: false } : {}
+      const assetId = patch.assetId === undefined ? current.assetId : patch.assetId
+      const duration = assetId ? get().assets[assetId]?.duration : undefined
+      const next = normalizeCue({ ...current, ...reset, ...vampOff, ...patch, id }, { duration, patch })
       const changed = changedFields(current, next)
       // Nada mudou de fato (ex.: clicar na etiqueta que já está marcada): nem revisão, nem passo.
       if (changed.length === 0) return
