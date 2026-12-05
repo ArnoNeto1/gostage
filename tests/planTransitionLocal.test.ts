@@ -83,16 +83,16 @@ describe('planTransition: o trecho de B na troca, do começo dela', () => {
 })
 
 describe('planTransition: o trecho de A na troca', () => {
-  it('A que freia dentro da troca: sem o encurtamento, corte no tempo forte de saída (sem trecho firme)', () => {
+  it('A que freia dentro da troca: sem o encurtamento e sem corte seco, troca suave no fim', () => {
     // A 120 BPM: de 113,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e 200 ms),
     // pula a de 115,5 s e volta à grade em 116 s. A troca na batida iria de 110 a 116,5 s.
     const late = new Map([[113.5, 113.52], [114, 114.06], [114.5, 114.62], [115, 115.2]])
     const shift = (times: number[]): number[] => times.filter((t) => t !== 115.5).map((t) => late.get(t) ?? t)
     const a = rhythmOf(shift(run(0.5, DURATION - 0.5, 0.5)), shift(run(0.5, DURATION - 0.5, 2)))
     const { plan, summary } = planChecked(track('a', a), rock('b', 120))
-    expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady' })
-    expect(plan).toMatchObject({ exitAt: expect.closeTo(110.42, 3), crossfade: 0.08 })
-    expect(describePlan(summary)).toBe('Corte na batida (sem trecho de batida firme para a troca longa), começa ~10 s antes do fim.')
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-a', rate: 1 })
+    expect(plan).toMatchObject({ exitAt: expect.closeTo(110.5, 6), startAt: 0, preroll: 0 })
+    expect(describePlan(summary)).toBe('Suave na frase: esta música não tem batida clara, começa ~10 s antes do fim.')
   })
 })
 

@@ -18,7 +18,7 @@ As novidades de cada versão estão em [Releases](https://github.com/ArnoNeto1/g
 **No dia do evento**
 - Roteiro com o botão **TOCAR**: toca a faixa selecionada e já seleciona a próxima.
 - Transições entre faixas (sobrepor, abaixar as anteriores, transição cruzada) e **Emendar na próxima**.
-- **Troca inteligente** (só no app de Windows): numa faixa com Emendar na próxima, a inteligência artificial acha as batidas e os fins de frase de cada música, no próprio computador, e a troca cai no fim de uma frase e, quando dá, em cima da batida.
+- **Troca inteligente** (só no app de Windows): numa faixa com Emendar na próxima, a inteligência artificial acha as batidas de cada música, no próprio computador. A que está tocando vai quase até o fim e a próxima entra do começo dela. Quando dá, as batidas se encontram e a próxima acompanha o andamento (até 8%) durante a troca; senão, a troca é um corte curto na batida ou uma passagem suave.
 - Mesa com 24 **efeitos** em dois bancos, com teclas de atalho.
 - **Entradas ao vivo**: o microfone do notebook e placas de som USB tocam junto com as músicas, até 8 entradas (canal 1 e canal 2 de cada aparelho), cada uma com volume e medidor. Todas começam cortadas, e **Cortar todas as entradas** corta tudo de uma vez.
 - **Microfone** (abaixa as trilhas enquanto alguém fala), **Abaixar tudo** e **Parar tudo**. Abaixar tudo e Parar tudo valem para as músicas e os efeitos; as entradas seguem como estão.

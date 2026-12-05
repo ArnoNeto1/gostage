@@ -193,11 +193,11 @@ describe('localAlign: a troca na batida pelas grades locais', () => {
     expect(localAlign(exit(shifted, { downbeat: 110.52 }), entry(), TRADE)).toMatchObject({ kind: 'beat', exitAt: expect.closeTo(110.02, 4) })
   })
 
-  it('A que freia na troca: sem o encurtamento da troca, corte (sem trecho firme)', () => {
+  it('A que freia na troca: sem o encurtamento da troca e sem corte, frase (o trecho de A não é firme)', () => {
     // De 113,5 s em diante o modelo marca as batidas cada vez mais atrasadas (20, 60, 120 e 200 ms).
     const late = new Map([[113.5, 113.52], [114, 114.06], [114.5, 114.62], [115, 115.2]])
     const braking = inFours(run(0.5, 119.5, 0.5).map((t) => late.get(t) ?? t))
-    expect(localAlign(exit(braking), entry(), TRADE)).toEqual({ kind: 'cut', reason: 'unsteady' })
+    expect(localAlign(exit(braking), entry(), TRADE)).toEqual({ kind: 'phrase' })
   })
 
   it('B a 125 BPM contra A a 120: a próxima a 0,96, com a anacruse dela na velocidade dela', () => {

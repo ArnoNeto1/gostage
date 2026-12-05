@@ -94,7 +94,7 @@ describe('planTransition: na batida', () => {
 })
 
 describe('planTransition: final de A fora do trecho firme', () => {
-  it('A com final mais lento: a troca fica no fim mesmo assim, num corte no tempo forte (sem trecho firme para a troca longa)', () => {
+  it('A com final mais lento: a troca fica no fim mesmo assim, suave (sem trecho firme para a troca na batida)', () => {
     const fast: number[] = []
     for (let k = 0; 0.5 + 0.5 * k < 110; k++) fast.push(0.5 + 0.5 * k)
     const slow: number[] = []
@@ -102,8 +102,9 @@ describe('planTransition: final de A fora do trecho firme', () => {
     const beats = [...fast, ...slow].map((t) => Math.round(t / 0.02) * 0.02)
     const a = side('a', rhythmOf(beats, beats.filter((_, i) => i % 4 === 0)), waveformOf(DURATION, STEADY))
     const { plan, summary } = planChecked(a, rock('b', 120))
-    expect(summary).toMatchObject({ kind: 'cut', reason: 'unsteady' })
-    expectWithin((plan?.exitAt ?? 0) + (plan?.crossfade ?? 0), DURATION - N - 2, DURATION - N)
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-a', rate: 1 })
+    expect(plan?.startAt).toBe(0)
+    expectWithin(plan?.exitAt, DURATION - N - 2, DURATION - N)
   })
 })
 

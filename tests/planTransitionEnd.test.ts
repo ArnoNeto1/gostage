@@ -71,6 +71,19 @@ describe('planTransition: a atual vai quase até o fim', () => {
     expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-a' })
     expectWithin(plan?.exitAt, TODAY - 2, TODAY)
   })
+
+  it('A que freia nos últimos 6 s (ritardando) e B firme no mesmo andamento: troca suave no fim, B do começo', () => {
+    // A a 120 BPM até 114 s; daí cada intervalo cresce 20 ms (0,52; 0,54…), e 115,06 s já fica 60 ms depois da
+    // grade. A troca na batida iria de 110 a 116,5 s, passando pelo trecho que freia: em vez de um corte seco
+    // 6 s antes do fim, a troca suave do fim, com B do começo e na velocidade normal.
+    const beats = run(0.5, 0.5).filter((t) => t <= 114)
+    for (let gap = 0.52; (beats[beats.length - 1] ?? 0) + gap <= DURATION - 0.5; gap += 0.02) beats.push((beats[beats.length - 1] ?? 0) + gap)
+    const a = side('a', rhythmOf(beats, beats.filter((_, i) => i % 4 === 0)), waveformOf(DURATION, STEADY))
+    const { plan, summary } = planChecked(a, rock('b', 120))
+    expect(summary).toMatchObject({ kind: 'phrase', reason: 'no-beat-a', rate: 1 })
+    expect(plan?.startAt).toBe(0)
+    expectWithin(plan?.exitAt, TODAY - 2, TODAY)
+  })
 })
 
 describe('planTransition: a próxima entra do começo dela', () => {

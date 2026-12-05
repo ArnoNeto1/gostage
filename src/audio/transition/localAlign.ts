@@ -67,10 +67,14 @@ export interface WindowTrade extends BeatTrade {
   octave: number
 }
 
-/** A troca pelo trecho dela, ou por que ela vira corte (`unsteady`: o trecho de A não é firme; `tempo`: andamentos locais longe; `drift`: sem compasso inteiro). */
+/**
+ * A troca pelo trecho dela; corte quando os andamentos locais ficam longe (`tempo`) ou sem compasso inteiro
+ * (`drift`); frase quando o trecho de A na troca não é firme.
+ */
 export type LocalAlign =
   | { kind: 'beat'; exitAt: number; crossfade: number; rate: number }
-  | { kind: 'cut'; reason: 'unsteady' | 'tempo' | 'drift' }
+  | { kind: 'cut'; reason: 'tempo' | 'drift' }
+  | { kind: 'phrase' }
 
 /**
  * Trecho firme: tem grade local, as batidas a até 40 ms dela (no máximo uma entre 40 e 70 ms, nenhuma além)
@@ -132,11 +136,11 @@ export function beatTrade(D: number, lead: number, bar: number, ratio: number, l
  *    1 corta (`tempo`);
  * 3. D no ponto da grade local de A, e a troca em volta dele (`beatTrade`), com compassos do período local e
  *    no máximo os das janelas; sem um compasso inteiro, corte (`drift`).
- * Sem o trecho de A firme, corte (`unsteady`).
+ * Sem o trecho de A firme, frase: um final que freia (comum em cerimônia) não vira um corte seco antes do fim.
  */
 export function localAlign(a: ExitSide, b: EntrySide, trade: WindowTrade): LocalAlign {
   const grid = exitGrid(a.rhythm, trade.exitAt, trade.crossfade, a.period)
-  if (!grid) return { kind: 'cut', reason: 'unsteady' }
+  if (!grid) return { kind: 'phrase' }
   const ratio = (trade.octave * b.period) / grid.period
   if (Math.abs(ratio - 1) > MAX_TEMPO_DIFF) return { kind: 'cut', reason: 'tempo' }
   const D = exitPoint(a.downbeat, grid, a.beatsPerBar, a.todayPoint)

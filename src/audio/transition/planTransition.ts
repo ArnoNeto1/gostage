@@ -64,7 +64,6 @@ export type PlanReason =
   | 'tempo'
   | 'meter'
   | 'drift'
-  | 'unsteady'
   | 'match'
 
 /** O que o editor mostra: o jeito, o motivo, os andamentos medidos e quando a troca começa. */
@@ -163,8 +162,9 @@ function windowKind(beatA: FirmBeat, beatB: FirmBeat): WindowKind {
  * - o primeiro tempo forte de B no primeiro compasso dela, d1, cai em D; o trecho de B que soa na troca, e
  *   mais 8 tempos, precisa ser firme; sem isso, não há troca alinhada (`clearB` falso);
  * - D e d1 são os pontos das grades locais mais perto desses tempos fortes.
- * Na batida, compassos inteiros de A depois de D e a velocidade pelos trechos (localAlign.ts); senão, corte:
- * as rampas acabam em D, com B no tempo forte dela, na velocidade normal.
+ * Na batida, compassos inteiros de A depois de D e a velocidade pelos trechos (localAlign.ts); com o trecho de A
+ * na troca sem firmeza, não há troca alinhada (`clearA` falso); senão, corte: as rampas acabam em D, com B no
+ * tempo forte dela, na velocidade normal.
  */
 function alignedPlan(a: TransitionSide, b: TransitionSide, A: Firm, B: Firm, todayPoint: number, startBase: number, followSeconds: number): Aligned {
   const downbeat = latestIn(phaseDownbeats(A.rhythm, A.metrics), todayPoint - A.beat.barSeconds, todayPoint)
@@ -188,6 +188,8 @@ function alignedPlan(a: TransitionSide, b: TransitionSide, A: Firm, B: Firm, tod
       const { exitAt, crossfade, rate } = local
       return { plan: { kind: 'beat', exitAt, crossfade, startAt: startBase, rate, ...common }, reason: 'match' }
     }
+    // O fim de A freia ou foge da grade: a troca suave do fim, e não um corte seco antes dele.
+    if (local.kind === 'phrase') return { clearA: false, clearB: true }
     reason = local.reason
   }
   // Corte: as rampas acabam em D e B chega inteira ao tempo forte dela; ela não começa antes do Trim In (aí a

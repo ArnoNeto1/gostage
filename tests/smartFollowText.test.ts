@@ -151,7 +151,6 @@ describe('describePlan', () => {
     [planned('cut', 'meter'), 'Corte na batida (compassos diferentes), começa ~9 s antes do fim.'],
     [planned('cut', 'tempo', { bpmB: 95.6 }), 'Corte na batida (andamentos diferentes: 124 e 96 BPM), começa ~9 s antes do fim.'],
     [planned('cut', 'drift'), 'Corte na batida (a emenda é mais curta que um compasso), começa ~9 s antes do fim.'],
-    [planned('cut', 'unsteady'), 'Corte na batida (sem trecho de batida firme para a troca longa), começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-a'), 'Suave na frase: esta música não tem batida clara, começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-b'), 'Suave na frase: a próxima não tem batida clara, começa ~9 s antes do fim.'],
     [planned('phrase', 'no-beat-both'), 'Suave na frase: nenhuma das duas tem batida clara, começa ~9 s antes do fim.'],
