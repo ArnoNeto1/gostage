@@ -16,7 +16,8 @@ interface VampMarkersProps {
   onCommit(patch: Partial<VampSection>): void
 }
 
-const LABEL: Record<VampMarker, string> = { start: 'Início do trecho', end: 'Fim do trecho' }
+// "Começo/Fim do trecho" já nomeiam o corte da faixa: os marcadores da repetição têm nome próprio.
+const LABEL: Record<VampMarker, string> = { start: 'Início da repetição', end: 'Fim da repetição' }
 const round1 = (value: number): number => Math.round(value * 10) / 10
 const within = (value: number, { start, end }: Span): number => Math.min(end, Math.max(start, value))
 
