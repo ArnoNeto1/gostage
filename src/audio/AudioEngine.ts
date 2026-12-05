@@ -148,6 +148,8 @@ export class AudioEngine {
       this.cues?.refreshLeveling()
       this.preview.refreshLeveling()
     }
+    // Volume do fundo mudou: as faixas no fundo vão a ele já, em rampa curta (como o ducking acompanha o duckLevel).
+    if (prev.lowerLevel !== next.lowerLevel) this.cues?.setLowerLevel(next.lowerLevel)
     const ctx = this.ctx
     const chain = this.chain
     if (!ctx || !chain) return

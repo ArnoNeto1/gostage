@@ -46,7 +46,9 @@ export function selectRelative(delta: 1 | -1): void {
  * GO: dispara a cue selecionada e avança a seleção para a próxima (`null` no fim do roteiro).
  * Cue sem áudio é pulada com aviso, para o evento não travar nela.
  * Com uma faixa repetindo um trecho, o TOCAR só sai da repetição (da mais recente), sem tocar nem mudar a
- * seleção; o seguinte toca a próxima. O passador de slides vem por aqui; a emenda e o Tocar juntas, não.
+ * seleção; o seguinte toca a próxima. Só conta a que se ouve: pausada, ou muda ou pausada pelo Abaixar, ela segue
+ * como está e o TOCAR toca a próxima (`latestRepeating`). O passador de slides vem por aqui; a emenda e o Tocar
+ * juntas, não.
  */
 export function go(): boolean {
   if (!goGuard('go')) return false

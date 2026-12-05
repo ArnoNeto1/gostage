@@ -31,8 +31,16 @@ describe('estado do Repetir trecho no ao vivo (o que o TOCAR mostra)', () => {
     expect(liveVampState([channel('a', 'exiting'), channel('b', 'repeating')])).toBe('repeating')
   })
 
-  it('pausada também conta (o TOCAR tira ela da repetição)', () => {
-    expect(liveVampState([channel('a', 'repeating', { status: 'paused' })])).toBe('repeating')
+  it('só conta a faixa que se ouve: pausada (pelo operador ou pelo Abaixar) ou muda pelo Abaixar fica de fora; no fundo, conta', () => {
+    expect(liveVampState([channel('a', 'repeating', { status: 'paused' })])).toBe('off')
+    expect(liveVampState([channel('a', 'repeating', { lowered: 'mudo' })])).toBe('off')
+    expect(liveVampState([channel('a', 'repeating', { lowered: 'pausa' })])).toBe('off') // ainda descendo
+    expect(liveVampState([channel('a', 'repeating', { lowered: 'pausa', status: 'paused' })])).toBe('off')
+    expect(liveVampState([channel('a', 'repeating', { lowered: 'fundo' })])).toBe('repeating')
+    expect(liveVampState([channel('a', 'exiting', { lowered: 'mudo' })])).toBe('off')
+    expect(liveVampState([channel('a', 'exiting', { status: 'paused' })])).toBe('off')
+    expect(liveVampState([channel('a', 'exiting', { lowered: 'fundo' })])).toBe('exiting')
+    expect(latestRepeating([channel('a', 'repeating', { lowered: 'mudo', startedAt: 2 }), channel('b', 'repeating', { lowered: 'fundo' })])?.id).toBe('b')
   })
 
   it('a prévia do editor ("Ouvir a volta") e os canais que já estão parando ficam de fora', () => {
@@ -88,6 +96,16 @@ describe('texto do botão TOCAR', () => {
 
   it('depois da saída: volta ao normal', () => {
     expect(goButtonText({ ...normal, vamp: 'off' })).toEqual(goButtonText(normal))
+  })
+
+  it('a legenda segue a mesma regra do TOCAR: repetindo muda ou pausada, o normal; no fundo, SAIR DA REPETIÇÃO e "Saindo…"', () => {
+    const text = (ch: ChannelInfo) => goButtonText({ ...normal, vamp: liveVampState([ch]) })
+    expect(text(channel('a', 'repeating', { lowered: 'mudo' }))).toEqual(goButtonText(normal))
+    expect(text(channel('a', 'repeating', { lowered: 'pausa', status: 'paused' }))).toEqual(goButtonText(normal))
+    expect(text(channel('a', 'repeating', { status: 'paused' }))).toEqual(goButtonText(normal))
+    expect(text(channel('a', 'exiting', { lowered: 'mudo' }))).toEqual(goButtonText(normal))
+    expect(text(channel('a', 'repeating', { lowered: 'fundo' }))).toMatchObject({ action: 'SAIR DA REPETIÇÃO' })
+    expect(text(channel('a', 'exiting', { lowered: 'fundo' }))).toMatchObject({ action: 'TOCAR', caption: 'Saindo no fim do trecho…' })
   })
 })
 

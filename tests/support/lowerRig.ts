@@ -1,7 +1,7 @@
 import { expect, vi } from 'vitest'
 import { AssetRegistry } from '../../src/audio/AssetRegistry'
 import type { CueChannel } from '../../src/audio/CueChannel'
-import { CuePlayer } from '../../src/audio/CuePlayer'
+import { CuePlayer, type FollowStart } from '../../src/audio/CuePlayer'
 import type { FollowDue } from '../../src/audio/followPlan'
 import type { ChannelInfo } from '../../src/audio/types'
 import type { Cue } from '../../src/domain/types'
@@ -102,6 +102,9 @@ async function settle(): Promise<void> {
 export interface LoweredTrack {
   id: string
   audio: FakeAudio
+  /** O envelope (fades da faixa) e o ganho do Abaixar, cada um. */
+  envelope: TimedParam
+  lowering: TimedParam
   level(time?: number): number
   /** O som da faixa a cada passo do vigia, desde o disparo (ou desde que o teste esvaziou a lista). */
   samples: number[]
@@ -111,8 +114,8 @@ export interface LoweredTrack {
 
 /**
  * Um roteiro com `cue` tocando (de 100 s, áudios a1, a2 e a3) desde 10 s no relógio do áudio, já passado o
- * fade-in. `play` dispara outra faixa; `run` anda o relógio; `watchAt` leva a primeira à posição e roda o vigia
- * (devolve quantos avisos de emenda vieram). `changes` conta os avisos do motor à interface.
+ * fade-in. `play` dispara outra faixa (ou emenda nela); `run` anda o relógio; `watchAt` leva a primeira à posição
+ * e roda o vigia (devolve quantos avisos de emenda vieram). `changes` conta os avisos do motor à interface.
  */
 export async function lowerRig(cue: Cue = trackA) {
   vi.stubGlobal('GainNode', TimedGain)
@@ -139,15 +142,18 @@ export async function lowerRig(cue: Cue = trackA) {
   players.push(player)
   const tracks: LoweredTrack[] = []
 
-  const play = async (next: Cue): Promise<LoweredTrack> => {
+  /** Dispara `next` (com `follow`, é a emenda: ela entra sozinha, saindo de `follow.from`). */
+  const play = async (next: Cue, follow?: FollowStart): Promise<LoweredTrack> => {
     const created = timedGains.length
-    const id = player.play(next) ?? ''
+    const id = player.play(next, follow) ?? ''
     await settle()
     const envelope = timedGains[created].gain
     const lowering = timedGains[created + 1].gain
     const track: LoweredTrack = {
       id,
       audio: audios[audios.length - 1],
+      envelope,
+      lowering,
       level: (time = ctx.currentTime) => envelope.valueAt(time) * lowering.valueAt(time),
       samples: [],
       channel: () => player.get(id),

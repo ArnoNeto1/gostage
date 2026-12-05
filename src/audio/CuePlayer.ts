@@ -109,6 +109,7 @@ export class CuePlayer {
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    * `from`: abre neste ponto do arquivo em vez do Trim In ("Ouvir a volta": perto do fim do trecho).
+   * Emenda saindo do fundo (a que sai abaixada no 'fundo'): a próxima entra no mesmo fundo. O TOCAR manual, não.
    */
   play(cue: Cue, follow?: FollowStart, from?: number): string | null {
     if (!follow) this.cancelPending()
@@ -136,6 +137,9 @@ export class CuePlayer {
       channel = this.createChannel(cue, startAt)
     }
     this.channels.set(channel.id, channel)
+    // Antes do start: o ganho do Abaixar da próxima já está no fundo quando ela começa a soar.
+    const leaving = follow ? this.channels.get(follow.from) : undefined
+    if (leaving) channel.inheritFundo(leaving)
     void channel.start(follow ? follow.crossfade : plan.fadeIn, follow || crossfade ? 'equalPower' : 'linear')
     if (follow) this.channels.get(follow.from)?.fadeOut(follow.crossfade, 'manual', 'equalPower')
     this.opts.onChange()
@@ -181,7 +185,7 @@ export class CuePlayer {
 
   /**
    * Abaixar tudo sem parar, no jeito do ajuste. A próxima escondida de uma troca pendente fica de fora: no fundo,
-   * a troca segue como numa faixa comum; com a que sai muda ou pausando, a própria troca se desfaz.
+   * a troca segue e ela herda o fundo da que sai no compromisso; com a que sai muda ou pausando, a troca se desfaz.
    */
   lowerAll(mode: LowerMode, level: number, duration: number): void {
     for (const ch of this.channels.values()) if (!this.hidden.has(ch)) ch.lower(mode, level, duration)
@@ -190,6 +194,11 @@ export class CuePlayer {
   /** Subir tudo: as abaixadas voltam ao volume normal (as pausadas pelo Abaixar retomam). */
   raiseAll(duration: number): void {
     for (const ch of this.channels.values()) ch.raise(duration)
+  }
+
+  /** O volume do fundo mudou nos ajustes: as faixas no fundo vão a ele já, em rampa curta. */
+  setLowerLevel(level: number): void {
+    for (const ch of this.channels.values()) ch.relevel(level)
   }
 
   /** "Nivelar o volume das músicas" mudou: cada faixa (e a pré-armada) vai ao ganho novo, em rampa. */
@@ -314,7 +323,7 @@ export class CuePlayer {
     this.hidden.add(channel)
     // Pré-carga sem tocar; se falhar, o start() tenta de novo e avisa.
     channel.prepare().catch(() => undefined)
-    const entry = new AlignedEntry(from, channel, plan, () => this.commit(cue, follow.from, channel))
+    const entry = new AlignedEntry(from, channel, plan, () => this.commit(cue, follow.from, channel, from))
     this.entries.set(entry, { from: follow.from, to: channel })
     return channel.id
   }
@@ -322,9 +331,11 @@ export class CuePlayer {
   /**
    * Compromisso da troca alinhada (as rampas agendadas, a próxima soa no ponto): só agora ela vale. A
    * próxima aparece, a proteção de 400 ms dela conta e a transição dela abaixa as outras (menos as duas).
+   * Com a que sai (`leaving`) no fundo agora, a próxima entra no mesmo fundo: o envelope dela ainda está em 0.
    */
-  private commit(cue: Cue, from: string, channel: CueChannel): void {
+  private commit(cue: Cue, from: string, channel: CueChannel, leaving?: CueChannel): void {
     this.hidden.delete(channel)
+    if (leaving) channel.inheritFundo(leaving)
     this.guard(cue.id)
     // Fora do vigia, como a emenda: o controlador anda a seleção (e arma a seguinte).
     queueMicrotask(() => this.opts.onFollowCommitted(cue.id))

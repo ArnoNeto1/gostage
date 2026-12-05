@@ -347,6 +347,12 @@ export class CueChannel implements EntryChannel {
     this.lowering.raise(duration)
   }
 
+  /** Emenda saindo do fundo: entra no mesmo fundo da que sai (`from`), antes de soar. Fora do fundo, nada muda. */
+  inheritFundo(from: CueChannel): void { if (!this.dead) this.lowering.inheritFundo(from.lowering) }
+
+  /** O volume do fundo mudou nos ajustes: no fundo, vai a ele já (muda, pausada ou sem Abaixar, nada muda). */
+  relevel(level: number): void { if (!this.dead) this.lowering.relevel(level) }
+
   /** Stop "imediato": micro-fade de 20 ms e libera tudo. */
   stop(): void {
     if (this.dead || this.status === 'stopping') return

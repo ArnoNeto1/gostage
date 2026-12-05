@@ -8,8 +8,9 @@ import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
 
 // Repetir trecho no TOCAR: com uma faixa repetindo o trecho, o primeiro TOCAR sai da repetição (da mais
-// recente) e não toca nada; o seguinte toca a próxima. O motor está de mentira aqui (o que ele mostra
-// tocando e o exitVamp); o motor de verdade: tests/vampTurn.test.ts.
+// recente que se ouve) e não toca nada; o seguinte toca a próxima. Pausada ou muda pelo Abaixar, ela não se
+// ouve e não segura o TOCAR. O motor está de mentira aqui (o que ele mostra tocando e o exitVamp); o motor de
+// verdade: tests/vampTurn.test.ts.
 
 const engine = AudioEngine.get()
 const selected = () => useUiStore.getState().selectedCueId
@@ -105,11 +106,39 @@ describe('TOCAR com faixa repetindo o trecho', () => {
     expect(selected()).toBe('b')
   })
 
-  it('pausada repetindo conta como ativa: o TOCAR sai da repetição dela', () => {
-    showing([channel('ch1', 'repeating', 100, { status: 'paused' })])
+  it.each([
+    ['muda pelo Abaixar', { lowered: 'mudo' }],
+    ['descendo para a pausa do Abaixar', { lowered: 'pausa' }],
+    ['pausada pelo Abaixar', { lowered: 'pausa', status: 'paused' }],
+    ['pausada pelo operador', { status: 'paused' }],
+  ] as const)('repetindo, mas %s (não se ouve): o TOCAR toca a próxima, e ela segue como está', (_name, extra) => {
+    showing([channel('ch1', 'repeating', 100, extra)])
+    expect(controller.go()).toBe(true)
+    expect(exited).toEqual([])
+    expect(played).toEqual(['A'])
+    expect(selected()).toBe('b')
+  })
+
+  it('repetindo no fundo (abaixada, mas se ouve): o TOCAR sai da repetição dela, como hoje', () => {
+    showing([channel('ch1', 'repeating', 100, { lowered: 'fundo' })])
+    expect(controller.go()).toBe(true)
+    expect(exited).toEqual(['ch1'])
+    expect(played).toEqual([])
+    expect(selected()).toBe('a')
+  })
+
+  it('uma repetindo muda e outra no fundo: o TOCAR sai da que se ouve, mesmo sendo a mais antiga', () => {
+    showing([channel('ch2', 'repeating', 200, { lowered: 'mudo' }), channel('ch1', 'repeating', 100, { lowered: 'fundo' })])
     controller.go()
     expect(exited).toEqual(['ch1'])
     expect(played).toEqual([])
+  })
+
+  it('o passador de slides segue a mesma regra: repetindo muda, ele toca a próxima', () => {
+    showing([channel('ch1', 'repeating', 100, { lowered: 'mudo' })])
+    controller.dispatchKeyAction('go')
+    expect(exited).toEqual([])
+    expect(played).toEqual(['A'])
   })
 
   it('a trava de 400 ms vem antes: um toque duplo sai da repetição uma vez e não toca a próxima', () => {
