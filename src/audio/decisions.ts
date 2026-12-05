@@ -337,24 +337,33 @@ export function levelingGainDb(loudness: AssetLoudness | null | undefined): numb
   return Math.min(LEVELING.maxGainDb, Math.max(-LEVELING.maxGainDb, wanted))
 }
 
+/** Guarda anti-clique-duplo (ver `createTriggerGuard`). */
+export interface TriggerGuard {
+  /** `true` se o disparo está liberado (e marca agora); `false` se a mesma chave disparou há menos da janela. */
+  (key: string): boolean
+  /** Marca agora, liberado ou não: a janela da chave recomeça (quem passou por cima da trava a renova). */
+  mark(key: string): void
+}
+
 /**
  * Guarda anti-clique-duplo. Retorna `true` se o disparo está liberado;
  * `false` se a mesma chave disparou há menos de `windowMs`.
  */
-export function createTriggerGuard(
-  windowMs: number,
-  clock: () => number = () => performance.now(),
-): (key: string) => boolean {
+export function createTriggerGuard(windowMs: number, clock: () => number = () => performance.now()): TriggerGuard {
   const last = new Map<string, number>()
-  return (key) => {
-    const t = clock()
-    const prev = last.get(key)
-    if (prev !== undefined && t - prev < windowMs) return false
+  const mark = (key: string, t = clock()): void => {
     last.set(key, t)
     // Só importam disparos dentro da janela: poda para o mapa não crescer a sessão inteira.
     if (last.size > 64) {
       for (const [k, at] of last) if (t - at >= windowMs) last.delete(k)
     }
+  }
+  const guard = (key: string): boolean => {
+    const t = clock()
+    const prev = last.get(key)
+    if (prev !== undefined && t - prev < windowMs) return false
+    mark(key, t)
     return true
   }
+  return Object.assign(guard, { mark: (key: string) => mark(key) })
 }

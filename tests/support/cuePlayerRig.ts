@@ -42,15 +42,33 @@ export class FakeGain extends FakeNode {
 }
 
 export const audios: FakeAudio[] = []
-/** Com `holdPlays()`, o play() só resolve em `releasePlays()` (o play() demorado do <audio>). */
+/**
+ * Com `holdPlays()`, o play() só resolve em `releasePlays()` (o play() demorado do <audio>). Como no
+ * <audio>, um pause() no meio rejeita o play() pendente (AbortError).
+ */
 let holding = false
-const heldPlays: Array<() => void> = []
+const heldPlays: Array<{ audio: FakeAudio; release: () => void; abort: () => void }> = []
 export const holdPlays = (): void => {
   holding = true
 }
 export const releasePlays = (): void => {
   holding = false
-  for (const release of heldPlays.splice(0)) release()
+  for (const held of heldPlays.splice(0)) held.release()
+}
+/** Com `holdSeeks()`, a busca muda a posição mas o `seeked` só vem em `releaseSeeks()`. */
+let holdingSeeks = false
+const heldSeeks: FakeAudio[] = []
+export const holdSeeks = (): void => {
+  holdingSeeks = true
+}
+export const releaseSeeks = (): void => {
+  holdingSeeks = false
+  for (const audio of heldSeeks.splice(0)) audio.dispatchEvent(new Event('seeked'))
+}
+/** Atraso (s) do play() até a posição começar a andar: no Chromium, 12–19 ms. Zera no installFakeAudio. */
+let playLatency = 0
+export const setPlayLatency = (seconds: number): void => {
+  playLatency = seconds
 }
 
 /** <audio> de mentira, de 100 s: pronto na hora, e a busca termina na hora (`seeked`). */
@@ -59,30 +77,46 @@ export class FakeAudio extends EventTarget {
   src = ''
   readyState = 4
   paused = true
-  ended = false
   duration = 100
   error = null
   playbackRate = 1
   /** Fechado pelo deck (sem `src`): saiu do grafo. */
   closed = false
   private time = 0
+  /** O que falta do atraso do play() (s). */
+  private lag = 0
+  /** Fim forçado pelo teste (`ended = true`), que vale até depois de uma busca. */
+  private forcedEnd = false
   constructor() {
     super()
     audios.push(this)
+  }
+  /** Como no <audio>: no fim do arquivo (ou forçado pelo teste). Uma busca para antes do fim o desfaz. */
+  get ended(): boolean {
+    return this.forcedEnd || this.time >= this.duration
+  }
+  set ended(value: boolean) {
+    this.forcedEnd = value
   }
   get currentTime(): number {
     return this.time
   }
   set currentTime(value: number) {
     this.time = value
-    this.dispatchEvent(new Event('seeked'))
+    if (holdingSeeks) heldSeeks.push(this)
+    else this.dispatchEvent(new Event('seeked'))
   }
   play(): Promise<void> {
+    if (this.paused) this.lag = playLatency
     if (holding) {
-      return new Promise((resolve) => {
-        heldPlays.push(() => {
-          this.paused = false
-          resolve()
+      return new Promise((resolve, reject) => {
+        heldPlays.push({
+          audio: this,
+          release: () => {
+            this.paused = false
+            resolve()
+          },
+          abort: () => reject(new DOMException('play() interrompido por pause()', 'AbortError')),
         })
       })
     }
@@ -91,15 +125,18 @@ export class FakeAudio extends EventTarget {
   }
   pause(): void {
     this.paused = true
+    for (let i = heldPlays.length - 1; i >= 0; i--) if (heldPlays[i].audio === this) heldPlays.splice(i, 1)[0].abort()
   }
-  /** O relógio andou `seconds`: tocando, a posição anda na velocidade dele (sem busca) e para no fim, como o <audio>. */
+  /**
+   * O relógio andou `seconds`: tocando, a posição anda na velocidade dele (sem busca), depois do atraso do
+   * play(), e para no fim, como o <audio>.
+   */
   advance(seconds: number): void {
     if (this.paused) return
-    this.time = Math.min(this.duration, this.time + seconds * this.playbackRate)
-    if (this.time >= this.duration) {
-      this.ended = true
-      this.paused = true
-    }
+    const lagged = Math.min(this.lag, seconds)
+    this.lag -= lagged
+    this.time = Math.min(this.duration, this.time + (seconds - lagged) * this.playbackRate)
+    if (this.time >= this.duration) this.paused = true
   }
   load(): void {}
   removeAttribute(): void {
@@ -117,6 +154,9 @@ export function installFakeAudio(): void {
   gains.length = 0
   holding = false
   heldPlays.length = 0
+  holdingSeeks = false
+  heldSeeks.length = 0
+  playLatency = 0
   vi.stubGlobal('GainNode', FakeGain)
   vi.stubGlobal('BiquadFilterNode', FakeGain)
   vi.stubGlobal('Audio', FakeAudio)

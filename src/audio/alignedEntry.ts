@@ -13,6 +13,8 @@ export interface EntryChannel {
   readonly isStarted: boolean
   /** Onde o <audio> abriu (s, no arquivo). */
   readonly openAt: number
+  /** Voltas do Repetir trecho que ela já deu (o salto de uma delas é da música, não erro de alinhamento). */
+  readonly vampTurns: number
   /** Posição (s, no arquivo); `null` se o <audio> ainda não abriu. */
   readPosition(): number | null
   /** Começa a tocar mudo: só sobe no `enterAt`. */
@@ -59,6 +61,8 @@ export class AlignedEntry {
   private readonly b: EntryChannel
   private readonly plan: FollowPlan
   private readonly onCommit: () => void
+  /** As voltas do Repetir trecho de B quando a entrada começou. */
+  private readonly bTurns: number
   private scheduled = false
   private rate = 1
   /** O alinhamento acabou com o andamento igualado: B fica na velocidade base até A sair da troca. */
@@ -72,6 +76,7 @@ export class AlignedEntry {
     this.b = b
     this.plan = plan
     this.onCommit = onCommit
+    this.bTurns = b.vampTurns
   }
 
   /** As rampas da troca já foram agendadas: ela vale (B soa daqui a no máximo `SCHEDULE_LEAD`). */
@@ -93,6 +98,9 @@ export class AlignedEntry {
     const { a, b, plan } = this
     if (LEFT_ALONE.has(b.status)) return this.finish()
     if (this.returnFrom !== null) return this.returnStep(now, this.returnFrom)
+    // B deu uma volta do Repetir trecho depois do compromisso: o salto é da música. A entrada acaba sem empurrá-lo
+    // (com o andamento igualado, a velocidade volta a 1 aos poucos, como quando A sai da troca).
+    if (this.scheduled && b.vampTurns !== this.bTurns) return this.release(now)
     if (!this.scheduled && !a.followable) {
       if (a.status !== 'ended' && a.status !== 'error') {
         // A pausou, parou ou abaixou antes do compromisso: a troca é desfeita.

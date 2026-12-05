@@ -260,7 +260,8 @@ export class CuePlayer {
     this.disposeStandby()
   }
 
-  private createChannel(cue: Cue, startAt?: number): CueChannel {
+  /** `entryAt`: o ponto de entrada da troca na batida, quando o disparo abre antes dele (no pré-rolo). */
+  private createChannel(cue: Cue, startAt?: number, entryAt?: number): CueChannel {
     return new CueChannel({
       ctx: this.opts.ctx,
       output: this.opts.output,
@@ -270,6 +271,7 @@ export class CuePlayer {
       // Faixa ainda não medida toca sem ajuste (1); o ganho fica fixo até o nivelamento mudar.
       leveling: cue.assetId ? this.opts.registry.levelingGain(cue.assetId) : 1,
       startAt,
+      entryAt,
       hooks: this.hooks,
     })
   }
@@ -285,7 +287,7 @@ export class CuePlayer {
   private alignEntry(cue: Cue, follow: FollowStart, plan: FollowPlan): string {
     // Nunca a pré-armada: a próxima abre o que ela toca em `preroll` s (na velocidade do plano) antes do
     // ponto de entrada, sem passar do Trim In.
-    const channel = this.createChannel(cue, Math.max(cue.trimIn, plan.startAt - plan.preroll * plan.rate))
+    const channel = this.createChannel(cue, Math.max(cue.trimIn, plan.startAt - plan.preroll * plan.rate), plan.startAt)
     this.channels.set(channel.id, channel)
     const from = this.channels.get(follow.from)
     if (!from) {

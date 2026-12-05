@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import type { FollowPlan } from '../src/audio/followPlan'
-import { audios, installFakeAudio, removeFakeAudio } from './support/cuePlayerRig'
+import { audios, holdSeeks, installFakeAudio, releaseSeeks, removeFakeAudio } from './support/cuePlayerRig'
 import { disposeVampRigs, expectExactTurn, playingVamp, vampCue } from './support/vampRig'
 
 // Repetir trecho: os comandos do operador no meio da repetição (pausar, buscar, abaixar, parar, Repetir) e a
@@ -145,35 +145,83 @@ describe('repetir trecho: abaixar e parar', () => {
 })
 
 describe('repetir trecho: emendar na próxima', () => {
-  it('enquanto repete (e saindo) o vigia não avisa; depois da saída, a emenda comum avisa na hora', async () => {
+  it('repetindo, o vigia não avisa; saindo, a faixa já segue reta: a emenda vale como numa faixa comum, no ponto e com a troca ajustada', async () => {
     const rig = await playingVamp(following)
     await rig.until(() => rig.turns.length === 2)
     await rig.run(1)
-    expect(rig.due).toEqual([])
+    expect(rig.due).toEqual([]) // o ponto da emenda (12,5 s) passou duas vezes, repetindo
     rig.channel()?.exitVamp()
-    await rig.at(13.9)
+    await rig.at(12.4)
     expect(rig.due).toEqual([])
-    await rig.at(14)
+    await rig.at(12.5)
     expect(rig.due).toHaveLength(1)
     expect(rig.due[0].plan).toBeNull()
-    expect(rig.due[0].crossfade).toBeCloseTo(2, 1) // o que falta até o Fim
+    expect(rig.due[0].crossfade).toBeCloseTo(3.5, 1) // metade da região de 7 s, como sem o trecho
+    await rig.until(() => rig.channel() === undefined, 5)
+    expect(rig.due).toHaveLength(1)
   })
 
   it.each([
-    ['dentro do trecho (12 s): já passou na saída, vale a emenda comum', 12, false],
-    ['depois de vampEnd (15 s): vale o plano', 15, true],
-  ])('troca inteligente com o ponto %s', async (_name, exitAt, planned) => {
+    ['dentro do trecho (12 s), saída antes dele: vale o plano, no ponto', 12, 10.5, true],
+    ['dentro do trecho (12 s), saída depois dele: já passou, vale a emenda comum na hora', 12, 13, false],
+    ['depois de vampEnd (15 s): vale o plano', 15, 10.5, true],
+  ])('troca inteligente com o ponto %s', async (_name, exitAt, exitFrom, planned) => {
     const rig = await playingVamp(following)
     const plan: FollowPlan = { kind: 'phrase', exitAt, crossfade: 1, startAt: 2, preroll: 0, rate: 1, nextCueId: 'n' }
     rig.player.setFollowPlan(rig.id, plan)
     await rig.until(() => rig.turns.length === 1)
+    await rig.at(exitFrom)
     expect(rig.due).toEqual([])
     rig.channel()?.exitVamp()
     await rig.until(() => rig.due.length > 0, 6)
     expect(rig.due[0].plan).toBe(planned ? plan : null)
     const at = rig.position() ?? 0
-    if (planned) expect(at).toBeGreaterThanOrEqual(15)
-    else expect(at).toBeLessThan(14.1)
+    if (planned) expect(at).toBeGreaterThanOrEqual(exitAt)
+    else expect(at).toBeLessThan(exitFrom + 0.05)
+  })
+
+  it.each([
+    [14, 2.5],
+    [14.1, 2.55],
+    [16, 3.5],
+  ])('vampEnd 14 e Fim em %d s, com Emendar (6 s): uma emenda só, com a troca ajustada, e off antes da rampa do fim', async (trimOut, crossfade) => {
+    const rig = await playingVamp({ ...following, trimOut })
+    await rig.until(() => rig.turns.length === 1)
+    rig.channel()?.exitVamp()
+    await rig.until(() => rig.channel() === undefined, 8)
+    expect(rig.due).toHaveLength(1)
+    expect(rig.due[0].plan).toBeNull()
+    expect(rig.due[0].crossfade).toBeCloseTo(crossfade, 1) // a metade da região, que cabe nos 6 s
+    const states = rig.history.map((h) => h.vamp).filter((vamp) => vamp !== undefined)
+    expect(states.at(-1)).toBe('off')
+  })
+
+  it('vampEnd no Fim e o TOCAR depois do ponto da emenda: avisa na hora, com o que falta', async () => {
+    const rig = await playingVamp({ ...following, trimOut: 14 })
+    await rig.until(() => rig.turns.length === 1)
+    await rig.at(13.5)
+    rig.channel()?.exitVamp()
+    await rig.step()
+    expect(rig.due).toHaveLength(1)
+    expect(rig.due[0].crossfade).toBeCloseTo(14 - (rig.position() ?? 0), 1)
+  })
+})
+
+describe('repetir trecho: busca de alinhamento interrompida', () => {
+  it('pausar no meio de uma busca do próximo: o listener do seeked sai junto com ele', async () => {
+    const rig = await playingVamp()
+    await rig.until(() => rig.next() !== undefined && !rig.next()!.paused)
+    const next = rig.next()!
+    next.currentTime -= 0.3 // longe do alvo e ainda antes de vampEnd − 0,4: o próximo passo busca
+    holdSeeks()
+    const added = vi.spyOn(next, 'addEventListener')
+    const removed = vi.spyOn(next, 'removeEventListener')
+    await rig.step()
+    const listener = added.mock.calls.find(([type]) => type === 'seeked')?.[1]
+    expect(listener).toBeDefined()
+    rig.channel()?.pause()
+    expect(removed).toHaveBeenCalledWith('seeked', listener)
+    releaseSeeks()
   })
 })
 

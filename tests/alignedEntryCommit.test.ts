@@ -118,3 +118,38 @@ describe('AlignedEntry: A some sozinha antes do compromisso (o resgate, como na 
     expect(commits).toBe(1)
   })
 })
+
+describe('AlignedEntry: B com Repetir trecho dá uma volta durante o alinhamento', () => {
+  it('depois do compromisso: a entrada acaba sem empurrar o salto (o salto é da música, não erro de alinhamento)', () => {
+    const a = new FakeChannel({ position: 39.97 })
+    const b = new FakeChannel({ position: 5.97, openAt: 4 })
+    const entry = new AlignedEntry(a, b, BEAT, noCommit)
+    expect(entry.tick(100)).toBe(false)
+    expect(entry.committed).toBe(true)
+    a.position = 40.3
+    b.position = 2.3 // a volta do trecho levou B 4 s para trás
+    b.vampTurns = 1
+    expect(entry.tick(100.33)).toBe(true)
+    expect(b.rates).toEqual([])
+    expect(b.seeks).toEqual([])
+  })
+
+  it('com o andamento igualado (1,05): a velocidade de B volta a 1 aos poucos, sem empurrão', () => {
+    const a = new FakeChannel({ position: 39.97 })
+    const b = new FakeChannel({ status: 'loading', started: false, position: 3.9, openAt: 3.9 })
+    const entry = new AlignedEntry(a, b, { ...BEAT, rate: 1.05 }, noCommit)
+    expect(entry.tick(300)).toBe(false) // B começa na base, e o compromisso
+    expect([entry.committed, b.rate]).toEqual([true, 1.05])
+    b.status = 'playing'
+    b.position = 2
+    b.vampTurns = 1
+    a.position = 40.2
+    expect(entry.tick(300.25)).toBe(false) // a volta a 1 começa
+    expect(b.rate).toBe(1.05)
+    expect(entry.tick(304.25)).toBe(false)
+    expect(b.rate).toBeCloseTo(1.025, 12)
+    expect(entry.tick(308.25)).toBe(true)
+    expect(b.rates).toHaveLength(3) // a base, o meio da volta e 1: nunca 1,155 nem 0,945
+    expect(b.rates.every((rate) => rate >= 1 && rate <= 1.05)).toBe(true)
+  })
+})

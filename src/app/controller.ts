@@ -24,6 +24,8 @@ function effective(cue: Cue): Cue {
 
 /** GO tem trava própria: dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
 const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
+/** Quem gastou a trava por último foi um TOCAR que só saiu da repetição do trecho (não tocou nada). */
+let guardSpentByExit = false
 
 /** Seleciona o alvo do próximo GO e já pré-carrega o áudio dele no motor. */
 export function selectCue(id: string | null): void {
@@ -61,6 +63,7 @@ function latestRepeating(channels: readonly ChannelInfo[]): ChannelInfo | null {
 export function go(): boolean {
   if (!goGuard('go')) return false
   const repeating = latestRepeating(engine().getSnapshot().channels)
+  guardSpentByExit = repeating !== null
   if (repeating) {
     engine().exitVamp(repeating.id)
     return true
@@ -90,6 +93,8 @@ export function go(): boolean {
  * Plano alinhado (na batida, corte na batida): a seleção NÃO anda aqui — armar outra cue cancelaria a
  * troca pendente e a trava de toque duplo ficaria presa antes da hora. Quem anda é `followCommitted`,
  * quando o motor confirma o compromisso.
+ * Se quem gastou a trava foi um TOCAR que só saiu da repetição do trecho, a emenda passa (senão a faixa
+ * acabaria em silêncio) e renova a trava: um TOCAR logo depois dela continua barrado.
  */
 export function followNext(fromCueId: string, fromChannelId: string, due: FollowDue): boolean {
   const list = currentCues()
@@ -104,7 +109,11 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   if (plan && isAlignedPlan(plan) && next.assetId) {
     return engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
   }
-  if (!goGuard('go')) return false
+  if (!goGuard('go')) {
+    if (!guardSpentByExit) return false
+    goGuard.mark('go')
+  }
+  guardSpentByExit = false
   const afterNext = index + 2 < list.length ? list[index + 2].id : null
   if (!next.assetId) {
     engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
@@ -124,6 +133,7 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
  */
 export function followCommitted(cueId: string): void {
   goGuard('go')
+  guardSpentByExit = false
   if (useUiStore.getState().selectedCueId !== cueId) return
   const list = currentCues()
   const index = list.findIndex((c) => c.id === cueId)
@@ -160,6 +170,7 @@ export function playMarked(): boolean {
   // Mesma trava do TOCAR: um Espaço (ou o passador) logo depois não dispara a próxima por cima do
   // grupo, e o grupo não sai por cima de um TOCAR recém-apertado. Na trava, as marcas ficam.
   if (!goGuard('go')) return false
+  guardSpentByExit = false
   for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
   let started = false
   for (const cue of plan.play) if (engine().playCue(effective(cue)) !== null) started = true

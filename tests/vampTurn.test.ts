@@ -30,9 +30,10 @@ describe('repetir trecho: a volta exata', () => {
     // Depois da primeira volta, nunca mais antes do pré-rolo do próximo (a introdução não volta).
     const after = rig.history.filter((h) => h.now >= rig.turns[0].now).map((h) => h.position ?? 0)
     expect(Math.min(...after)).toBeGreaterThanOrEqual(10 - LEAD - 1e-9)
-    // Os segmentos que saíram fecharam depois da passagem: só o atual segue aberto e tocando.
-    expect(rig.turns.every((turn) => turn.old.closed)).toBe(true)
-    expect(live()).toEqual([rig.current()])
+    // Os segmentos se revezam: o que saiu da passagem, já mudo, espera parado como o próximo (só dois <audio>).
+    expect(audios).toHaveLength(2)
+    expect(live()).toHaveLength(2)
+    expect(audios.filter((audio) => !audio.paused)).toEqual([rig.current()])
     expect(rig.info()?.vamp).toBe('repeating')
   })
 
@@ -185,14 +186,16 @@ describe('repetir trecho: o trecho preso à região tocada', () => {
 })
 
 describe('repetir trecho: sem o próximo a tempo', () => {
-  it('o play() do próximo não resolve: a volta sai por busca no fim do trecho, o próximo fecha e a volta seguinte é exata', async () => {
+  it('o play() do próximo não resolve: a volta sai por busca no fim do trecho; o próximo para na abertura e serve à volta seguinte, exata', async () => {
     const rig = await playingVamp()
     await rig.at(13.4)
     const stuck = rig.next()!
     holdPlays()
     await rig.at(13.99)
     await rig.run(0.2)
-    expect(stuck.closed).toBe(true)
+    expect(stuck.closed).toBe(false) // sem <audio> novo: ele fica para a volta seguinte
+    expect(stuck.paused).toBe(true)
+    expect(stuck.currentTime).toBeCloseTo(9.5, 9)
     expect(rig.turns).toHaveLength(0)
     const back = rig.history.findIndex((h, i) => i > 0 && (h.position ?? 0) < (rig.history[i - 1].position ?? 0) - 1)
     expect(rig.history[back - 1].position).toBeGreaterThanOrEqual(14 - MICRO_FADE - 1e-9) // a busca sai faltando até 20 ms
@@ -202,7 +205,9 @@ describe('repetir trecho: sem o próximo a tempo', () => {
     releasePlays()
     await rig.run(4.2)
     expect(rig.turns).toHaveLength(1)
+    expect(rig.turns[0].fresh).toBe(stuck)
     expectExactTurn(rig.turns[0])
+    expect(audios).toHaveLength(2)
   })
 
   /** A posição voltou por busca (o mesmo segmento): o índice do passo, em `history`. */
@@ -219,11 +224,13 @@ describe('repetir trecho: sem o próximo a tempo', () => {
     const late = rig.next()!
     await rig.at(13.99)
     await rig.run(0.2)
-    expect(late.closed).toBe(true)
+    expect(late.closed).toBe(false) // parado na abertura, para a volta seguinte
+    expect(late.paused).toBe(true)
     expect(rig.turns).toHaveLength(0)
     expect(rig.history[jumpBack(rig.history)].position).toBeCloseTo(10, 1)
     await rig.run(4.2)
     expect(rig.turns).toHaveLength(1)
+    expect(rig.turns[0].fresh).toBe(late)
     expectExactTurn(rig.turns[0])
   })
 

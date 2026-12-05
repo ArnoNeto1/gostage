@@ -24,6 +24,8 @@ export class FakeChannel implements EntryChannel {
   seeking = false
   isStarted: boolean
   readonly openAt: number
+  /** Voltas do Repetir trecho que a faixa já deu. */
+  vampTurns = 0
   position: number | null
   rate = 1
   starts = 0

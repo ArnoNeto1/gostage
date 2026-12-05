@@ -166,14 +166,16 @@ export class SegmentDeck {
 
   /**
    * Volta do trecho: `segment` (à parte, tocando mudo e alinhado) vira o principal, na velocidade pedida.
-   * A passagem de potência constante dura `duration` e acaba em `t0` (relógio do áudio): o antigo desce e
-   * fecha depois dela; o novo sobe.
+   * A passagem de potência constante dura `duration` e acaba em `t0` (relógio do áudio): o antigo desce, o
+   * novo sobe. Com a rampa em 0, o antigo, são e mudo, fica à parte e vai para `reuse` (vai e volta: ele é o
+   * próximo da volta seguinte); com erro, fecha e `reuse` recebe `null`.
    */
-  swapIn(segment: MediaSegment, t0: number, duration: number): void {
+  swapIn(segment: MediaSegment, t0: number, duration: number, reuse: (old: MediaSegment | null) => void): void {
     const old = this.current
     this.aside.delete(segment)
     if (!old || this.disposed || segment.disposed) {
       this.closeSegment(segment)
+      reuse(null)
       return
     }
     segment.role = 'main'
@@ -184,8 +186,14 @@ export class SegmentDeck {
     rampWithAt('equalPower', old.gain.gain, 0, duration, now, t0 - duration)
     const end = rampWithAt('equalPower', segment.gain.gain, 1, duration, now, t0 - duration)
     this.later(() => {
-      this.retiring.delete(old)
-      this.closeSegment(old)
+      const healthy = this.retiring.delete(old) && !old.disposed
+      if (healthy) {
+        old.role = 'loop'
+        this.aside.add(old)
+      } else {
+        this.closeSegment(old)
+      }
+      reuse(healthy ? old : null)
     }, (end - now) * 1000 + 40)
   }
 

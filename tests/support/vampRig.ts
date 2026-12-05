@@ -157,6 +157,9 @@ export async function playingVamp(cue: Cue = vampCue, armedAs?: Cue) {
     throw new Error('o motor não chegou lá')
   }
   const at = (seconds: number): Promise<void> => until(() => (position() ?? 0) >= seconds)
+  /** Voltas que saíram por busca (a posição voltou mais de meio segundo sem a passagem): as voltas não exatas. */
+  const seekTurns = (): number =>
+    history.filter((h, i) => i > 0 && (h.position ?? 0) < (history[i - 1].position ?? 0) - 0.5).length - turns.length
 
-  return { player, id, ctx, due, turns, history, channel, position, info, current, next, step, run, until, at, changes: () => changes }
+  return { player, id, ctx, due, turns, history, channel, position, info, current, next, step, run, until, at, seekTurns, changes: () => changes }
 }

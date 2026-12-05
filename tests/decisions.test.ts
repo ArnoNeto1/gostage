@@ -440,6 +440,19 @@ describe('createTriggerGuard (anti-clique-duplo)', () => {
     expect(allow('a')).toBe(false)
   })
 
+  it('mark renova a janela sem perguntar: a mesma chave fica barrada por mais 400 ms a partir dele', () => {
+    let now = 0
+    const allow = createTriggerGuard(400, () => now)
+    expect(allow('go')).toBe(true)
+    now = 200
+    expect(allow('go')).toBe(false)
+    allow.mark('go')
+    now = 500
+    expect(allow('go')).toBe(false) // 300 ms depois do mark
+    now = 600
+    expect(allow('go')).toBe(true)
+  })
+
   it('com muitas cues na sessão, a poda do mapa não solta quem ainda está na janela', () => {
     let now = 0
     const allow = createTriggerGuard(400, () => now)

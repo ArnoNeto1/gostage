@@ -127,6 +127,30 @@ describe('TOCAR com faixa repetindo o trecho', () => {
     expect(played).toEqual([])
   })
 
+  it('a emenda logo depois da saída passa (a trava foi gasta pela saída) e renova a trava: um TOCAR logo depois dela fica barrado', () => {
+    useUiStore.setState({ selectedCueId: 'b' }) // A toca repetindo o trecho; a próxima é B
+    showing([channel('ch1', 'repeating', 100, { cueId: 'a' })])
+    expect(controller.go()).toBe(true)
+    expect(exited).toEqual(['ch1'])
+    vi.advanceTimersByTime(200)
+    showing([channel('ch1', 'off', 100, { cueId: 'a' })])
+    expect(controller.followNext('a', 'ch1', { crossfade: 2, plan: null })).toBe(true)
+    expect(played).toEqual(['B'])
+    expect(selected()).toBe('c')
+    vi.advanceTimersByTime(300) // 500 ms depois da saída, 300 ms depois da emenda
+    expect(controller.go()).toBe(false)
+    expect(played).toEqual(['B'])
+  })
+
+  it('um TOCAR que tocou (não saiu) continua barrando a emenda logo depois', () => {
+    useUiStore.setState({ selectedCueId: 'b' })
+    showing([])
+    expect(controller.go()).toBe(true)
+    vi.advanceTimersByTime(200)
+    expect(controller.followNext('b', 'ch-b', { crossfade: 2, plan: null })).toBe(false)
+    expect(played).toEqual(['B'])
+  })
+
   it('a emenda e o Tocar juntas não saem da repetição', () => {
     showing([channel('ch1', 'repeating', 100)])
     useUiStore.setState({ selectedCueId: 'b' })

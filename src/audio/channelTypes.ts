@@ -21,5 +21,7 @@ export interface CueChannelOptions {
   leveling: number
   /** Posição (s, no arquivo) em que o disparo começa (emenda com plano); sem isso, no Trim In. */
   startAt?: number
+  /** Onde a faixa passa a soar, se depois de `startAt`: o ponto de entrada da troca na batida (o pré-rolo vem antes). */
+  entryAt?: number
   hooks: ChannelHooks
 }
