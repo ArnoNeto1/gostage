@@ -8,7 +8,7 @@ import { sequenceLockText } from '../../domain/sequence'
 import { LIMITS } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
 import { useLoudnessQueue } from '../../services/loudnessQueue'
-import { prioritizeRhythm, vampRhythmRequest } from '../../services/rhythmQueue'
+import { prioritizeRhythm, useRhythmQueue, vampBeatsPending, vampRhythmRequest } from '../../services/rhythmQueue'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
@@ -255,9 +255,10 @@ function CueTrim({ cue, update }: { cue: Cue; update: Update }) {
     s.project ? vampRhythmRequest(cue, cue.assetId ? s.assets[cue.assetId] : undefined, s.project.settings) : null,
   )
   useEffect(() => (rhythmRequest ? prioritizeRhythm([rhythmRequest]) : undefined), [rhythmRequest])
+  const analyzing = useRhythmQueue((s) => vampBeatsPending(rhythmRequest, s))
   const waveform = useCueWaveform(cue.assetId)
   const vamp = cue.vamp
-    ? { vampStart: cue.vampStart, vampEnd: cue.vampEnd, downbeats: downbeatsOf(rhythm), onChange: update }
+    ? { vampStart: cue.vampStart, vampEnd: cue.vampEnd, downbeats: downbeatsOf(rhythm), onChange: update, analyzing }
     : undefined
   return (
     <TrimSection

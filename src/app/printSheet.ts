@@ -21,7 +21,7 @@ export interface PrintCue {
   duration: string
   /** Como entra: "Sobrepor", "Abaixar as anteriores", "Transição cruzada (4 s)"... */
   enters: string
-  /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Repete o trecho até o TOCAR", "Emendar na próxima (6 s)". */
+  /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Repete o trecho até o TOCAR · depois saída gradual (2 s)", "Emendar na próxima (6 s)". */
   exits: string
 }
 
@@ -75,11 +75,21 @@ export function cueExits(
   settings: ProjectSettings,
 ): string {
   if (cue.loop) return 'Repetir (até abaixar)'
-  if (cue.vamp) return 'Repete o trecho até o TOCAR'
   const follow = effectiveFollow(cue, settings)
+  if (cue.vamp) {
+    // Repetindo, só sai no TOCAR; o que vem depois (a emenda ou a saída gradual) fica no roteiro, para o operador saber.
+    const then = follow.autoFollow ? `emenda na próxima (${seconds(follow.autoFollowSeconds)})` : afterFade(cue, duration, 'saída gradual')
+    return then ? `Repete o trecho até o TOCAR · depois ${then}` : 'Repete o trecho até o TOCAR'
+  }
   if (follow.autoFollow) return `Emendar na próxima (${seconds(follow.autoFollowSeconds)})`
+  const fade = afterFade(cue, duration, 'Saída gradual')
+  return fade || 'Até o fim'
+}
+
+/** "<rótulo> (N s)" da saída gradual do fim do trecho; '' se não há. */
+function afterFade(cue: Cue, duration: number, label: string): string {
   const fade = autoEndFade(playRegion(duration, cue.trimIn, cue.trimOut), cue.trimOut, duration, cue.fadeOut)
-  return fade > 0 ? `Saída gradual (${seconds(fade)})` : 'Até o fim'
+  return fade > 0 ? `${label} (${seconds(fade)})` : ''
 }
 
 /** Duração do trecho: "3:25" (ou "0:02,5" com décimos); desconhecida = "—". */

@@ -18,6 +18,8 @@ export interface TrimVamp extends VampSection {
   /** Tempos fortes analisados (s, no arquivo); `null` = sem análise. */
   downbeats: ArrayLike<number> | null
   onChange(patch: Partial<VampSection>): void
+  /** As batidas do áudio ainda estão sendo analisadas: "Analisando as batidas…" ao lado de "Ouvir a volta". */
+  analyzing?: boolean
 }
 
 interface TrimSectionProps {
@@ -141,6 +143,11 @@ export function TrimSection({ target, duration, waveform, previewSource, readPos
           <TextButton disabled={!canPreview} icon={<Headphones size={15} aria-hidden />} onClick={() => play('turn')}>
             Ouvir a volta
           </TextButton>
+        )}
+        {vamp?.analyzing && (
+          <span role="status" className="self-center text-xs text-faint">
+            Analisando as batidas…
+          </span>
         )}
         {previewing && (
           <TextButton tone="stop" icon={<Square size={13} fill="currentColor" aria-hidden />} onClick={() => engine.stopPreview()}>

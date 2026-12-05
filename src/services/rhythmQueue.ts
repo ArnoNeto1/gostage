@@ -111,6 +111,14 @@ export function vampRhythmRequest(cue: Cue, asset: AssetMeta | undefined, settin
   return cue.assetId
 }
 
+/**
+ * Mostra "Analisando as batidas…" no editor do trecho: o pedido do trecho (`vampRhythmRequest`) está de pé, ou seja,
+ * trecho ligado e ritmo faltando, e a análise ainda vai rodar (na fila ou rodando): não falhou e roda neste computador.
+ */
+export function vampBeatsPending(request: string | null, queue: Pick<RhythmQueueState, 'failed' | 'unavailable'>): boolean {
+  return request !== null && queue.unavailable === null && !queue.failed[request]
+}
+
 /** A análise terminou (bem, com erro ou largada): a trava sai. */
 async function clearPending(): Promise<void> {
   try {

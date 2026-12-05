@@ -145,6 +145,19 @@ describe('emenda', () => {
 describe('roteiro impresso e checagem', () => {
   it('a saída da faixa com trecho', () => {
     const vamp = createCue({ vamp: true, vampStart: 10, vampEnd: 20, autoFollow: true })
+    expect(cueExits(vamp, 120, DEFAULT_SETTINGS)).toBe('Repete o trecho até o TOCAR · depois emenda na próxima (6 s)')
+  })
+
+  it('a faixa com trecho segue o roteiro em sequência e a saída gradual depois da repetição', () => {
+    const vamp = createCue({ vamp: true, vampStart: 10, vampEnd: 20 })
+    const sequence = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceFollowSeconds: 4 }
+    expect(cueExits(vamp, 120, sequence)).toBe('Repete o trecho até o TOCAR · depois emenda na próxima (4 s)')
+    const fading = createCue({ vamp: true, vampStart: 10, vampEnd: 20, trimOut: 100, fadeOut: 2 })
+    expect(cueExits(fading, 120, DEFAULT_SETTINGS)).toBe('Repete o trecho até o TOCAR · depois saída gradual (2 s)')
+  })
+
+  it('a faixa com trecho sem emenda nem saída gradual fica só com a repetição', () => {
+    const vamp = createCue({ vamp: true, vampStart: 10, vampEnd: 20, fadeOut: 0 })
     expect(cueExits(vamp, 120, DEFAULT_SETTINGS)).toBe('Repete o trecho até o TOCAR')
   })
 

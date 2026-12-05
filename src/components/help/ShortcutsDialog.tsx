@@ -19,11 +19,11 @@ export function ShortcutsDialog() {
     <Modal title="Atalhos e travas de segurança" onClose={close} footer={<p className="text-sm text-faint">F1 ou ? abre este guia.</p>}>
       <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
         <Group title="Roteiro e emergência">
-          <Row keys={['Espaço']}>Tocar: toca a faixa selecionada e já seleciona a próxima</Row>
+          <Row keys={['Espaço']}>Tocar: toca a faixa selecionada e já seleciona a próxima, ou sai da repetição quando uma faixa está repetindo um trecho</Row>
           <Row keys={['↑', '↓']}>Escolhe a próxima faixa, sem tocar</Row>
           {presenterRemote && (
             <>
-              <Row keys={['PageDown']}>Passador de slides: toca a próxima faixa, como o Espaço</Row>
+              <Row keys={['PageDown']}>Passador de slides: toca a próxima faixa, como o Espaço, ou sai da repetição quando uma faixa está repetindo um trecho</Row>
               <Row keys={['PageUp']}>Passador de slides: volta a seleção para a faixa anterior, sem tocar</Row>
             </>
           )}
