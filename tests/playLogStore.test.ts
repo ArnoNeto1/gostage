@@ -5,7 +5,7 @@ import { createProject } from '../src/domain/defaults'
 import * as db from '../src/persistence/db'
 import { DB_NAME, closeDb, getKv, setKv } from '../src/persistence/db'
 import { deleteProject, saveProject } from '../src/persistence/projectRepo'
-import { appendEntry, deleteLog, playLogWrites, readLog, resetPlayLogWarning, updateEntry } from '../src/services/playLogStore'
+import { appendEntry, deleteLog, playLogWrites, readLog, resetPlayLogWarning, setEntryExcluded, updateEntry } from '../src/services/playLogStore'
 import { useUiStore } from '../src/store/uiStore'
 
 const entry = (id: string, over: Partial<PlayLogEntry> = {}): PlayLogEntry => ({
@@ -55,13 +55,34 @@ describe('registro guardado no kv', () => {
       entry('ok'),
       null,
       { id: 1 },
-      entry('x', { playedMs: -1 }),
       { ...entry('y'), kind: 'zzz' },
       entry('z', { live: 'sim' as never }),
     ])
     expect((await readLog('p1')).map((e) => e.id)).toEqual(['ok'])
     appendEntry('p1', entry('novo'))
     expect((await readLog('p1')).map((e) => e.id)).toEqual(['ok', 'novo'])
+  })
+
+  it('duração negativa (relógio que voltou) é lida como 0, a linha não some', async () => {
+    await setKv('playLog:p1', [entry('neg', { playedMs: -5000 })])
+    expect(await readLog('p1')).toMatchObject([{ id: 'neg', playedMs: 0 }])
+  })
+
+  it('assetId e a escolha do operador (excluded) ficam; valores fora do formato são ignorados; linha antiga segue sem eles', async () => {
+    appendEntry('p1', entry('a', { assetId: 'A1' }))
+    appendEntry('p1', entry('b', { assetId: null }))
+    appendEntry('p1', entry('old'))
+    setEntryExcluded('p1', 'a', true)
+    setEntryExcluded('p1', 'b', false)
+    setEntryExcluded('p1', 'sumiu', true)
+    const log = await readLog('p1')
+    expect(log).toHaveLength(3)
+    expect(log[0]).toMatchObject({ id: 'a', assetId: 'A1', excluded: true })
+    expect(log[1]).toMatchObject({ id: 'b', assetId: null, excluded: false })
+    expect('assetId' in log[2] || 'excluded' in log[2]).toBe(false)
+    await setKv('playLog:p1', [{ ...entry('x'), assetId: 7, excluded: 'sim' }])
+    const bad = (await readLog('p1'))[0]
+    expect('assetId' in bad || 'excluded' in bad).toBe(false)
   })
 
   it('apagar o registro tira a chave', async () => {

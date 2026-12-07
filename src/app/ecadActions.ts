@@ -35,9 +35,12 @@ export function ecadFileName(event: string, day: string, part: number, parts: nu
 
 const listOf = (project: Project, kind: SongKind) => (kind === 'cue' ? project.cues : project.pads)
 
-/** A mudança de título/autores de uma linha, para a faixa ou o efeito dela; `null` se ele não existe mais. */
-export function songEditFor(project: Project, line: Pick<EcadLine, 'kind' | 'refId'>, field: SongField, value: string): SongUpdate | null {
-  if (!listOf(project, line.kind).some((x) => x.id === line.refId)) return null
+/**
+ * A mudança de título/autores de uma linha, para a faixa ou o efeito dela; `null` se ele não existe mais ou
+ * se ganhou outro áudio depois de tocar (a edição fica só na linha do relatório).
+ */
+export function songEditFor(project: Project, line: Pick<EcadLine, 'kind' | 'refId' | 'linked'>, field: SongField, value: string): SongUpdate | null {
+  if (line.linked === false || !listOf(project, line.kind).some((x) => x.id === line.refId)) return null
   return { kind: line.kind, id: line.refId, patch: { [field]: value } }
 }
 

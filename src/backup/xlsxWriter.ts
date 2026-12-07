@@ -33,12 +33,17 @@ const MERGES = [
   `A${LAW_ROW}:N${LAW_ROW}`,
 ]
 
-/** Remove o que o XML 1.0 não aceita e escapa os cinco caracteres especiais. */
+/**
+ * Deixa o texto bem formado (surrogate solto, de um emoji cortado pelo limite de caracteres, vira U+FFFD: sem
+ * isso o UTF-8 sai inválido e o Excel recusa a planilha), remove o que o XML 1.0 não aceita e escapa os
+ * cinco caracteres especiais.
+ */
 export function xmlEscape(s: string): string {
   return (
     s
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
       // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')

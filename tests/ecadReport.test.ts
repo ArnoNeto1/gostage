@@ -2,7 +2,7 @@ import JSZip from 'jszip'
 import { describe, expect, it } from 'vitest'
 import { buildEcadReport, forms, logDays, missing, type EcadHeader, type EcadLine, type EcadReport } from '../src/app/ecadReport'
 import type { PlayLogEntry } from '../src/app/playLog'
-import { ecadWorkbook } from '../src/backup/xlsxWriter'
+import { ecadWorkbook, xmlEscape } from '../src/backup/xlsxWriter'
 import type { Project } from '../src/domain/types'
 
 const at = (d: string, h: number, m = 0): string => {
@@ -29,15 +29,60 @@ interface Song {
 const project = (cues: Song[] = [], pads: Song[] = []): Project => ({ cues, pads }) as unknown as Project
 
 describe('buildEcadReport', () => {
-  it('filtra o dia em hora local, em ordem', () => {
+  it('o dia do evento vai até as 6 h da manhã seguinte, em hora local, em ordem', () => {
     const log = [
-      entry({ id: 'b', at: at('2026-03-10', 23, 30) }),
       entry({ id: 'x', at: at('2026-03-11', 0, 10) }),
-      entry({ id: 'a', at: at('2026-03-10', 0, 5) }),
+      entry({ id: 'b', at: at('2026-03-10', 23, 30) }),
+      entry({ id: 'n', at: at('2026-03-11', 6, 10) }),
+      entry({ id: 'a', at: at('2026-03-10', 19) }),
+      entry({ id: 'y', at: at('2026-03-11', 1, 30) }),
+      entry({ id: 'm', at: at('2026-03-10', 5, 59) }),
     ]
     const r = buildEcadReport(log, '2026-03-10', project())
     expect(r.day).toBe('2026-03-10')
-    expect(r.lines.map((l) => l.entryId)).toEqual(['a', 'b'])
+    expect(r.lines.map((l) => l.entryId)).toEqual(['a', 'b', 'x', 'y'])
+    expect(buildEcadReport(log, '2026-03-11', project()).lines.map((l) => l.entryId)).toEqual(['n'])
+    expect(buildEcadReport(log, '2026-03-09', project()).lines.map((l) => l.entryId)).toEqual(['m'])
+  })
+
+  it('a marcação guardada na linha vence a regra padrão, nos dois sentidos', () => {
+    const log = [
+      entry({ id: 'v', live: true, excluded: true }),
+      entry({ id: 'r', live: false, excluded: false }),
+      entry({ id: 'l', live: true }),
+      entry({ id: 'e', live: false }),
+    ]
+    const l = buildEcadReport(log, '2026-03-10', project()).lines
+    expect(l.map((x) => [x.entryId, x.checked])).toEqual([
+      ['v', false],
+      ['r', true],
+      ['l', true],
+      ['e', false],
+    ])
+  })
+
+  it('faixa com o áudio trocado depois de tocar: vale a foto; mesmo áudio ou linha antiga: vale o atual', () => {
+    const log = [
+      entry({ id: 'same', refId: 'c1', assetId: 'A1' }),
+      entry({ id: 'swapped', refId: 'c2', assetId: 'A1', title: 'Foto', authors: 'Foto A' }),
+      entry({ id: 'old', refId: 'c3', title: 'Foto3', authors: 'Foto3 A' }),
+      entry({ id: 'pad', kind: 'pad', refId: 'p1', assetId: 'P1', title: 'Foto4', authors: 'Foto4 A' }),
+    ]
+    const proj = {
+      cues: [
+        { id: 'c1', assetId: 'A1', songTitle: 'Novo', songAuthors: 'Autor' },
+        { id: 'c2', assetId: 'A2', songTitle: 'Outra', songAuthors: 'Outro' },
+        { id: 'c3', assetId: 'A9', songTitle: 'Atual3', songAuthors: 'Autor3' },
+      ],
+      pads: [{ id: 'p1', assetId: 'P2', songTitle: 'Pad outro', songAuthors: 'X' }],
+    } as unknown as Project
+    const l = buildEcadReport(log, '2026-03-10', proj).lines
+    expect(l.map((x) => [x.title, x.authors, x.linked])).toEqual([
+      ['Novo', 'Autor', true],
+      ['Foto', 'Foto A', false],
+      ['Atual3', 'Autor3', true],
+      ['Foto4', 'Foto4 A', false],
+    ])
   })
 
   it('valores atuais da faixa ou do efeito vencem a foto; vazio usa a foto', () => {
@@ -69,10 +114,25 @@ describe('buildEcadReport', () => {
   })
 })
 
+describe('xmlEscape com texto partido', () => {
+  it('surrogate solto (emoji cortado) vira U+FFFD; emoji inteiro e texto comum ficam', () => {
+    expect(xmlEscape('Valsa \uD83D fim')).toBe('Valsa \uFFFD fim')
+    expect(xmlEscape('a\uDE00b')).toBe('a\uFFFDb')
+    expect(xmlEscape('ok \uD83D\uDE00 &')).toBe('ok \uD83D\uDE00 &amp;')
+    expect(xmlEscape('x\uFFFE\uFFFFy\u0001')).toBe('xy')
+  })
+})
+
 describe('logDays', () => {
   it('dias distintos, mais recente primeiro', () => {
-    const log = [entry({ at: at('2026-03-10', 20) }), entry({ at: at('2026-03-12', 1) }), entry({ at: at('2026-03-10', 22) })]
+    const log = [entry({ at: at('2026-03-10', 20) }), entry({ at: at('2026-03-12', 7) }), entry({ at: at('2026-03-10', 22) })]
     expect(logDays(log)).toEqual(['2026-03-12', '2026-03-10'])
+  })
+
+  it('cerimônia que passa da meia-noite é um dia só, com a data de início', () => {
+    const log = [entry({ at: at('2026-03-10', 19) }), entry({ at: at('2026-03-10', 23, 30) }), entry({ at: at('2026-03-11', 1, 30) })]
+    expect(logDays(log)).toEqual(['2026-03-10'])
+    expect(logDays([entry({ at: at('2026-03-11', 6, 10) })])).toEqual(['2026-03-11'])
   })
 })
 

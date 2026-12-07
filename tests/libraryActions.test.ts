@@ -77,6 +77,14 @@ describe('"Usar" um som da biblioteca', () => {
     expect(pads()[0]).toMatchObject({ name: 'Ding', assetId: result.asset.id, trimIn: 0, trimOut: null })
   })
 
+  it('efeito que era música: o som da biblioteca limpa título e autores e desliga a chave do ECAD', async () => {
+    store().setPad('A', 6, { assetId: 'velho', name: 'Abertura', songTitle: 'Parabéns pra Você', songAuthors: 'Hill', ecad: true })
+
+    await assignLibrarySound(sound('ding'), { kind: 'pad', bank: 'A', slot: 6 })
+
+    expect(pads()[0]).toMatchObject({ songTitle: '', songAuthors: '', ecad: false })
+  })
+
   it('passagem de som num slot vazio nasce liga-desliga, repetindo (liga, confere as caixas, desliga)', async () => {
     await assignLibrarySound(sound('ruido-rosa'), { kind: 'pad', bank: 'A', slot: 11 })
     expect(pads()[0]).toMatchObject({ slot: 11, name: 'Ruído rosa', color: 'slate', mode: 'toggle', loop: true })

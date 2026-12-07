@@ -5,6 +5,7 @@ import type { AssetMeta, Cue, Pad } from '../domain/types'
 import { fitsCueList, libraryAssetName, libraryCategory, type LibrarySound } from '../library/catalog'
 import { forgetLibraryAudio, loadLibraryAudio } from '../library/libraryAudio'
 import { AssetImportError, importGeneratedAudio } from '../services/assetService'
+import { songFieldsOnReplace } from '../services/songTags'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore, type LibraryTarget } from '../store/uiStore'
@@ -120,9 +121,10 @@ export async function assignLibrarySound(sound: LibrarySound, target: LibraryTar
   AudioEngine.get().preparePads([asset.id])
   const existing = store.project?.pads.some((p) => p.bank === target.bank && p.slot === target.slot)
   // No efeito existente o corte volta ao arquivo inteiro, até no efeito sem áudio (que guarda o corte
-  // para o mesmo arquivo escolhido de novo): um som da biblioteca nunca é o arquivo de antes.
+  // para o mesmo arquivo escolhido de novo): um som da biblioteca nunca é o arquivo de antes. A biblioteca
+  // só tem efeitos prontos, nunca repertório: título, autores e a chave do ECAD da música de antes saem.
   const patch: Partial<Pad> = existing
-    ? { assetId: asset.id, name: sound.name, trimIn: 0, trimOut: null }
+    ? { assetId: asset.id, name: sound.name, trimIn: 0, trimOut: null, ...songFieldsOnReplace(null), ecad: false }
     : { ...libraryCategory(sound.category).pad, assetId: asset.id, name: sound.name }
   const pad = store.setPad(target.bank, target.slot, patch)
   if (!pad) throw new AssetImportError('Este lugar da mesa de efeitos não existe')

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PREVIEW_PREFIX } from '../src/audio/decisions'
 import { createPlayLogger, type PlayLogDeps, type PlayLogEntry } from '../src/app/playLog'
 
@@ -10,8 +10,8 @@ function setup(over: Partial<PlayLogDeps> = {}) {
   const entries: PlayLogEntry[] = []
   const updates: { projectId: string; id: string; playedMs: number }[] = []
   let live = false
-  const cues: Record<string, { title: string; authors: string; regionSec: number | null }> = {
-    a: { title: 'Ave Maria', authors: 'Schubert', regionSec: 200 },
+  const cues: Record<string, { title: string; authors: string; regionSec: number | null; assetId?: string | null }> = {
+    a: { title: 'Ave Maria', authors: 'Schubert', regionSec: 200, assetId: 'A1' },
   }
   const deps: PlayLogDeps = {
     now: () => t,
@@ -48,7 +48,7 @@ function setup(over: Partial<PlayLogDeps> = {}) {
   }
   const ch = (status: string, id = 'c1', cueId = 'a', name = 'Faixa') => ({ id, cueId, name, status })
   const snap = (...channels: ReturnType<typeof ch>[]) => logger.observe({ channels: channels as never })
-  return { logger, advance, entries, updates, ch, snap, cues, setLive: (v: boolean) => (live = v), timers }
+  return { logger, advance, entries, updates, ch, snap, cues, setLive: (v: boolean) => (live = v), timers, jump: (ms: number) => void (t += ms) }
 }
 
 describe('registro do que tocou', () => {
@@ -210,13 +210,57 @@ describe('registro do que tocou', () => {
   it('efeito com chave ligada vira uma linha na hora; sem chave, nada', () => {
     const s = setup()
     s.setLive(true)
-    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', songTitle: '', songAuthors: '', ecad: false })
+    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: '', songAuthors: '', ecad: false })
     expect(s.entries).toEqual([])
-    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', songTitle: ' Hino ', songAuthors: 'Fulano', ecad: true })
+    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: ' Hino ', songAuthors: 'Fulano', ecad: true })
     expect(s.entries).toHaveLength(1)
     expect(s.entries[0]).toMatchObject({ kind: 'pad', refId: 'pd', title: 'Hino', authors: 'Fulano', playedMs: 0, live: true })
-    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', songTitle: '', songAuthors: '', ecad: true })
+    s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: '', songAuthors: '', ecad: true })
     expect(s.entries[1].title).toBe('Aplausos')
+  })
+
+  it('a linha guarda o áudio de quando tocou (faixa e efeito)', () => {
+    const s = setup()
+    s.snap(s.ch('playing'))
+    s.advance(10_000)
+    s.logger.padPlayed({ id: 'pd', name: 'Hino', assetId: 'P1', songTitle: '', songAuthors: '', ecad: true })
+    s.logger.padPlayed({ id: 'pe', name: 'Sem áudio', assetId: null, songTitle: '', songAuthors: '', ecad: true })
+    expect(s.entries.map((e) => e.assetId)).toEqual(['A1', 'P1', null])
+  })
+
+  it('relógio voltando no meio da música: a duração nunca fica negativa', () => {
+    const s = setup()
+    s.snap(s.ch('playing'))
+    s.advance(12_000)
+    s.jump(-30_000)
+    s.snap()
+    expect(s.updates).toHaveLength(1)
+    expect(s.updates[0].playedMs).toBe(0)
+    const early = setup()
+    early.snap(early.ch('playing'))
+    early.advance(3_000)
+    early.jump(-60_000)
+    early.snap(early.ch('paused'))
+    early.jump(60_000)
+    early.snap(early.ch('playing'))
+    early.advance(10_000)
+    expect(early.entries[0].playedMs).toBeGreaterThanOrEqual(0)
+  })
+
+  it('falha dentro do temporizador não escapa (o registro nunca derruba o som)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const s = setup({
+      sink: {
+        append: () => {
+          throw new Error('disco cheio')
+        },
+        update: () => {},
+      },
+    })
+    s.snap(s.ch('playing'))
+    expect(() => s.advance(10_000)).not.toThrow()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
   })
 
   it('dispose cancela os temporizadores', () => {

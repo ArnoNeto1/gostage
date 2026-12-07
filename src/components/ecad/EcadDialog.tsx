@@ -8,7 +8,7 @@ import { XLSX_FILE, chooseSaveTarget } from '../../backup/exportZip'
 import { brDate, ecadWorkbook } from '../../backup/xlsxWriter'
 import { DEFAULT_ECAD } from '../../domain/defaults'
 import { getAsset } from '../../persistence/assetRepo'
-import { readLog } from '../../services/playLogStore'
+import { readLog, setEntryExcluded } from '../../services/playLogStore'
 import { readSongTags, type SongTags } from '../../services/songTags'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -48,7 +48,6 @@ function EcadDialogBody() {
   const [log, setLog] = useState<PlayLogEntry[] | null>(null)
   const [day, setDay] = useState('')
   const [evento, setEvento] = useState(project?.name ?? '')
-  const [checks, setChecks] = useState<Record<string, boolean>>({})
   const [edits, setEdits] = useState<Record<string, { title?: string; authors?: string }>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const projectId = project?.id ?? null
@@ -79,9 +78,8 @@ function EcadDialogBody() {
         ...l,
         title: edits[l.entryId]?.title ?? l.title,
         authors: edits[l.entryId]?.authors ?? l.authors,
-        checked: checks[l.entryId] ?? l.checked,
       })),
-    [report, edits, checks],
+    [report, edits],
   )
   const current = useMemo(() => (report ? { ...report, lines } : null), [report, lines])
 
@@ -98,8 +96,14 @@ function EcadDialogBody() {
 
   const chooseDay = (value: string): void => {
     setDay(value)
-    setChecks({})
     setEdits({})
+  }
+
+  // A marcação fica guardada na linha do registro: sobrevive a imprimir, trocar de dia e reabrir a janela.
+  const check = (line: EcadLine, on: boolean): void => {
+    if (!projectId) return
+    setLog((entries) => entries?.map((e) => (e.id === line.entryId ? { ...e, excluded: !on } : e)) ?? null)
+    setEntryExcluded(projectId, line.entryId, !on)
   }
 
   const edit = (line: EcadLine, field: 'title' | 'authors', value: string): void => {
@@ -155,7 +159,8 @@ function EcadDialogBody() {
 
   const print = (): void => {
     if (playing) return
-    printPage(window, `ECAD - ${evento} - ${brDate(chosen).replaceAll('/', '-')}`, close)
+    // A janela fica aberta: depois de imprimir o operador ainda salva a planilha com as mesmas marcações.
+    printPage(window, `ECAD - ${evento} - ${brDate(chosen).replaceAll('/', '-')}`, () => {})
   }
 
   return (
@@ -235,7 +240,7 @@ function EcadDialogBody() {
                 </ul>
               </div>
             )}
-            <EcadLinesTable lines={lines} onCheck={(line, on) => setChecks((c) => ({ ...c, [line.entryId]: on }))} onEdit={edit} />
+            <EcadLinesTable lines={lines} onCheck={check} onEdit={edit} />
           </div>
         )}
       </Modal>

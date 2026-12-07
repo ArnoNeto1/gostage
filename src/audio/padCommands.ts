@@ -1,4 +1,5 @@
 import type { Pad } from '../domain/types'
+import type { PadAction } from './decisions'
 import type { AssetRegistry } from './AssetRegistry'
 import { decodePadAudio } from './padDecode'
 import type { PadPlayer } from './PadPlayer'
@@ -35,8 +36,11 @@ export class PadCommands {
     return this.deps.registry.getBuffer(assetId) !== undefined
   }
 
-  /** Dispara um pad. Nunca dispara "atrasado": se o áudio ainda não está decodificado, recusa e avisa. */
-  trigger(pad: Pad): boolean {
+  /**
+   * Dispara um pad e devolve o que o motor fez ('start', 'restart' ou 'stop'); `false` = recusado.
+   * Nunca dispara "atrasado": se o áudio ainda não está decodificado, recusa e avisa.
+   */
+  trigger(pad: Pad): PadAction | false {
     const { registry, notice } = this.deps
     const ctx = this.deps.ctx()
     const pads = this.deps.pads()
@@ -52,8 +56,7 @@ export class PadCommands {
       return false
     }
     if (ctx.state !== 'running') this.deps.resume()
-    pads.trigger(pad, buffer)
-    return true
+    return pads.trigger(pad, buffer)
   }
 
   release(padId: string): void {

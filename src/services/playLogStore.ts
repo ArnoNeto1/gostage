@@ -25,7 +25,7 @@ function enqueue(task: () => Promise<void>): void {
   queue = queue.then(task).catch(failed)
 }
 
-/** Linha válida? Confere o formato, sem confiar no que está guardado. */
+/** Linha válida? Confere o formato, sem confiar no que está guardado (duração negativa é lida como 0, ver `load`). */
 function isEntry(v: unknown): v is PlayLogEntry {
   if (typeof v !== 'object' || v === null) return false
   const e = v as Record<string, unknown>
@@ -38,7 +38,6 @@ function isEntry(v: unknown): v is PlayLogEntry {
     typeof e.authors === 'string' &&
     typeof e.playedMs === 'number' &&
     Number.isFinite(e.playedMs) &&
-    e.playedMs >= 0 &&
     typeof e.live === 'boolean'
   )
 }
@@ -54,8 +53,11 @@ async function load(projectId: string): Promise<PlayLogEntry[]> {
     refId: e.refId,
     title: e.title,
     authors: e.authors,
-    playedMs: e.playedMs,
+    playedMs: Math.max(0, e.playedMs),
     live: e.live,
+    // Campos de versões novas: só entram quando têm o formato certo; linha antiga segue sem eles.
+    ...(typeof e.assetId === 'string' || e.assetId === null ? { assetId: e.assetId } : {}),
+    ...(typeof e.excluded === 'boolean' ? { excluded: e.excluded } : {}),
   }))
 }
 
@@ -75,6 +77,17 @@ export function updateEntry(projectId: string, id: string, playedMs: number): vo
     const entry = list.find((e) => e.id === id)
     if (!entry) return
     entry.playedMs = playedMs
+    await setKv(keyOf(projectId), list)
+  })
+}
+
+/** Guarda a escolha do operador no relatório (fora/dentro) numa linha (em segundo plano). */
+export function setEntryExcluded(projectId: string, id: string, excluded: boolean): void {
+  enqueue(async () => {
+    const list = await load(projectId)
+    const entry = list.find((e) => e.id === id)
+    if (!entry) return
+    entry.excluded = excluded
     await setKv(keyOf(projectId), list)
   })
 }

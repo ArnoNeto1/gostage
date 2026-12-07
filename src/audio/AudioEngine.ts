@@ -4,6 +4,7 @@ import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import { ChannelCommands } from './channelCommands'
 import { CuePlayer, type FollowStart } from './CuePlayer'
+import type { PadAction } from './decisions'
 import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
@@ -306,7 +307,7 @@ export class AudioEngine {
 
   preparePads(assetIds: Iterable<string>): void { this.padCommands.prepare(assetIds) }
   isPadReady(assetId: string): boolean { return this.padCommands.isReady(assetId) }
-  triggerPad(pad: Pad): boolean { return this.padCommands.trigger(pad) }
+  triggerPad(pad: Pad): PadAction | false { return this.padCommands.trigger(pad) }
   stopPad(padId: string): void { this.pads?.stopPad(padId) }
   fadeOutPad(padId: string, duration: number): void { this.pads?.fadePad(padId, duration) }
   setPadVolume(padId: string, volume: number): void { this.pads?.setVolume(padId, volume) }

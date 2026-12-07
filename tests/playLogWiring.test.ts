@@ -23,7 +23,7 @@ const projectId = (): string => useProjectStore.getState().project!.id
 describe('ligação do registro com o controle', () => {
   it('disparo aceito de efeito com a chave ligada entra no registro; sem chave ou recusado, não', async () => {
     const off = connectPlayLog()
-    const accepted = vi.spyOn(engine, 'triggerPad').mockReturnValue(true)
+    const accepted = vi.spyOn(engine, 'triggerPad').mockReturnValue('start')
     useUiStore.setState({ mode: 'live' })
     controller.triggerPad(createPad('A', 0, { id: 'p-on', name: 'Hino', assetId: 'x', ecad: true, songTitle: 'Hino Nacional', songAuthors: 'Duque' }))
     controller.triggerPad(createPad('A', 1, { id: 'p-off', name: 'Sino', assetId: 'y', ecad: false }))
@@ -37,8 +37,24 @@ describe('ligação do registro com o controle', () => {
     useUiStore.setState({ mode: 'edit' })
   })
 
+  it('efeito liga/desliga: a tecla que desliga não vira linha; no modo recomeçar cada disparo conta', async () => {
+    const off = connectPlayLog()
+    const trig = vi.spyOn(engine, 'triggerPad')
+    const toggle = createPad('A', 0, { id: 'p-tg', name: 'Valsa', assetId: 'x', ecad: true, mode: 'toggle' })
+    trig.mockReturnValueOnce('start').mockReturnValueOnce('stop')
+    controller.triggerPad(toggle)
+    controller.triggerPad(toggle)
+    const retrig = createPad('A', 1, { id: 'p-rt', name: 'Hino', assetId: 'y', ecad: true, mode: 'retrigger' })
+    trig.mockReturnValueOnce('start').mockReturnValueOnce('restart')
+    controller.triggerPad(retrig)
+    controller.triggerPad(retrig)
+    await playLogWrites()
+    expect((await readLog(projectId())).map((e) => e.refId)).toEqual(['p-tg', 'p-rt', 'p-rt'])
+    off()
+  })
+
   it('desligado, o disparo segue e nada é registrado', async () => {
-    vi.spyOn(engine, 'triggerPad').mockReturnValue(true)
+    vi.spyOn(engine, 'triggerPad').mockReturnValue('start')
     controller.triggerPad(createPad('A', 0, { id: 'p-on', name: 'Hino', assetId: 'x', ecad: true }))
     await playLogWrites()
     expect(await readLog(projectId())).toEqual([])

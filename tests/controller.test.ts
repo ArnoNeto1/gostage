@@ -256,7 +256,7 @@ describe('pads pelo teclado', () => {
     const triggered: string[] = []
     vi.spyOn(engine, 'triggerPad').mockImplementation((pad) => {
       triggered.push(pad.name)
-      return true
+      return 'start'
     })
     useProjectStore.getState().setPad('A', 0, { name: 'Aplausos A', assetId: 'x' })
     useProjectStore.getState().setPad('B', 0, { name: 'Sino B', assetId: 'y' })

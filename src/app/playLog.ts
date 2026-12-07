@@ -25,6 +25,10 @@ export interface PlayLogEntry {
   playedMs: number
   /** Estava no modo Ao vivo quando a linha nasceu. */
   live: boolean
+  /** O áudio da faixa ou do efeito quando a linha nasceu; ausente nas linhas antigas. */
+  assetId?: string | null
+  /** Escolha do operador no relatório: `true` = fora, `false` = dentro; ausente = ainda sem escolha. */
+  excluded?: boolean
 }
 
 /** Tocar este tanto (ou a faixa inteira, se for mais curta) faz a execução valer. */
@@ -37,6 +41,8 @@ const COUNTING = new Set<string>(['playing', 'fading', 'stopping'])
 export interface CueDescription {
   title: string
   authors: string
+  /** O áudio da faixa agora; ausente = desconhecido. */
+  assetId?: string | null
   /** Tamanho do trecho que toca, em segundos; `null` = desconhecido. */
   regionSec: number | null
 }
@@ -58,7 +64,7 @@ type ObservedChannel = Pick<ChannelInfo, 'id' | 'cueId' | 'name' | 'status'>
 
 export interface PlayLogger {
   observe(snapshot: { channels: readonly ObservedChannel[] }): void
-  padPlayed(pad: Pick<Pad, 'id' | 'name' | 'songTitle' | 'songAuthors' | 'ecad'>): void
+  padPlayed(pad: Pick<Pad, 'id' | 'name' | 'assetId' | 'songTitle' | 'songAuthors' | 'ecad'>): void
   dispose(): void
 }
 
@@ -83,7 +89,9 @@ export const thresholdMsFor = (regionSec: number | null): number =>
 export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
   const tracked = new Map<string, Tracked>()
 
-  const playedNow = (t: Tracked): number => t.playedMs + (t.since === null ? 0 : deps.now() - t.since)
+  // O relógio pode voltar no meio da música: o que se soma nunca é negativo.
+  const sinceMs = (t: Tracked): number => (t.since === null ? 0 : Math.max(0, deps.now() - t.since))
+  const playedNow = (t: Tracked): number => t.playedMs + sinceMs(t)
 
   const createEntry = (t: Tracked): void => {
     if (t.entryId !== null || t.projectId === null || t.startedAt === null) return
@@ -97,6 +105,7 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
       authors: info?.authors.trim() ?? '',
       playedMs: Math.round(playedNow(t)),
       live: deps.isLive(),
+      assetId: info?.assetId ?? null,
     }
     t.entryId = entry.id
     deps.sink.append(t.projectId, entry)
@@ -109,7 +118,11 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
     if (t.entryId === null) {
       t.timer = deps.setTimer(() => {
         t.timer = undefined
-        createEntry(t)
+        try {
+          createEntry(t)
+        } catch (err) {
+          console.warn('[GoStage] falha ao registrar o que tocou', err) // o registro nunca derruba o som
+        }
       }, Math.max(0, t.thresholdMs - t.playedMs))
     }
   }
@@ -117,7 +130,7 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
   const stopCounting = (t: Tracked): void => {
     if (t.timer !== undefined) deps.clearTimer(t.timer)
     t.timer = undefined
-    if (t.since !== null) t.playedMs += deps.now() - t.since
+    t.playedMs += sinceMs(t)
     t.since = null
   }
 
@@ -170,6 +183,7 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
         authors: pad.songAuthors.trim(),
         playedMs: 0,
         live: deps.isLive(),
+        assetId: pad.assetId,
       })
     },
     dispose() {
@@ -195,7 +209,7 @@ export function connectPlayLog(): () => void {
       if (!cue) return null
       const duration = cue.assetId ? (assets[cue.assetId]?.duration ?? 0) : 0
       const end = cue.trimOut ?? (duration > 0 ? duration : null)
-      return { title: cue.songTitle, authors: cue.songAuthors, regionSec: end === null ? null : end - cue.trimIn }
+      return { title: cue.songTitle, authors: cue.songAuthors, assetId: cue.assetId, regionSec: end === null ? null : end - cue.trimIn }
     },
     sink: { append: appendEntry, update: updateEntry },
   })

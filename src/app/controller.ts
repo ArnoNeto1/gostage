@@ -188,7 +188,10 @@ export const panic = (): void => engine().panic()
 
 /** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
 export function triggerPad(pad: Pad): void {
-  if (pad.assetId && engine().triggerPad(pad)) recordPadPlay(pad)
+  if (!pad.assetId) return
+  const action = engine().triggerPad(pad)
+  // A tecla que desliga um efeito liga/desliga não é uma execução nova.
+  if (action === 'start' || action === 'restart') recordPadPlay(pad)
 }
 
 /** Atalho 1–9, 0, Q, W: dispara o pad daquele slot no banco que está à mostra. */

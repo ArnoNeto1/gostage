@@ -60,6 +60,10 @@ describe('editar título e autores volta para a faixa ou o efeito', () => {
   it('null se a faixa não existe mais', () => {
     expect(songEditFor(project(), line('cue', 'zzz'), 'songTitle', 'x')).toBeNull()
   })
+  it('null se a faixa ganhou outro áudio depois de tocar: a edição fica só na linha do relatório', () => {
+    expect(songEditFor(project(), { ...line('cue', 'c1'), linked: false }, 'songTitle', 'x')).toBeNull()
+    expect(songEditFor(project(), { ...line('cue', 'c1'), linked: true }, 'songTitle', 'x')).not.toBeNull()
+  })
   it('songRefs: um por faixa/efeito, sem repetir', () => {
     expect(songRefs([line('cue', 'c1'), line('cue', 'c1'), line('pad', 'p1')])).toEqual([
       { kind: 'cue', id: 'c1' },
