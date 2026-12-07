@@ -28,7 +28,7 @@ export function GoButton() {
       type="button"
       disabled={!text.enabled}
       onClick={() => void go()}
-      className="group flex h-14 w-full items-center gap-4 rounded-xl border-2 px-4 text-left transition-colors enabled:border-go enabled:bg-go enabled:text-go-ink enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:border-line disabled:bg-panel-2 disabled:text-faint"
+      className="group flex h-14 min-w-0 flex-1 items-center gap-4 rounded-xl border-2 px-4 text-left transition-colors enabled:border-go enabled:bg-go enabled:text-go-ink enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:border-line disabled:bg-panel-2 disabled:text-faint"
     >
       {/* SAIR DA REPETIÇÃO é comprido: menor, e quebra em duas linhas se faltar espaço. */}
       <span className={`font-display font-bold leading-none tracking-tight ${text.action === 'TOCAR' ? 'text-3xl' : 'text-lg'}`}>

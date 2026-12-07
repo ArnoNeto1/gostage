@@ -127,7 +127,8 @@ export function CueListPanel() {
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
         </div>
       </div>
-      <div className="px-3 pt-3">
+      {/* TOCAR e "Tocar juntas" na mesma linha: a lista fica com o espaço. */}
+      <div className="flex gap-2 px-3 pt-3">
         <GoButton />
         <MarkedBar />
       </div>
