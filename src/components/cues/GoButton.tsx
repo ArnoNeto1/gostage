@@ -10,6 +10,7 @@ import { goButtonText } from './liveText'
 /**
  * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: a tecla do Tocar, Espaço no padrão). Com uma
  * faixa repetindo o trecho, o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
+ * Baixo (56 px) no modo edição e no ao vivo, a pedido do usuário: a lista do roteiro fica com o espaço.
  */
 export function GoButton() {
   const ready = usePlaybackStore((s) => s.engine.ready)
@@ -27,18 +28,18 @@ export function GoButton() {
       type="button"
       disabled={!text.enabled}
       onClick={() => void go()}
-      className="group flex h-24 w-full items-center gap-5 rounded-xl border-2 px-5 text-left transition-colors enabled:border-go enabled:bg-go enabled:text-go-ink enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:border-line disabled:bg-panel-2 disabled:text-faint"
+      className="group flex h-14 w-full items-center gap-4 rounded-xl border-2 px-4 text-left transition-colors enabled:border-go enabled:bg-go enabled:text-go-ink enabled:hover:brightness-110 disabled:cursor-not-allowed disabled:border-line disabled:bg-panel-2 disabled:text-faint"
     >
       {/* SAIR DA REPETIÇÃO é comprido: menor, e quebra em duas linhas se faltar espaço. */}
-      <span className={`font-display font-bold leading-none tracking-tight ${text.action === 'TOCAR' ? 'text-6xl' : 'text-4xl'}`}>
+      <span className={`font-display font-bold leading-none tracking-tight ${text.action === 'TOCAR' ? 'text-3xl' : 'text-lg'}`}>
         {text.action}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm font-semibold opacity-75">{text.caption}</span>
-        <span className="truncate font-display text-3xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
+        <span className="truncate text-xs font-semibold leading-tight opacity-75">{text.caption}</span>
+        <span className="truncate font-display text-xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
       </span>
       {goKey && (
-        <kbd className="shrink-0 rounded-md border-2 border-current/40 px-2.5 py-1 font-mono text-sm font-bold opacity-80">
+        <kbd className="shrink-0 rounded-md border-2 border-current/40 px-2 py-0.5 font-mono text-xs font-bold opacity-80">
           {keyLabel(goKey).toUpperCase()}
         </kbd>
       )}
