@@ -115,7 +115,8 @@ export function captureActive(capturing: ShortcutId | null, dialog: DialogId | n
 
 /**
  * Traduz uma tecla em ação, pelas teclas do operador (`ctx.keymap`; ausente = as padrão). Regras de segurança:
- * - Trocando a tecla de um atalho (`ctx.capturing`), nada dispara, nem o Parar tudo: a tecla é da troca.
+ * - Trocando a tecla de um atalho (`ctx.capturing`), nada dispara, nem o Parar tudo: a tecla é da troca. Só
+ *   soltar a tecla do Microfone continua soltando (o microfone nunca fica preso).
  * - Parar tudo (Shift+Esc no padrão) funciona com qualquer janela aberta e segurando a tecla. Num campo de
  *   texto, só se a tecla dele não escreve nem edita texto (`worksWhileTyping`: Esc, F2–F24, Pause; Ctrl ou
  *   Alt + tecla que não é comando de edição): digitar o nome de uma faixa nunca para o evento.
@@ -123,8 +124,9 @@ export function captureActive(capturing: ShortcutId | null, dialog: DialogId | n
  * - Foco em campo de texto ou modal aberto: nenhum outro atalho age.
  * - Repetição automática da tecla é ignorada (segurar Espaço não dispara várias cues).
  * - A tecla vale com os modificadores dela (Shift, Ctrl, Alt); Shift junto de uma tecla sem modificador vale
- *   a ação dela, se o Shift + tecla não for de outra (`findShortcut`). AltGr (Ctrl+Alt) nunca é atalho; as
- *   outras teclas com Ctrl/Alt/Cmd que não são do operador ficam com o navegador (Ctrl+F, Ctrl+D...).
+ *   a ação dela, se o Shift + tecla não for de outra (`findShortcut`). AltGr (Ctrl+Alt) nunca é atalho, menos o
+ *   Parar tudo numa tecla que não escreve (AltGr + Shift + Esc para tudo, como sempre); as outras teclas com
+ *   Ctrl/Alt/Cmd que não são do operador ficam com o navegador (Ctrl+F, Ctrl+D...).
  * - Teclas fixas, fora do mapa: Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac), só no
  *   modo edição; num campo de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de
  *   faixa/efeito os deixa valer (é onde a maioria das edições acontece, e os sliders de lá não têm
@@ -139,18 +141,19 @@ export function captureActive(capturing: ShortcutId | null, dialog: DialogId | n
  *   modo edição sem passador, fica com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
-  if (ctx.capturing) return null
   const keymap = ctx.keymap ?? DEFAULT_KEYMAP
+  if (e.type === 'keyup') {
+    // Soltar a tecla do Microfone sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava
+    // e no meio de uma troca de tecla.
+    const duck = keymap.duck
+    return duck !== null && e.code === duck.code && ctx.duckMode === 'push' ? 'duckRelease' : null
+  }
+  if (ctx.capturing) return null
   // O botão de apresentação dos passadores comuns (Logitech R400/R500 e genéricos) manda F5 ou
   // Shift+F5. Recarregar desliga o motor; no ao vivo, o "Recarregar o site?" do navegador congela a
   // página, e com ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla. Nunca é
   // outro atalho (nem o Parar tudo com Ctrl junto).
-  if (e.type === 'keydown' && isReloadKey(e)) return ctx.presenterRemote || ctx.live ? 'swallow' : null
-  if (e.type === 'keyup') {
-    // Soltar a tecla do Microfone sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava.
-    const duck = keymap.duck
-    return duck !== null && e.code === duck.code && ctx.duckMode === 'push' ? 'duckRelease' : null
-  }
+  if (isReloadKey(e)) return ctx.presenterRemote || ctx.live ? 'swallow' : null
   // Ctrl+Alt é o AltGr do Windows (caracteres especiais): nunca é Desfazer/Refazer.
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const letter = letterOf(e)
@@ -221,11 +224,14 @@ export function focusKind(target: EventTarget | null): FocusKind {
 
 /**
  * Instala os atalhos globais (fase de captura). Retorna a função que os remove. A tecla engolida
- * ('swallow') só tem o preventDefault: não chega a `onAction`.
+ * ('swallow') só tem o preventDefault: não chega a `onAction`. A tecla que dispara um atalho não segue
+ * para a página: um efeito focado pelo clique tocaria de novo com Enter (o Tocar ou o Parar tudo no Enter).
  * Trocando a tecla de um atalho (`capturing` no contexto), a tecla apertada vai só para `onCapture`:
  * nenhuma ação dispara (nem o Parar tudo), e a janela (que fecharia com o Esc), o botão focado e o
  * navegador não a recebem. Ela fica com a troca até ser solta: a repetição de segurá-la também (a tecla
  * nova do Parar tudo segurada um pouco mais não para o evento).
+ * Microfone no modo segurar: soltar a tecla que o abaixou sempre solta, mesmo no meio de uma troca ou com a
+ * tecla do Microfone trocada enquanto ela estava apertada.
  */
 export function installHotkeys(
   onAction: (action: Exclude<KeyAction, 'swallow'>) => void,
@@ -234,6 +240,15 @@ export function installHotkeys(
 ): () => void {
   /** Teclas apertadas durante a troca e ainda não soltas. */
   const captured = new Set<string>()
+  /** A tecla que abaixou o microfone no modo segurar (`null` = nenhuma apertada). */
+  let duckKey: string | null = null
+  const dispatch = (ev: KeyboardEvent, action: Exclude<KeyAction, 'swallow'>): void => {
+    ev.preventDefault()
+    ev.stopImmediatePropagation()
+    if (action === 'duckPress') duckKey = ev.code
+    else if (action === 'duckRelease') duckKey = null
+    onAction(action)
+  }
   const onKey = (ev: KeyboardEvent): void => {
     const context = getContext()
     const type = ev.type === 'keyup' ? 'keyup' : 'keydown'
@@ -246,6 +261,11 @@ export function installHotkeys(
       altKey: ev.altKey,
       metaKey: ev.metaKey,
       repeat: ev.repeat,
+    }
+    if (type === 'keyup' && ev.code === duckKey) {
+      captured.delete(ev.code)
+      dispatch(ev, 'duckRelease')
+      return
     }
     const capture = type === 'keydown' && context.capturing ? onCapture : undefined
     const held = captured.has(ev.code) && (type === 'keyup' || ev.repeat)
@@ -273,13 +293,13 @@ export function installHotkeys(
     }
     const action = resolveKeyAction(key, ctx)
     if (!action) return
-    ev.preventDefault()
-    if (action === 'swallow') return
-    onAction(action)
+    if (action === 'swallow') ev.preventDefault()
+    else dispatch(ev, action)
   }
   // Janela perdeu o foco com a tecla do Microfone apertada: o keyup nunca chega — solta o duck.
   const onBlur = (): void => {
     captured.clear()
+    duckKey = null
     if (getContext().duckMode === 'push') onAction('duckRelease')
   }
   window.addEventListener('keydown', onKey, true)

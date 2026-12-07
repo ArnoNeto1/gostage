@@ -86,6 +86,12 @@ describe('teclas do operador: o despachante usa o mapa', () => {
     expect(resolveKeyAction(press('KeyM', { type: 'keyup' }), mapped({ duck: null }, { duckMode: 'push' }))).toBeNull()
   })
 
+  it('microfone no modo segurar: soltar a tecla solta até no meio de uma troca de tecla', () => {
+    const capturing = context({ keymap: DEFAULT_KEYMAP, duckMode: 'push', capturing: true, modalOpen: true })
+    expect(resolveKeyAction(press('KeyD', { type: 'keyup' }), capturing)).toBe('duckRelease')
+    expect(resolveKeyAction(press('KeyD'), capturing)).toBeNull()
+  })
+
   it('passador: a tecla escolhida só age com a opção ligada', () => {
     const ctx = mapped({ remoteGo: bind('KeyN'), remotePrev: bind('KeyN', { shift: true }) })
     expect(resolveKeyAction(press('KeyN'), { ...ctx, presenterRemote: true })).toBe('go')
@@ -153,6 +159,14 @@ describe('Parar tudo num campo de texto: só se a tecla dele não escreve nem ed
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), context({ keymap: DEFAULT_KEYMAP, focus: 'text' }))).toBe('panic')
   })
 
+  it('Shift+Esc com o AltGr (Ctrl+Alt) junto também para tudo, em qualquer lugar, como sempre', () => {
+    const altGrShiftEsc = press('Escape', { shiftKey: true, ctrlKey: true, altKey: true })
+    expect(resolveKeyAction(altGrShiftEsc, context({ keymap: DEFAULT_KEYMAP }))).toBe('panic')
+    expect(resolveKeyAction(altGrShiftEsc, context({ keymap: DEFAULT_KEYMAP, focus: 'text', modalOpen: true }))).toBe('panic')
+    // Numa tecla que escreve, o AltGr escreve um símbolo: não para o evento.
+    expect(resolveKeyAction(press('KeyQ', { key: '/', ctrlKey: true, altKey: true }), withPanic(bind('KeyQ')))).toBeNull()
+  })
+
   it('tecla de caractere sozinha: digitar a letra num nome nunca para o evento', () => {
     const p = withPanic(bind('KeyP'))
     expect(resolveKeyAction(press('KeyP'), { ...p, focus: 'text' })).toBeNull()
@@ -209,10 +223,84 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
       capturing = false
       expect(key(fakeWindow, 'keyup', { key: 'Escape', code: 'Escape' }).defaultPrevented).toBe(true)
       expect(others).toEqual([])
-      // Acabou a troca: as teclas voltam a agir (soltar o D no modo segurar solta o microfone).
+      // Acabou a troca: as teclas voltam a agir (soltar o D no modo segurar solta o microfone) e as sem
+      // atalho seguem para quem ouve depois.
       key(fakeWindow, 'keyup', { key: 'd', code: 'KeyD' })
       expect(actions).toEqual(['duckRelease'])
-      expect(others).toEqual(['keyup'])
+      key(fakeWindow, 'keydown', { key: 'x', code: 'KeyX' })
+      expect(others).toEqual(['keydown'])
+    } finally {
+      off()
+    }
+  })
+
+  it('microfone no modo segurar: soltar a tecla que abaixou solta, no meio da troca ou com a tecla trocada', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('HTMLElement', class {})
+    let capturing = false
+    let keymap: KeyMap = DEFAULT_KEYMAP
+    const actions: string[] = []
+    const off = installHotkeys(
+      (action) => actions.push(action),
+      () => ({ modalOpen: capturing, editorOpen: false, live: false, duckMode: 'push', presenterRemote: false, keymap, capturing }),
+      (pressed) => {
+        // A janela de troca: G vira a tecla do Microfone.
+        if (pressed.code !== 'KeyG') return
+        keymap = { ...keymap, duck: bind('KeyG') }
+        capturing = false
+      },
+    )
+    const down = (code: string): Event => key(fakeWindow, 'keydown', { key: code.slice(3).toLowerCase(), code })
+    const up = (code: string): Event => key(fakeWindow, 'keyup', { key: code.slice(3).toLowerCase(), code })
+    try {
+      // Segura D, começa a trocar outra tecla e solta D no meio da troca.
+      down('KeyD')
+      capturing = true
+      expect(up('KeyD').defaultPrevented).toBe(true)
+      expect(actions).toEqual(['duckPress', 'duckRelease'])
+
+      // Segura D, troca a tecla do Microfone para G (aperta e solta G) e só depois solta D.
+      capturing = false
+      down('KeyD')
+      capturing = true
+      down('KeyG')
+      up('KeyG')
+      up('KeyD')
+      expect(actions).toEqual(['duckPress', 'duckRelease', 'duckPress', 'duckRelease'])
+
+      // A janela perdeu o foco segurando a tecla: solta na hora; o soltar que chegar depois não faz nada.
+      down('KeyG')
+      keymap = { ...keymap, duck: bind('KeyM') }
+      fakeWindow.dispatchEvent(new Event('blur'))
+      up('KeyG')
+      expect(actions).toEqual(['duckPress', 'duckRelease', 'duckPress', 'duckRelease', 'duckPress', 'duckRelease'])
+    } finally {
+      off()
+    }
+  })
+
+  it('a tecla que disparou um atalho não chega ao elemento focado (um efeito focado pelo clique não toca de novo)', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('HTMLElement', class {})
+    const keymap = { ...DEFAULT_KEYMAP, go: bind('Enter'), panic: bind('NumpadEnter') }
+    const actions: string[] = []
+    const off = installHotkeys(
+      (action) => actions.push(action),
+      () => ({ modalOpen: false, editorOpen: false, live: true, duckMode: 'toggle', presenterRemote: false, keymap }),
+    )
+    // O efeito focado ouve a tecla depois dos atalhos (o React fica embaixo da janela) e toca com Enter.
+    const focusedPad: string[] = []
+    fakeWindow.addEventListener('keydown', (event) => focusedPad.push((event as unknown as KeyEventLike).code))
+    try {
+      expect(key(fakeWindow, 'keydown', { key: 'Enter', code: 'Enter' }).defaultPrevented).toBe(true)
+      key(fakeWindow, 'keydown', { key: 'Enter', code: 'NumpadEnter' })
+      expect(actions).toEqual(['go', 'panic'])
+      expect(focusedPad).toEqual([])
+      // Tecla sem atalho segue para o elemento focado, como sempre.
+      key(fakeWindow, 'keydown', { key: 'x', code: 'KeyX' })
+      expect(focusedPad).toEqual(['KeyX'])
     } finally {
       off()
     }

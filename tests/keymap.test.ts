@@ -149,9 +149,13 @@ describe('a ação da tecla apertada (findShortcut)', () => {
     expect(findShortcut(DEFAULT_KEYMAP, press('Escape'))).toBeNull()
   })
 
-  it('AltGr (Ctrl + Alt) nunca é atalho', () => {
+  it('AltGr (Ctrl + Alt) nunca é atalho, menos o Parar tudo numa tecla que não escreve (Esc, F)', () => {
     expect(findShortcut(DEFAULT_KEYMAP, press('KeyQ', { ctrlKey: true, altKey: true }))).toBeNull()
-    expect(findShortcut(DEFAULT_KEYMAP, press('Escape', { shiftKey: true, ctrlKey: true, altKey: true }))).toBeNull()
+    expect(findShortcut(DEFAULT_KEYMAP, press('KeyD', { ctrlKey: true, altKey: true }))).toBeNull()
+    expect(findShortcut(DEFAULT_KEYMAP, press('Escape', { shiftKey: true, ctrlKey: true, altKey: true }))).toBe('panic')
+    expect(findShortcut(map, press('F9', { ctrlKey: true, altKey: true }))).toBe('panic')
+    // Numa tecla que escreve, o AltGr escreve um símbolo: nem o Parar tudo.
+    expect(findShortcut(with_({ panic: bind('KeyP', { shift: true }) }), press('KeyP', { shiftKey: true, ctrlKey: true, altKey: true }))).toBeNull()
   })
 })
 

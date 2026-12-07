@@ -1,4 +1,4 @@
-import { bindingRefusal, keyLabel, sameKey, type KeyBinding, type PressedKey } from './keyRules'
+import { bindingRefusal, isNonTextKey, keyLabel, sameKey, type KeyBinding, type PressedKey } from './keyRules'
 
 // O mapa de teclas do operador (funções puras, testadas em tests/keymap.test.ts): as ações que ganham
 // tecla, as teclas padrão (as de sempre), a troca com conflito, a tecla apertada → ação e o formato de
@@ -114,21 +114,22 @@ function shortcutWithKey(map: KeyMap, key: KeyBinding): ShortcutId | null {
  * - Parar tudo: basta apertar as teclas dele; outro modificador junto não o impede (como o Shift+Esc de sempre);
  * - Shift junto de uma tecla sem modificador vale a ação dela, se o Shift + tecla não for de outra ação
  *   (Shift + Espaço também toca, como sempre);
- * - AltGr (Ctrl + Alt, acentos e símbolos) nunca é atalho; com a tecla Windows/Cmd junto, só o Parar tudo.
+ * - AltGr (Ctrl + Alt, acentos e símbolos) nunca é atalho, menos o Parar tudo numa tecla que não escreve (Esc,
+ *   F2–F24...): AltGr + Shift + Esc para tudo, como sempre. Com a tecla Windows/Cmd junto, só o Parar tudo.
  */
 export function findShortcut(map: KeyMap, e: PressedKey): ShortcutId | null {
   // Alguns aparelhos mandam o Esc sem a posição: vale pelo nome da tecla, como sempre.
   const code = e.key === 'Escape' ? 'Escape' : e.code
-  if (!code || (e.ctrlKey && e.altKey)) return null
+  if (!code) return null
+  const altGr = e.ctrlKey && e.altKey
   const pressed: KeyBinding = { code, shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey }
-  if (!e.metaKey) {
+  if (!e.metaKey && !altGr) {
     const exact = shortcutWithKey(map, pressed)
     if (exact) return exact
   }
   const panic = map.panic
-  if (panic && panic.code === code && (!panic.shift || e.shiftKey) && (!panic.ctrl || e.ctrlKey) && (!panic.alt || e.altKey)) {
-    return 'panic'
-  }
+  const panicKeys = panic !== null && panic.code === code && (!panic.shift || e.shiftKey) && (!panic.ctrl || e.ctrlKey) && (!panic.alt || e.altKey)
+  if (panicKeys && (!altGr || isNonTextKey(code))) return 'panic'
   if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) return shortcutWithKey(map, { ...pressed, shift: false })
   return null
 }

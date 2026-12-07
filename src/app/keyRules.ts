@@ -182,6 +182,11 @@ const CTRL_EDITING_CODES = new Set(['KeyA', 'KeyC', 'KeyV', 'KeyX'])
 /** Teclas que não escrevem nem editam: Esc, F1–F24, Pause e afins, as de mídia. */
 const NON_TEXT_CODE = /^(?:Escape|F(?:[1-9]|1[0-9]|2[0-4])|Pause|ScrollLock|PrintScreen|ContextMenu|Media[A-Za-z]+|AudioVolume[A-Za-z]+|Browser[A-Za-z]+|Launch[A-Za-z0-9]+)$/
 
+/** A posição não escreve nem edita texto com modificador nenhum, nem com o AltGr: Esc, F1–F24, Pause e afins. */
+export function isNonTextKey(code: string): boolean {
+  return NON_TEXT_CODE.test(code)
+}
+
 /**
  * A tecla vale para o Parar tudo dentro de um campo de texto: ela não escreve nem edita texto. Valem Esc,
  * F2–F24, Pause e afins com qualquer modificador, e Ctrl ou Alt + tecla que não é comando de edição.
@@ -192,5 +197,5 @@ const NON_TEXT_CODE = /^(?:Escape|F(?:[1-9]|1[0-9]|2[0-4])|Pause|ScrollLock|Prin
 export function worksWhileTyping(binding: KeyBinding): boolean {
   if (EDITING_CODES.has(binding.code)) return false
   if (binding.ctrl || binding.alt) return !(binding.ctrl && CTRL_EDITING_CODES.has(binding.code))
-  return NON_TEXT_CODE.test(binding.code)
+  return isNonTextKey(binding.code)
 }
