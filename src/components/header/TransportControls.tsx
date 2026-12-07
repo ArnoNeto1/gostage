@@ -20,9 +20,9 @@ function Kbd({ binding }: { binding: KeyBinding | null }) {
 const baseButton =
   'flex h-14 items-center gap-3 rounded-lg border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-35'
 
-/** Explicação embaixo do nome: some abaixo de 1366 px (fica só a tecla), para a linha caber em 1280 px. */
+/** Explicação embaixo do nome: só aparece em tela larga (2xl, 1536 px). Abaixo disso fica só a tecla, para os 4 botões de emergência caberem numa linha com o seletor de modo a partir de 1366 px. */
 function Hint({ children }: { children: ReactNode }) {
-  return <span className="hidden min-[1366px]:inline">{children}</span>
+  return <span className="hidden 2xl:inline">{children}</span>
 }
 
 /** MICROFONE, ABAIXAR TUDO (vira SUBIR TUDO), ABAIXAR E PARAR TUDO e PARAR TUDO — os botões de emergência do operador. */
@@ -98,7 +98,7 @@ export function TransportControls() {
               ) : (
                 <>
                   {lowerModeHint(lowerMode)}
-                  {/* As entradas não abaixam. O tempo só aparece em tela larga: em 1366 px a fileira não tem folga. */}
+                  {/* As entradas não abaixam. O tempo aparece junto com a dica, só em tela larga (2xl). */}
                   <span className="hidden 2xl:inline"> em {fadeSeconds.toLocaleString('pt-BR')} s</span>
                 </>
               )}
