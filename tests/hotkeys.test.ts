@@ -32,9 +32,10 @@ const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
 })
 
 describe('atalhos de teclado', () => {
-  it('Espaço = GO, F = Fade All, D = ducking, setas = seleção', () => {
+  it('Espaço = GO, F = Abaixar/Subir tudo, Shift+F = Abaixar e parar tudo, D = ducking, setas = seleção', () => {
     expect(resolveKeyAction(press('Space'), context())).toBe('go')
-    expect(resolveKeyAction(press('KeyF'), context())).toBe('fadeAll')
+    expect(resolveKeyAction(press('KeyF'), context())).toBe('lowerRaiseAll')
+    expect(resolveKeyAction(press('KeyF', { shiftKey: true }), context())).toBe('lowerStopAll')
     expect(resolveKeyAction(press('KeyD'), context())).toBe('duckToggle')
     expect(resolveKeyAction(press('ArrowDown'), context())).toBe('selectNext')
     expect(resolveKeyAction(press('ArrowUp'), context())).toBe('selectPrev')

@@ -1,6 +1,7 @@
-import { Mic, OctagonX, TrendingDown } from 'lucide-react'
+import { Mic, OctagonX, TrendingDown, TrendingUp } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
-import { duckPress, duckRelease, duckToggle, fadeAll, panic } from '../../app/controller'
+import { duckPress, duckRelease, duckToggle, fadeAll, lowerOrRaiseAll, panic } from '../../app/controller'
+import { topLowerButton } from '../../app/lowerText'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 
@@ -20,10 +21,13 @@ function Hint({ children }: { children: ReactNode }) {
   return <span className="hidden min-[1366px]:inline">{children}</span>
 }
 
-/** MICROFONE, ABAIXAR TUDO e PARAR TUDO — os três botões de emergência do operador. */
+/** MICROFONE, ABAIXAR TUDO (vira SUBIR TUDO), ABAIXAR E PARAR TUDO e PARAR TUDO — os botões de emergência do operador. */
 export function TransportControls() {
   const ready = usePlaybackStore((s) => s.engine.ready)
   const ducked = usePlaybackStore((s) => s.engine.duckActive)
+  const channels = usePlaybackStore((s) => s.engine.channels)
+  const lower = topLowerButton(channels)
+  const raising = lower.action === 'raise'
   const duckMode = useProjectStore((s) => s.project?.settings.duckMode ?? 'toggle')
   const duckLevel = useProjectStore((s) => s.project?.settings.duckLevel ?? 0.18)
   const fadeSeconds = useProjectStore((s) => s.project?.settings.fadeAllDuration ?? 3)
@@ -71,19 +75,45 @@ export function TransportControls() {
       <button
         type="button"
         disabled={!ready}
+        onClick={lowerOrRaiseAll}
+        className={`${baseButton} border-warn/45 bg-panel-2 text-ink hover:border-warn hover:text-warn`}
+      >
+        {raising ? (
+          <TrendingUp size={22} aria-hidden className="text-warn" />
+        ) : (
+          <TrendingDown size={22} aria-hidden className="text-warn" />
+        )}
+        <span className="flex flex-col leading-tight">
+          <span className="font-display text-lg font-bold tracking-wide uppercase">{lower.label}</span>
+          <span className="flex items-center gap-1.5 text-xs text-dim">
+            <Hint>
+              {raising ? (
+                `${lower.raisable} ${lower.raisable === 1 ? 'faixa volta' : 'faixas voltam'} ao normal`
+              ) : (
+                <>
+                  Músicas abaixam e continuam
+                  {/* As entradas não abaixam. O tempo só aparece em tela larga: em 1366 px a fileira não tem folga. */}
+                  <span className="hidden 2xl:inline"> em {fadeSeconds.toLocaleString('pt-BR')} s</span>
+                </>
+              )}
+            </Hint>
+            <Kbd>F</Kbd>
+          </span>
+        </span>
+      </button>
+
+      <button
+        type="button"
+        disabled={!ready}
         onClick={fadeAll}
         className={`${baseButton} border-warn/45 bg-panel-2 text-ink hover:border-warn hover:text-warn`}
       >
         <TrendingDown size={22} aria-hidden className="text-warn" />
         <span className="flex flex-col leading-tight">
-          <span className="font-display text-lg font-bold tracking-wide">ABAIXAR TUDO</span>
+          <span className="font-display text-lg font-bold tracking-wide">ABAIXAR E PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-dim">
-            <Hint>
-              Músicas e efeitos
-              {/* As entradas não abaixam. O tempo só aparece em tela larga: em 1366 px a fileira não tem folga. */}
-              <span className="hidden 2xl:inline"> somem em {fadeSeconds.toLocaleString('pt-BR')} s</span>
-            </Hint>
-            <Kbd>F</Kbd>
+            <Hint>Músicas e efeitos somem e param</Hint>
+            <Kbd>Shift + F</Kbd>
           </span>
         </span>
       </button>

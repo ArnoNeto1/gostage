@@ -28,6 +28,7 @@ const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'duckAttack',
   'duckRelease',
   'fadeAllDuration',
+  'lowerLevel',
   'manualFadeOut',
   'loopCrossfade',
   'eq',

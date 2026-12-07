@@ -8,6 +8,7 @@ import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
 import { padSlotOf, type KeyAction } from './hotkeys'
+import { topLowerButton } from './lowerText'
 import { planMarkedPlay } from './markedPlay'
 import { latestRepeating } from './vampLive'
 
@@ -172,7 +173,16 @@ export function playMarked(): boolean {
 export const duckToggle = (): void => engine().toggleDuck()
 export const duckPress = (): void => engine().setDuck(true)
 export const duckRelease = (): void => engine().setDuck(false)
+/** Abaixar e parar tudo: o fade que para a música (era o "Abaixar tudo" de antes). */
 export const fadeAll = (): void => engine().fadeAll()
+export const lowerAll = (): void => engine().lowerAll()
+export const raiseAll = (): void => engine().raiseAll()
+
+/** Abaixar tudo / Subir tudo pelo estado: com alguma faixa que pode subir, sobe; senão, abaixa. */
+export function lowerOrRaiseAll(): void {
+  if (topLowerButton(usePlaybackStore.getState().engine.channels).action === 'raise') raiseAll()
+  else lowerAll()
+}
 export const panic = (): void => engine().panic()
 
 /** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
@@ -233,7 +243,10 @@ export function dispatchKeyAction(action: KeyAction): void {
     case 'panic':
       panic()
       break
-    case 'fadeAll':
+    case 'lowerRaiseAll':
+      lowerOrRaiseAll()
+      break
+    case 'lowerStopAll':
       fadeAll()
       break
     case 'duckToggle':

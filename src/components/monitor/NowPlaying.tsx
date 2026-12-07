@@ -3,6 +3,7 @@ import { useRef, useState } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { isPreviewId } from '../../audio/decisions'
 import type { ChannelInfo, ChannelStatus } from '../../audio/types'
+import { lowerButton, lowerLine } from '../../app/lowerText'
 import { PAD_COLORS, padHotkey } from '../../domain/defaults'
 import type { Pad } from '../../domain/types'
 import { useChannelTimeline } from '../../hooks/useChannelTimeline'
@@ -68,6 +69,8 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
   const preview = isPreviewId(channel.cueId)
   // Repetindo o trecho, "repetindo trecho" no lugar do contador (o fim só chega depois do TOCAR).
   const slot = countdownSlot(channel)
+  const lower = lowerButton(channel)
+  const lowerNote = lowerLine(channel)
 
   // Clicar no nome rola o roteiro até a cue (ela pode estar fora da área visível).
   const reveal = (): void => {
@@ -87,6 +90,7 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
         >
           {channel.name}
         </button>
+        {lowerNote && <span className="shrink-0 text-sm font-semibold text-warn">{lowerNote}</span>}
         {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da nota. */}
         {slot ? (
           <span key="vamp" className="flex shrink-0 items-center gap-1 text-sm font-semibold text-vamp">
@@ -116,8 +120,16 @@ function ChannelItem({ channel }: { channel: ChannelInfo }) {
           className="min-w-0 flex-1"
         />
         <span className="w-10 text-right font-mono text-xs tabular-nums text-dim">{Math.round(channel.volume * 100)}%</span>
-        <TextButton tone="warn" title={fadeHint(manualFade)} onClick={() => engine.fadeOutChannel(channel.id)}>
-          Abaixar
+        <TextButton
+          tone="warn"
+          disabled={lower.disabled}
+          title={lower.action === 'raise' ? 'Volta ao volume normal' : 'Abaixa e a música continua, no jeito escolhido nos Ajustes'}
+          onClick={() => (lower.action === 'raise' ? engine.raiseChannel(channel.id) : engine.lowerChannel(channel.id))}
+        >
+          {lower.label}
+        </TextButton>
+        <TextButton tone="warn" title={`${fadeHint(manualFade)} e para`} onClick={() => engine.fadeOutChannel(channel.id)}>
+          Abaixar e parar
         </TextButton>
         <IconButton label={`Parar ${channel.name}`} tone="stop" onClick={() => engine.stopChannel(channel.id)}>
           <Square size={14} fill="currentColor" aria-hidden />

@@ -22,6 +22,7 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion } from '../../audio/decisions'
 import type { ChannelInfo } from '../../audio/types'
 import { playNow, selectCue } from '../../app/controller'
+import { lowerButton, lowerLine } from '../../app/lowerText'
 import { TAGS } from '../../domain/defaults'
 import { effectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
@@ -180,7 +181,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
           <div className="flex w-[7.5rem] shrink-0 flex-col items-end">
             <span className={`flex items-center gap-1 text-sm font-semibold ${STATUS_CLASS[status]}`}>
               {status === 'played' && <Check size={14} aria-hidden />}
-              {STATUS_LABEL[status]}
+              {(channel && lowerLine(channel)) ?? STATUS_LABEL[status]}
               {channels.length > 1 && ` (${channels.length}×)`}
             </span>
             {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da duração nem o da nota. */}
@@ -302,6 +303,7 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
   // Clicar ou arrastar na barra pula ao soltar; no ao vivo, só com Alt (um clique perdido não pula a música).
   const seek = useSeekDrag(channel.id, live)
   const paused = channel.status === 'paused'
+  const lower = lowerButton(channel)
 
   return (
     <div className="flex flex-col gap-2 pl-[3.25rem]" onClick={keepRow} onDoubleClick={keepRow}>
@@ -342,10 +344,18 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
         </IconButton>
         <TextButton
           tone="warn"
-          title={`Abaixa até sumir em ${seconds(manualFade)}`}
+          disabled={lower.disabled}
+          title={lower.action === 'raise' ? 'Volta ao volume normal' : 'Abaixa e a música continua, no jeito escolhido nos Ajustes'}
+          onClick={() => (lower.action === 'raise' ? engine.raiseChannel(channel.id) : engine.lowerChannel(channel.id))}
+        >
+          {lower.label}
+        </TextButton>
+        <TextButton
+          tone="warn"
+          title={`Abaixa até sumir em ${seconds(manualFade)} e para`}
           onClick={() => engine.fadeOutChannel(channel.id)}
         >
-          Abaixar {seconds(manualFade)}
+          Abaixar e parar
         </TextButton>
         <IconButton label="Parar" tone="stop" onClick={() => engine.stopChannel(channel.id)}>
           <Square size={15} fill="currentColor" aria-hidden />

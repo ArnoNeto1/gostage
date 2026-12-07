@@ -7,7 +7,10 @@ export type PadKeyAction = `pad:${number}`
 export type KeyAction =
   | 'go'
   | 'panic'
-  | 'fadeAll'
+  /** F: Abaixar tudo, ou Subir tudo se alguma faixa está abaixada (decidido pelo estado, no controlador). */
+  | 'lowerRaiseAll'
+  /** Shift+F: Abaixar e parar tudo (o fade que para a música). */
+  | 'lowerStopAll'
   | 'duckToggle'
   | 'duckPress'
   | 'duckRelease'
@@ -153,7 +156,7 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
     case 'Space':
       return 'go'
     case 'KeyF':
-      return 'fadeAll'
+      return e.shiftKey ? 'lowerStopAll' : 'lowerRaiseAll'
     case 'KeyD':
       return ctx.duckMode === 'push' ? 'duckPress' : 'duckToggle'
     case 'ArrowDown':

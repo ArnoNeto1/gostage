@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
 import type { OutputState } from '../../audio/types'
+import { LOWER_MODE_OPTIONS, showLowerLevel } from '../../app/lowerText'
 import type { DuckMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
 import { selectOutput, selectPreviewOutput, setPresenterRemote, setPreviewVolume } from '../../services/session'
@@ -219,6 +220,36 @@ function SettingsPanel() {
           format={percent}
           onChange={(duckLevel) => update({ duckLevel })}
         />
+      </Section>
+
+      <Section title="O botão Abaixar">
+        <div role="radiogroup" aria-label="Como o botão Abaixar funciona" className="flex flex-col gap-1 rounded-lg bg-base p-1">
+          {LOWER_MODE_OPTIONS.map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={settings.lowerMode === mode}
+              onClick={() => update({ lowerMode: mode })}
+              className={`rounded-md px-2 py-1.5 text-left text-sm leading-tight font-medium ${
+                settings.lowerMode === mode ? 'bg-panel-2 text-ink' : 'text-dim hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {showLowerLevel(settings.lowerMode) && (
+          <SliderRow
+            label="Volume do fundo"
+            value={settings.lowerLevel}
+            min={LIMITS.lowerLevel[0]}
+            max={LIMITS.lowerLevel[1]}
+            step={0.01}
+            format={percent}
+            onChange={(lowerLevel) => update({ lowerLevel })}
+          />
+        )}
       </Section>
 
       <Section title="Tempos">

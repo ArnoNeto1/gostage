@@ -158,7 +158,7 @@ function EventsDialogBody() {
               Tem som tocando. Trocar de evento cortaria o som, então tudo aqui espera o silêncio.
             </p>
             <TextButton tone="warn" onClick={controller.fadeAll}>
-              Abaixar tudo
+              Abaixar e parar tudo
             </TextButton>
           </div>
         )}
