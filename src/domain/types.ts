@@ -146,6 +146,16 @@ export interface ProjectSettings {
   lowerLevel: number
 }
 
+/** O cabeçalho do relatório do ECAD que vale para o evento todo (o nome do evento e o dia vêm de outro lugar). */
+export interface EcadSettings {
+  interprete: string
+  local: string
+  cidade: string
+  uf: string
+  responsavel: string
+  telefone: string
+}
+
 /** Um evento (formatura, ensaio...) com roteiro, pads e configurações. */
 export interface Project {
   schemaVersion: 1
@@ -156,6 +166,8 @@ export interface Project {
   cues: Cue[]
   pads: Pad[]
   settings: ProjectSettings
+  /** Cabeçalho do relatório do ECAD. Evento de versão anterior (sem o campo) abre com os padrões. */
+  ecad?: EcadSettings
 }
 
 export interface ProjectSummary {

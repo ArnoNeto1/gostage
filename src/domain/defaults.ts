@@ -1,5 +1,5 @@
 import { newId } from '../lib/ids'
-import type { Cue, EqBand, EqBands, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
+import type { Cue, EcadSettings, EqBand, EqBands, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
 
 export const SCHEMA_VERSION = 1 as const
 
@@ -126,6 +126,16 @@ export function createPad(bank: PadBank, slot: number, partial: Partial<Pad> = {
   }
 }
 
+/** Cabeçalho do ECAD de um evento novo ou antigo: só o intérprete tem padrão. */
+export const DEFAULT_ECAD: Readonly<EcadSettings> = {
+  interprete: 'Diversos (música mecânica)',
+  local: '',
+  cidade: '',
+  uf: '',
+  responsavel: '',
+  telefone: '',
+}
+
 export function createProject(name: string): Project {
   const now = Date.now()
   return {
@@ -137,5 +147,6 @@ export function createProject(name: string): Project {
     cues: [],
     pads: [],
     settings: { ...DEFAULT_SETTINGS, masterEq: { ...FLAT_EQ } },
+    ecad: { ...DEFAULT_ECAD },
   }
 }

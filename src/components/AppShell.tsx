@@ -7,6 +7,7 @@ import { TextButton } from './common/buttons'
 import { CueEditor } from './cues/CueEditor'
 import { CueListPanel } from './cues/CueListPanel'
 import { SequenceDialog } from './cues/SequenceDialog'
+import { EcadDialog } from './ecad/EcadDialog'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
 import { KeymapDialog } from './help/KeymapDialog'
@@ -58,6 +59,7 @@ export function AppShell() {
       <ShortcutsDialog />
       <KeymapDialog />
       <PrintDialog />
+      <EcadDialog />
       <ChecklistDialog />
       <SequenceDialog />
       <StemSeparationDialog />

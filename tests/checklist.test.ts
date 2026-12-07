@@ -328,3 +328,24 @@ describe('checagem antes do evento', () => {
     expect(listNames(['x'.repeat(60)])).toBe(`"${'x'.repeat(39)}…"`)
   })
 })
+
+describe('checagem: autores para o relatório do ECAD', () => {
+  const cue = (id: string, noAuthors?: boolean) => ({ id, name: id, hasAudio: true, seconds: 60, measured: true, smartFollow: false, smartPending: false, noAuthors })
+
+  it('todas com autor: o item não aparece', () => {
+    const input = with_('cues', [cue('c1', false), cue('c2')])
+    expect(buildChecklist(input).some((entry) => entry.id === 'ecad')).toBe(false)
+  })
+
+  it('uma faixa sem autor: informativo, no singular', () => {
+    const found = item(with_('cues', [cue('c1', true), cue('c2', false)]), 'ecad')
+    expect(found).toMatchObject({ tone: 'info', text: '1 música do roteiro sem autor (para o relatório do ECAD)' })
+    expect(checklistSummary([found])).toEqual({ attention: 0, text: 'Tudo pronto' })
+  })
+
+  it('várias sem autor: no plural', () => {
+    expect(item(with_('cues', [cue('c1', true), cue('c2', true), cue('c3', true)]), 'ecad').text).toBe(
+      '3 músicas do roteiro sem autor (para o relatório do ECAD)',
+    )
+  })
+})

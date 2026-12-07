@@ -156,6 +156,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         measured: meta?.loudness != null,
         smartFollow,
         vamp: cue.vamp,
+        noAuthors: cue.assetId !== null && !cue.songAuthors.trim(),
         smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),
       }
     }),

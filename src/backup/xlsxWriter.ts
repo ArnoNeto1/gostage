@@ -48,7 +48,7 @@ export function xmlEscape(s: string): string {
 }
 
 /** 'YYYY-MM-DD' -> 'dd/mm/aaaa'; o que não tiver esse formato segue como está. */
-function brDate(iso: string): string {
+export function brDate(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso
 }

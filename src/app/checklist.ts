@@ -21,6 +21,7 @@ export type CheckId =
   | 'pads'
   | 'leveling'
   | 'smartFollow'
+  | 'ecad'
   | `vamp-${string}`
   | 'storage'
   | 'backup'
@@ -79,7 +80,7 @@ export interface ChecklistInput {
   }
   /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
    * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean }[]
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -289,6 +290,18 @@ function vampItems({ cues }: ChecklistInput): CheckItem[] {
     }))
 }
 
+/** Faixas com áudio sem autor: o relatório do ECAD sairia com a coluna em branco (só informa). */
+function ecadItem({ cues }: ChecklistInput): CheckItem | null {
+  const n = cues.filter((cue) => cue.noAuthors === true).length
+  if (n === 0) return null
+  return {
+    id: 'ecad',
+    tone: 'info',
+    title: 'Relatório do ECAD',
+    text: `${count(n, 'música', 'músicas')} do roteiro sem autor (para o relatório do ECAD)`,
+  }
+}
+
 function storageItem({ storage }: ChecklistInput): CheckItem {
   const base = { id: 'storage', title: 'Armazenamento' } as const
   const lowSpace = storage.freeBytes !== null && storage.freeBytes < LOW_SPACE_BYTES
@@ -413,6 +426,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     levelingItem(input),
     smartFollowItem(input),
     ...vampItems(input),
+    ecadItem(input),
     storageItem(input),
     backupItem(input),
     batteryItem(input),

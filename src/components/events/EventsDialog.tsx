@@ -23,6 +23,7 @@ import { useUiStore, type ToastLevel } from '../../store/uiStore'
 import { ConfirmButton, TextButton } from '../common/buttons'
 import { textInputClass } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { EcadButton } from '../ecad/EcadButton'
 import { AutoBackupSection } from './AutoBackupSection'
 
 type Progress = (message: string) => void
@@ -239,6 +240,7 @@ function EventsDialogBody() {
                       Abrir
                     </TextButton>
                   )}
+                  {isOpen && <EcadButton />}
                   <TextButton
                     icon={<Download size={16} aria-hidden />}
                     disabled={locked}

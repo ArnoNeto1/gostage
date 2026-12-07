@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import { PADS_PER_BANK, createCue, createPad } from '../domain/defaults'
-import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
-import { normalizeCue, normalizePad, normalizeSettings } from '../domain/validation'
+import { DEFAULT_ECAD, PADS_PER_BANK, createCue, createPad } from '../domain/defaults'
+import type { AssetMeta, Cue, EcadSettings, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
+import { normalizeCue, normalizePad, normalizeSettings, sanitizeEcad } from '../domain/validation'
 import { newId } from '../lib/ids'
 import { APPLY_FOLLOW_EDIT, changedFields, cueEdit, padEdit, padRef, quoted, settingsEdit } from './editLabels'
 import {
@@ -48,6 +48,8 @@ export interface ProjectState {
   setSaveStatus(status: SaveStatus): void
 
   renameProject(name: string): void
+  /** Cabeçalho do relatório do ECAD. Fora do Desfazer: é preencher um formulário, não editar o roteiro. */
+  updateEcad(patch: Partial<EcadSettings>): void
   addCue(partial?: Partial<Cue>, index?: number): Cue | null
   updateCue(id: string, patch: Partial<Cue>): void
   removeCue(id: string): void
@@ -164,6 +166,14 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     renameProject: (name) => {
       const next = name.slice(0, 200)
       mutate((p) => (next === p.name ? null : { ...p, name: next }), { label: 'Renomear o evento', key: 'evento:name' })
+    },
+
+    updateEcad: (patch) => {
+      mutate((p) => {
+        const current = p.ecad ?? DEFAULT_ECAD
+        const next = sanitizeEcad({ ...current, ...patch })
+        return (Object.keys(next) as (keyof EcadSettings)[]).every((k) => next[k] === current[k]) ? null : { ...p, ecad: next }
+      }, null)
     },
 
     addCue: (partial = {}, index) => {

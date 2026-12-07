@@ -15,6 +15,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useUiStore, type LibraryTarget } from '../../store/uiStore'
 import { IconButton, TextButton } from '../common/buttons'
 import { LibraryButton } from '../library/LibraryButton'
+import { EcadButton } from '../ecad/EcadButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
 import { GoButton } from './GoButton'
@@ -121,6 +122,7 @@ export function CueListPanel() {
           {/* O botão mostra o estado; no ao vivo ele só aparece ligado, para desligar. */}
           <SequenceControls live={live} />
           <PrintButton />
+          {!live && <EcadButton compactBelow="2xl" />}
           {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
         </div>

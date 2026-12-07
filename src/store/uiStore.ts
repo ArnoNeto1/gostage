@@ -8,10 +8,10 @@ export type ToastLevel = 'error' | 'warning' | 'info'
  * Janelas de apoio: gestão de eventos/backup, guia de atalhos, trocar as teclas, roteiro para imprimir e
  * checagem antes do evento.
  */
-export type DialogId = 'events' | 'shortcuts' | 'keys' | 'print' | 'checklist' | 'input' | 'sequence'
+export type DialogId = 'events' | 'shortcuts' | 'keys' | 'print' | 'checklist' | 'input' | 'sequence' | 'ecad'
 
 /** Só abrem no modo edição (e fecham ao entrar no ao vivo). O guia de atalhos abre ao vivo; trocar as teclas, não. */
-const EDIT_ONLY_DIALOGS: ReadonlySet<DialogId> = new Set(['events', 'keys', 'checklist', 'sequence'])
+const EDIT_ONLY_DIALOGS: ReadonlySet<DialogId> = new Set(['events', 'keys', 'checklist', 'sequence', 'ecad'])
 
 /** O que a janela do canal de entrada faz: criar, renomear/remover ou trocar o aparelho. */
 export type InputDialogTarget = { kind: 'add' } | { kind: 'edit'; channelId: string } | { kind: 'swap'; channelId: string }

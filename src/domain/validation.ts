@@ -1,8 +1,9 @@
-import { DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
+import { DEFAULT_ECAD, DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
 import type {
   AssetLoudness,
   Cue,
   DuckMode,
+  EcadSettings,
   EqBands,
   LowerMode,
   Pad,
@@ -396,6 +397,20 @@ export function sanitizeLoudness(raw: unknown): AssetLoudness | null {
   }
 }
 
+/** Cabeçalho do relatório do ECAD vindo de fora: campos de texto de até 200 caracteres, UF com 2 letras maiúsculas. */
+export function sanitizeEcad(raw: unknown): EcadSettings {
+  if (!isObj(raw)) return { ...DEFAULT_ECAD }
+  const text = (key: keyof EcadSettings): string => readStr(raw, key, DEFAULT_ECAD[key], 200)
+  return {
+    interprete: text('interprete'),
+    local: text('local'),
+    cidade: text('cidade'),
+    uf: readStr(raw, 'uf', '', 2).toUpperCase(),
+    responsavel: text('responsavel'),
+    telefone: text('telefone'),
+  }
+}
+
 /**
  * Valida um projeto vindo de fora (banco ou backup). Campos inválidos recebem padrões;
  * retorna `null` se não for um projeto reconhecível ou se for de uma versão mais nova.
@@ -439,5 +454,6 @@ export function sanitizeProject(raw: unknown): Project | null {
     cues,
     pads,
     settings: sanitizeSettings(raw.settings),
+    ecad: sanitizeEcad(raw.ecad),
   }
 }

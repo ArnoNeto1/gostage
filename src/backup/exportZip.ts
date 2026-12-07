@@ -103,6 +103,22 @@ export interface SaveTarget {
   readonly recordKind: Extract<BackupKind, 'manual' | 'download'>
   /** Grava o backup. `onProgress` recebe a fração gravada (0–1). */
   save(bundle: BackupBundle, onProgress?: (fraction: number) => void): Promise<void>
+  /** Grava um arquivo pequeno já pronto na memória (a planilha do ECAD). */
+  saveBytes(bytes: Uint8Array): Promise<void>
+}
+
+/** O tipo de arquivo que o seletor de salvar oferece. */
+export interface SaveFileKind {
+  description: string
+  mime: string
+  extension: string
+}
+
+export const ZIP_FILE: SaveFileKind = { description: 'Cópia de segurança do GoStage', mime: 'application/zip', extension: '.zip' }
+export const XLSX_FILE: SaveFileKind = {
+  description: 'Planilha do ECAD',
+  mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  extension: '.xlsx',
 }
 
 /**
@@ -110,13 +126,13 @@ export interface SaveTarget {
  * clique (e com ele dá para salvar direto no pendrive). Sem seletor, vira download comum.
  * `null` = o operador cancelou.
  */
-export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | null> {
+export async function chooseSaveTarget(fileName: string, kind: SaveFileKind = ZIP_FILE): Promise<SaveTarget | null> {
   const picker = (window as unknown as { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker
   if (picker) {
     try {
       const handle = await picker.call(window, {
         suggestedName: fileName,
-        types: [{ description: 'Cópia de segurança do GoStage', accept: { 'application/zip': ['.zip'] } }],
+        types: [{ description: kind.description, accept: { [kind.mime]: [kind.extension] } }],
       })
       return {
         description: handle.name,
@@ -126,6 +142,7 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
           writeToWritable(await handle.createWritable(), bundle.parts, {
             onProgress: (written, total) => onProgress?.(total > 0 ? written / total : 1),
           }),
+        saveBytes: async (bytes) => writeToWritable(await handle.createWritable(), [new Blob([bytes as BlobPart], { type: kind.mime })]),
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return null
@@ -136,7 +153,8 @@ export async function chooseSaveTarget(fileName: string): Promise<SaveTarget | n
     description: `${fileName} (pasta de downloads)`,
     fileName,
     recordKind: 'download',
-    save: async (bundle) => downloadBlob(new Blob(bundle.parts, { type: 'application/zip' }), fileName),
+    save: async (bundle) => downloadBlob(new Blob(bundle.parts, { type: kind.mime }), fileName),
+    saveBytes: async (bytes) => downloadBlob(new Blob([bytes as BlobPart], { type: kind.mime }), fileName),
   }
 }
 
