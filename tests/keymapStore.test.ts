@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { captureActive, resolveKeyAction, type HotkeyContext, type KeyEventLike } from '../src/app/hotkeys'
 import { DEFAULT_KEYMAP } from '../src/app/keymap'
-import { PANIC_WITHOUT_KEY, keymapWarning } from '../src/app/keymapText'
+import { PANIC_KEY_REFUSAL } from '../src/app/keymapText'
 import type { KeyBinding } from '../src/app/keyRules'
 import { useKeymapStore } from '../src/store/keymapStore'
 import { useUiStore } from '../src/store/uiStore'
@@ -99,13 +99,32 @@ describe('conflito, Desfazer e Restaurar padrões', () => {
     expect(resolveKeyAction(press('KeyD'), context())).toBe('duckToggle')
   })
 
-  it('qualquer tecla pode ser escolhida, até a do Parar tudo: ele fica sem tecla e o aviso aparece', () => {
+  it('a tecla atual do Parar tudo não vai para outra ação: recusa com explicação', () => {
+    keys().startCapture('pad:0')
+    keys().captureKey(press('Escape', { key: 'Escape', shiftKey: true }))
+    expect(keys().refusal).toBe(PANIC_KEY_REFUSAL)
+    expect(PANIC_KEY_REFUSAL).toBe('Essa é a tecla do Parar tudo. Para usá-la aqui, troque antes a tecla do Parar tudo.')
+    expect(keys().capturing).toBe('pad:0')
+    expect(keys().map).toEqual(DEFAULT_KEYMAP)
+    expect(keys().last).toBeNull()
+    // Troca o Parar tudo antes: aí a tecla antiga fica livre para outra ação.
+    keys().startCapture('panic')
+    keys().captureKey(press('F9'))
     keys().startCapture('pad:0')
     keys().captureKey(press('Escape', { key: 'Escape', shiftKey: true }))
     expect(keys().map['pad:0']).toEqual(bind('Escape', { shift: true }))
-    expect(keys().map.panic).toBeNull()
-    expect(keymapWarning(keys().map)).toBe(PANIC_WITHOUT_KEY)
-    expect(resolveKeyAction(press('Escape', { key: 'Escape', shiftKey: true }), context())).toBe('pad:0')
+    expect(keys().map.panic).toEqual(bind('F9'))
+  })
+
+  it('o Parar tudo pode receber a própria tecla de novo, e uma tecla livre vai normalmente', () => {
+    keys().startCapture('panic')
+    keys().captureKey(press('Escape', { key: 'Escape', shiftKey: true }))
+    expect(keys().refusal).toBeNull()
+    expect(keys().capturing).toBeNull()
+    expect(keys().map).toEqual(DEFAULT_KEYMAP)
+    keys().startCapture('go')
+    keys().captureKey(press('KeyG'))
+    expect(keys().map.go).toEqual(bind('KeyG'))
   })
 
   it('Restaurar padrões volta tudo como hoje; Desfazer devolve as teclas trocadas', () => {

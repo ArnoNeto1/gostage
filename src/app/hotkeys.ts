@@ -230,6 +230,7 @@ export function focusKind(target: EventTarget | null): FocusKind {
  * nenhuma ação dispara (nem o Parar tudo), e a janela (que fecharia com o Esc), o botão focado e o
  * navegador não a recebem. Ela fica com a troca até ser solta: a repetição de segurá-la também (a tecla
  * nova do Parar tudo segurada um pouco mais não para o evento).
+ * Janela sem foco no meio da troca: `onCaptureCancel` cancela a troca.
  * Microfone no modo segurar: soltar a tecla que o abaixou sempre solta, mesmo no meio de uma troca ou com a
  * tecla do Microfone trocada enquanto ela estava apertada.
  */
@@ -237,6 +238,7 @@ export function installHotkeys(
   onAction: (action: Exclude<KeyAction, 'swallow'>) => void,
   getContext: () => Omit<HotkeyContext, 'focus'>,
   onCapture?: (key: KeyEventLike) => void,
+  onCaptureCancel?: () => void,
 ): () => void {
   /** Teclas apertadas durante a troca e ainda não soltas. */
   const captured = new Set<string>()
@@ -300,6 +302,8 @@ export function installHotkeys(
   const onBlur = (): void => {
     captured.clear()
     duckKey = null
+    // Saiu da janela no meio da troca de tecla: a troca acaba (a tecla seguinte não vira atalho sem querer).
+    onCaptureCancel?.()
     if (getContext().duckMode === 'push') onAction('duckRelease')
   }
   window.addEventListener('keydown', onKey, true)

@@ -1,3 +1,4 @@
+import { isPreviewId } from '../audio/decisions'
 import type { ChannelInfo } from '../audio/types'
 import type { LowerMode } from '../domain/types'
 
@@ -44,12 +45,26 @@ export interface TopLowerButtonState {
   raisable: number
 }
 
-/** O botão do topo: Subir tudo com alguma faixa que pode subir; senão, Abaixar tudo. */
-export function topLowerButton(channels: readonly LowerState[]): TopLowerButtonState {
-  const raisable = channels.filter(canRaise).length
-  return raisable > 0
+type TopChannel = LowerState & Pick<ChannelInfo, 'cueId'>
+
+/**
+ * O botão do topo e o F. Só as faixas do roteiro contam (a prévia do fone fica de fora). Com alguma tocando
+ * ou carregando a 100% (`lowered` nulo), é Abaixar tudo: a sala silencia primeiro. Só quando todas as que
+ * tocam já estão abaixadas vira Subir tudo. Fade e pausa à mão não contam como "a 100%".
+ */
+export function topLowerButton(channels: readonly TopChannel[]): TopLowerButtonState {
+  const script = channels.filter((c) => !isPreviewId(c.cueId))
+  const atFull = script.some((c) => (c.status === 'playing' || c.status === 'loading') && c.lowered === null)
+  const raisable = script.filter(canRaise).length
+  return !atFull && raisable > 0
     ? { action: 'raise', label: 'Subir tudo', raisable }
     : { action: 'lower', label: 'Abaixar tudo', raisable: 0 }
+}
+
+/** A dica do Abaixar tudo: o que as músicas fazem no jeito escolhido nos Ajustes. */
+export function lowerModeHint(mode: LowerMode): string {
+  if (mode === 'fundo') return 'Músicas abaixam e continuam'
+  return mode === 'mudo' ? 'Músicas silenciam e continuam' : 'Músicas silenciam e pausam'
 }
 
 /** As três opções de "O botão Abaixar", nos Ajustes. */

@@ -14,9 +14,17 @@ function save(map: KeyMap): void {
     .catch((err: unknown) => console.error('[GoStage] falha ao salvar as teclas de atalho', err))
 }
 
-/** Lê as teclas guardadas (o que não vale volta ao padrão) e passa a guardar cada troca do operador. */
+/**
+ * Lê as teclas guardadas (o que não vale volta ao padrão) e passa a guardar cada troca do operador.
+ * Se a leitura falha, ficam as teclas padrão na memória e o resto da partida segue: a restauração da saída de
+ * áudio não pode depender disto, e as trocas seguintes continuam sendo guardadas.
+ */
 export async function loadKeymap(): Promise<void> {
-  useKeymapStore.getState().load(sanitizeKeymap(await getKv('keymap')))
+  try {
+    useKeymapStore.getState().load(sanitizeKeymap(await getKv('keymap')))
+  } catch (err) {
+    console.warn('[GoStage] não deu para ler as teclas de atalho; ficam as padrão', err)
+  }
   onKeymapChange(save)
 }
 

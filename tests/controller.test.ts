@@ -4,6 +4,7 @@ import { AudioEngine } from '../src/audio/AudioEngine'
 import type { FollowDue, FollowPlan } from '../src/audio/followPlan'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { Cue } from '../src/domain/types'
+import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useUiStore } from '../src/store/uiStore'
 
@@ -376,5 +377,33 @@ describe('roteiro que emenda (chave do evento)', () => {
     controller.go()
     expect(calls()[0]).toBe(cue)
     expect(calls()[0].autoFollow).toBe(false)
+  })
+})
+
+describe('lowerOrRaiseAll: Abaixar tudo sempre baixa a sala primeiro', () => {
+  const setChannels = (list: Array<[string, 'playing' | 'fading', 'fundo' | null]>): void => {
+    const channels = list.map(([cueId, status, lowered]) => ({
+      id: `ch-${cueId}`, cueId, name: cueId, status, loop: false, volume: 1, startedAt: 0,
+      vamp: 'off', lowered,
+    }))
+    usePlaybackStore.setState({ engine: { ...usePlaybackStore.getState().engine, channels } as never })
+  }
+
+  it('estado misto (uma abaixada, uma a 100%): abaixa', () => {
+    const lower = vi.spyOn(engine, 'lowerAll').mockImplementation(() => undefined)
+    const raise = vi.spyOn(engine, 'raiseAll').mockImplementation(() => undefined)
+    setChannels([['a', 'playing', 'fundo'], ['b', 'playing', null]])
+    controller.lowerOrRaiseAll()
+    expect(lower).toHaveBeenCalledTimes(1)
+    expect(raise).not.toHaveBeenCalled()
+  })
+
+  it('todas as que tocam abaixadas: sobe', () => {
+    const lower = vi.spyOn(engine, 'lowerAll').mockImplementation(() => undefined)
+    const raise = vi.spyOn(engine, 'raiseAll').mockImplementation(() => undefined)
+    setChannels([['a', 'playing', 'fundo'], ['b', 'fading', null]])
+    controller.lowerOrRaiseAll()
+    expect(raise).toHaveBeenCalledTimes(1)
+    expect(lower).not.toHaveBeenCalled()
   })
 })

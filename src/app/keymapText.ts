@@ -8,6 +8,9 @@ import { codeLabel, keyLabel, sameKey, worksWhileTyping, type KeyBinding } from 
 export const PANIC_WITHOUT_KEY =
   'O Parar tudo está sem tecla: só o botão PARAR TUDO, na tela, para tudo de uma vez. Escolha uma tecla para ele.'
 
+/** Recusa na troca de teclas: a tecla do Parar tudo não vai para outra ação (a emergência não some sem querer). */
+export const PANIC_KEY_REFUSAL = 'Essa é a tecla do Parar tudo. Para usá-la aqui, troque antes a tecla do Parar tudo.'
+
 export function keymapWarning(map: KeyMap): string | null {
   return map.panic ? null : PANIC_WITHOUT_KEY
 }

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { DEFAULT_KEYMAP, assignKey, sameKeymap, type KeyMap, type ShortcutId } from '../app/keymap'
-import { RESTORED_MESSAGE, changeMessage } from '../app/keymapText'
-import { readCapture, type PressedKey } from '../app/keyRules'
+import { PANIC_KEY_REFUSAL, RESTORED_MESSAGE, changeMessage } from '../app/keymapText'
+import { readCapture, sameKey, type PressedKey } from '../app/keyRules'
 
 /** A última troca: o aviso e o mapa de antes, para o Desfazer da janela de trocar teclas. */
 export interface KeymapChange {
@@ -73,6 +73,10 @@ export const useKeymapStore = create<KeymapState>()((set, get) => {
           set({ capturing: null, refusal: null })
           return
         case 'key': {
+          if (id !== 'panic' && sameKey(map.panic, result.binding)) {
+            set({ refusal: PANIC_KEY_REFUSAL })
+            return
+          }
           const next = assignKey(map, id, result.binding)
           if (next.map === map) set({ capturing: null, refusal: null })
           else change(next.map, { message: changeMessage(id, result.binding, next.lost), previous: map })

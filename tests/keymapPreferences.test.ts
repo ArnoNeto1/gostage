@@ -102,3 +102,18 @@ describe('guardar e ler as teclas', () => {
     expect(Object.keys(saved)).toHaveLength(21)
   })
 })
+
+describe('leitura das teclas que falha', () => {
+  it('o banco recusa a leitura: ficam as padrão, avisa, e as trocas seguintes continuam guardadas', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(db, 'getKv').mockRejectedValueOnce(new Error('banco fora'))
+    await expect(loadKeymap()).resolves.toBeUndefined()
+    expect(keys().map).toEqual(DEFAULT_KEYMAP)
+    expect(warn).toHaveBeenCalled()
+
+    choose('go', press('KeyG'))
+    await keymapWrites()
+    vi.restoreAllMocks()
+    expect(((await getKv('keymap')) as Record<string, unknown>).go).toEqual(bind('KeyG'))
+  })
+})

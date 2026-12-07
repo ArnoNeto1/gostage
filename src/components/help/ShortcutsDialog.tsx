@@ -63,8 +63,8 @@ export function ShortcutsDialog() {
             </>
           )}
           <Row keys={keys('lowerRaiseAll')}>
-            Abaixar tudo: as músicas descem no jeito escolhido nos Ajustes e continuam; os efeitos somem em{' '}
-            {formatSeconds(settings.fadeAllDuration)}. Com alguma faixa abaixada, vira Subir tudo
+            Abaixar tudo: as músicas descem no jeito escolhido nos Ajustes e os efeitos somem em{' '}
+            {formatSeconds(settings.fadeAllDuration)}. Com todas as músicas que tocam já abaixadas, vira Subir tudo
           </Row>
           <Row keys={keys('lowerStopAll')}>Abaixar e parar tudo: músicas e efeitos somem em {formatSeconds(settings.fadeAllDuration)} e param</Row>
           <Row keys={keys('duck')}>

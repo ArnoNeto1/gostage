@@ -53,6 +53,7 @@ installHotkeys(
     }
   },
   (key) => useKeymapStore.getState().captureKey(key),
+  () => useKeymapStore.getState().cancelCapture(),
 )
 loadMachinePreferences().catch(() => undefined)
 restoreLastSession().catch((err: unknown) => {

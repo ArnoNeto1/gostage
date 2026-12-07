@@ -2,7 +2,7 @@ import { Mic, OctagonX, TrendingDown, TrendingUp } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 import { duckPress, duckRelease, duckToggle, fadeAll, lowerOrRaiseAll, panic } from '../../app/controller'
 import { keyLabel, type KeyBinding } from '../../app/keyRules'
-import { topLowerButton } from '../../app/lowerText'
+import { lowerModeHint, topLowerButton } from '../../app/lowerText'
 import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -34,6 +34,7 @@ export function TransportControls() {
   const raising = lower.action === 'raise'
   const duckMode = useProjectStore((s) => s.project?.settings.duckMode ?? 'toggle')
   const duckLevel = useProjectStore((s) => s.project?.settings.duckLevel ?? 0.18)
+  const lowerMode = useProjectStore((s) => s.project?.settings.lowerMode ?? 'fundo')
   const fadeSeconds = useProjectStore((s) => s.project?.settings.fadeAllDuration ?? 3)
   const keys = useKeymapStore((s) => s.map)
   const pointerHeld = useRef(false)
@@ -96,7 +97,7 @@ export function TransportControls() {
                 `${lower.raisable} ${lower.raisable === 1 ? 'faixa volta' : 'faixas voltam'} ao normal`
               ) : (
                 <>
-                  Músicas abaixam e continuam
+                  {lowerModeHint(lowerMode)}
                   {/* As entradas não abaixam. O tempo só aparece em tela larga: em 1366 px a fileira não tem folga. */}
                   <span className="hidden 2xl:inline"> em {fadeSeconds.toLocaleString('pt-BR')} s</span>
                 </>

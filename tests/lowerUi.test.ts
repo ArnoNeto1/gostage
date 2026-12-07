@@ -4,9 +4,11 @@ import {
   canRaise,
   lowerButton,
   lowerLine,
+  lowerModeHint,
   showLowerLevel,
   topLowerButton,
 } from '../src/app/lowerText'
+import { PREVIEW_PREFIX } from '../src/audio/decisions'
 import type { ChannelInfo } from '../src/audio/types'
 
 // Rótulos e regras da interface do Abaixar/Subir (lógica pura, só `status` + `lowered`).
@@ -60,16 +62,40 @@ describe('texto da linha', () => {
   })
 })
 
+type Top = Pick<ChannelInfo, 'cueId' | 'status' | 'lowered'>
+const tc = (status: ChannelInfo['status'], lowered: ChannelInfo['lowered'], cueId = 'c1'): Top => ({ cueId, status, lowered })
+const pv = (status: ChannelInfo['status'], lowered: ChannelInfo['lowered']): Top => tc(status, lowered, `${PREVIEW_PREFIX}x`)
+
 describe('botão Abaixar tudo do topo', () => {
   it('sem faixa que possa subir: Abaixar tudo', () => {
     expect(topLowerButton([])).toEqual({ action: 'lower', label: 'Abaixar tudo', raisable: 0 })
-    expect(topLowerButton([ch('playing', null)]).action).toBe('lower')
-    expect(topLowerButton([ch('fading', 'fundo')]).action).toBe('lower')
+    expect(topLowerButton([tc('playing', null)]).action).toBe('lower')
+    expect(topLowerButton([tc('fading', 'fundo')]).action).toBe('lower')
   })
-  it('com alguma faixa que pode subir: Subir tudo, contando só as que podem', () => {
+  it('estado misto (uma abaixada, uma a 100%): Abaixar tudo, a sala silencia primeiro', () => {
+    expect(topLowerButton([tc('playing', 'fundo'), tc('playing', null)]).action).toBe('lower')
+    expect(topLowerButton([tc('playing', 'fundo'), tc('loading', null)]).action).toBe('lower')
+  })
+  it('todas as que tocam abaixadas: Subir tudo, contando só as que podem', () => {
     expect(
-      topLowerButton([ch('playing', 'fundo'), ch('playing', null), ch('fading', 'mudo'), ch('paused', 'pausa')]),
+      topLowerButton([tc('playing', 'fundo'), tc('fading', null), tc('fading', 'mudo'), tc('paused', 'pausa'), tc('paused', null)]),
     ).toEqual({ action: 'raise', label: 'Subir tudo', raisable: 2 })
+  })
+  it('faixa saindo por fade ou pausada à mão não conta como a 100%', () => {
+    expect(topLowerButton([tc('playing', 'fundo'), tc('fading', null), tc('paused', null)]).action).toBe('raise')
+  })
+  it('prévia do fone fora da conta', () => {
+    expect(topLowerButton([pv('playing', 'fundo')])).toEqual({ action: 'lower', label: 'Abaixar tudo', raisable: 0 })
+    expect(topLowerButton([tc('playing', 'fundo'), pv('playing', null)]).action).toBe('raise')
+    expect(topLowerButton([tc('playing', 'fundo'), pv('playing', 'fundo')]).raisable).toBe(1)
+  })
+})
+
+describe('dica do Abaixar tudo pelo jeito escolhido', () => {
+  it('um texto por jeito', () => {
+    expect(lowerModeHint('fundo')).toBe('Músicas abaixam e continuam')
+    expect(lowerModeHint('mudo')).toBe('Músicas silenciam e continuam')
+    expect(lowerModeHint('pausa')).toBe('Músicas silenciam e pausam')
   })
 })
 

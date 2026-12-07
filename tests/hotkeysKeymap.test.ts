@@ -280,6 +280,25 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     }
   })
 
+  it('a janela perde o foco no meio da troca: a troca é cancelada', () => {
+    const fakeWindow = new EventTarget()
+    vi.stubGlobal('window', fakeWindow)
+    vi.stubGlobal('HTMLElement', class {})
+    let cancels = 0
+    const off = installHotkeys(
+      () => undefined,
+      () => ({ modalOpen: true, editorOpen: false, live: false, duckMode: 'toggle', presenterRemote: false, capturing: true }),
+      () => undefined,
+      () => cancels++,
+    )
+    try {
+      fakeWindow.dispatchEvent(new Event('blur'))
+      expect(cancels).toBe(1)
+    } finally {
+      off()
+    }
+  })
+
   it('a tecla que disparou um atalho não chega ao elemento focado (um efeito focado pelo clique não toca de novo)', () => {
     const fakeWindow = new EventTarget()
     vi.stubGlobal('window', fakeWindow)
