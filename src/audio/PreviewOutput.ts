@@ -22,14 +22,16 @@ const IDLE_RELEASE_MS = 20_000
 /** "Ouvir a volta" sem a volta até este tanto (s) depois do fim do trecho (não deveria acontecer): para. */
 const TURN_MISSED = 0.5
 
-const UNAVAILABLE =
-  'Fone da prévia desconectado: a prévia não toca até ele voltar. Reconecte o fone ou troque em Ajustes de áudio.'
-const STOPPED = 'FONE DA PRÉVIA DESCONECTADO — prévia parada. Ela não vai para as caixas do evento.'
-const FAILED = 'FONE DA PRÉVIA COM FALHA — prévia parada. Ela não vai para as caixas do evento.'
+/** Avisos do fone: `who` é o nome do aparelho, ou "O fone da prévia" quando não se sabe o nome. */
+const unavailableNotice = (who: string): string =>
+  `${who} não está ligado. A prévia não toca até ele voltar. Reconecte-o ou troque em Ajustes de áudio.`
+const stoppedNotice = (who: string): string => `${who} foi desligado. A prévia parou e não vai para as caixas do evento.`
+const failedNotice = (who: string): string => `${who} falhou. A prévia parou e não vai para as caixas do evento.`
+const reconnectedNotice = (who: string): string => `${who} voltou.`
+const UNNAMED = 'O fone da prévia'
 const OPEN_FAILED = 'Não foi possível abrir o fone da prévia'
 const UNSUPPORTED =
   'Este navegador não toca a prévia no fone. Use o Chrome ou o Edge, ou escolha "Mesmas caixas do evento".'
-const RECONNECTED = 'Fone da prévia reconectado'
 
 export interface PreviewOutputHooks {
   /** Contexto e roteiro do evento (rota "mesmas caixas"); `null` com o motor desligado. */
@@ -73,6 +75,10 @@ export class PreviewOutput {
   private readonly registry: AssetRegistry
   private readonly hooks: PreviewOutputHooks
   private readonly supported = supportsSinkSelection()
+  /** Nomes vistos na lista de saídas (o fone some da lista ao ser desligado; o nome fica para o aviso). */
+  private readonly labels = new Map<string, string>()
+  /** Último nome salvo do fone escolhido (vale quando a lista nunca o mostrou nesta sessão). */
+  private savedLabel = ''
   private state: PreviewState = { deviceId: '', volume: 1, missing: false, route: 'main' }
   private phones: Phones | null = null
   private opening: { deviceId: string; promise: Promise<Phones | null> } | null = null
@@ -95,14 +101,33 @@ export class PreviewOutput {
   }
 
   /** Escolhe o fone ('' = mesmas caixas do evento). Para a prévia e fecha o fone anterior. */
-  setDevice(deviceId: string): void {
+  setDevice(deviceId: string, savedLabel = ''): void {
     const next = sanitizePreviewDevice(deviceId)
+    this.savedLabel = savedLabel
+    this.rememberLabels()
     if (next === this.state.deviceId && !this.state.missing) return
     this.stop()
     this.release()
     this.absent = false
     this.update({ deviceId: next, missing: false })
     this.syncDevices()
+  }
+
+  /** Nome do aparelho na lista de saídas conhecida ('' se não consta ou se os nomes estão escondidos). */
+  knownLabel(deviceId: string): string {
+    this.rememberLabels()
+    return this.labels.get(previewSinkId(deviceId)) ?? ''
+  }
+
+  private rememberLabels(): void {
+    const { devices, labelsAvailable } = this.hooks.outputs()
+    if (!labelsAvailable) return
+    for (const d of devices) if (d.deviceId !== '') this.labels.set(d.deviceId, d.label)
+  }
+
+  /** O fone escolhido, para os avisos: nome da lista, ou o último salvo, ou "O fone da prévia". */
+  private who(): string {
+    return this.labels.get(previewSinkId(this.state.deviceId)) || this.savedLabel || UNNAMED
   }
 
   /** Volume da prévia no fone (0–1); com rampa se estiver soando. */
@@ -137,7 +162,7 @@ export class PreviewOutput {
       return this.start(main.player, preview, turn)
     }
     if (!this.supported || this.absent) {
-      this.hooks.notice('error', 'output', this.supported ? UNAVAILABLE : UNSUPPORTED, cue.id)
+      this.hooks.notice('error', 'output', this.supported ? unavailableNotice(this.who()) : UNSUPPORTED, cue.id)
       return null
     }
     const request = ++this.request
@@ -205,18 +230,19 @@ export class PreviewOutput {
   syncDevices(): void {
     const { deviceId, missing } = this.state
     const sinkId = previewSinkId(deviceId)
+    this.rememberLabels()
     // Mesmas caixas, ou a saída padrão do sistema (sempre existe): nada a conferir.
     if (deviceId === '' || sinkId === '' || this.disposed) return
     const { devices, labelsAvailable } = this.hooks.outputs()
     if (!labelsAvailable) return
     if (!devices.some((d) => d.deviceId === sinkId)) {
       this.absent = true
-      if (!missing) this.markMissing(this.activeCount() > 0 ? STOPPED : UNAVAILABLE)
+      if (!missing) this.markMissing(this.activeCount() > 0 ? stoppedNotice(this.who()) : unavailableNotice(this.who()))
     } else if (this.absent) {
       this.absent = false
       if (missing) {
         this.update({ missing: false })
-        this.hooks.notice('warning', 'output', RECONNECTED)
+        this.hooks.notice('warning', 'output', reconnectedNotice(this.who()))
       }
     }
   }
@@ -305,7 +331,7 @@ export class PreviewOutput {
     } catch (err) {
       void ctx.close().catch(() => undefined)
       console.warn('[GoStage] prévia: fone indisponível', err)
-      if (deviceId === this.state.deviceId && !this.disposed) this.markMissing(UNAVAILABLE)
+      if (deviceId === this.state.deviceId && !this.disposed) this.markMissing(unavailableNotice(this.who()))
       return null
     }
     if (deviceId !== this.state.deviceId || this.absent || this.disposed) {
@@ -341,7 +367,7 @@ export class PreviewOutput {
     this.scheduleIdleRelease()
     if (this.state.missing) {
       this.update({ missing: false })
-      this.hooks.notice('warning', 'output', RECONNECTED)
+      this.hooks.notice('warning', 'output', reconnectedNotice(this.who()))
     } else {
       this.hooks.onChange()
     }
@@ -410,7 +436,7 @@ export class PreviewOutput {
 
   /** Erro no contexto do fone (dispositivo falhou ou sumiu): para tudo nele, nunca tenta a saída padrão. */
   private readonly onContextError = (): void => {
-    this.markMissing(this.activeCount() > 0 ? FAILED : UNAVAILABLE)
+    this.markMissing(this.activeCount() > 0 ? failedNotice(this.who()) : unavailableNotice(this.who()))
   }
 
   /** Contexto do fone fechado por fora (sistema, driver): descarta; o próximo "Ouvir" abre outro. */

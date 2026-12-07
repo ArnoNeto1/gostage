@@ -17,10 +17,12 @@ export async function loadMachinePreferences(): Promise<void> {
   useUiStore.getState().setPresenterRemote((await getKv('presenterRemote')) === true)
   const engine = AudioEngine.get()
   const outputId = await getKv('outputDeviceId')
-  if (typeof outputId === 'string' && outputId) await engine.outputs.select(outputId)
+  const outputLabel = await getKv('outputDeviceLabel')
+  if (typeof outputId === 'string' && outputId) await engine.outputs.select(outputId, typeof outputLabel === 'string' ? outputLabel : '')
   // Fone da prévia: dado antigo ou estranho volta ao padrão (mesmas caixas do evento, volume 100%).
   engine.preview.setVolume(sanitizePreviewVolume(await getKv('previewVolume')))
-  engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')))
+  const previewLabel = await getKv('previewDeviceLabel')
+  engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')), typeof previewLabel === 'string' ? previewLabel : '')
   // Mesa de entradas: só guarda a configuração; os aparelhos abrem na ativação do áudio.
   await loadInputChannels()
 }
@@ -61,16 +63,23 @@ export async function activateAudio(): Promise<void> {
 
 /** Troca a saída de áudio e lembra a escolha nesta máquina. */
 export async function selectOutput(deviceId: string): Promise<boolean> {
-  const applied = await AudioEngine.get().outputs.select(deviceId)
+  const { outputs } = AudioEngine.get()
+  // O nome vai junto do id: se o aparelho estiver desligado na próxima vez, o aviso ainda diz qual era.
+  const label = outputs.knownLabel(deviceId)
+  const applied = await outputs.select(deviceId, label)
   await setKv('outputDeviceId', deviceId)
+  await setKv('outputDeviceLabel', label)
   return applied
 }
 
 /** Escolhe o fone da prévia ('' = mesmas caixas do evento) e lembra a escolha nesta máquina. */
 export async function selectPreviewOutput(deviceId: string): Promise<void> {
   const id = sanitizePreviewDevice(deviceId)
-  AudioEngine.get().preview.setDevice(id)
+  const { preview } = AudioEngine.get()
+  const label = preview.knownLabel(id)
+  preview.setDevice(id, label)
   await setKv('previewDeviceId', id)
+  await setKv('previewDeviceLabel', label)
 }
 
 /** Volume da prévia no fone (0–1): vale na hora e fica lembrado nesta máquina. */

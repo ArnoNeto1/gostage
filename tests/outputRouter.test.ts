@@ -37,10 +37,12 @@ function montar(inicial: Dev[]) {
   const sinks: string[] = []
   let adiado: { id: string; soltar: () => void } | null = null
   let preso: string | null = null
+  let falha: string | null = null
   const presos: Array<() => void> = []
   const ctx = {
     setSinkId: vi.fn(async (id: string) => {
       sinks.push(id)
+      if (falha === id) throw new DOMException(`AudioContext.setSinkId(): failed: ${id} is not found.`, 'NotFoundError')
       if (preso === id) await new Promise<void>((r) => presos.push(r))
       if (adiado?.id === id) {
         const h = adiado
@@ -70,6 +72,10 @@ function montar(inicial: Dev[]) {
       preso = id
     },
     presos,
+    /** setSinkId(id) passa a falhar, como com o aparelho desligado. */
+    falhar: (id: string) => {
+      falha = id
+    },
     definir: (novo: Dev[]) => {
       devices = novo
     },
@@ -120,7 +126,7 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     const { router, sinks, notices, mudar } = montar(lista('spk'))
     await router.attach()
     await mudar([dev('default', 'Padrão - Microfone USB', 'g2'), dev('usb', 'Microfone USB', 'g2')])
-    expect(notices).toEqual([['error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema']])
+    expect(notices).toEqual([['error', 'Alto-falantes (Realtek) foi desligado. Tocando na saída padrão do Windows.']])
     expect(sinks).toEqual(['spk', 'usb'])
     expect(router.snapshot.activeDeviceId).toBe('usb')
   })
@@ -156,8 +162,8 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     expect(sinks).toEqual(['spk', 'usb', 'spk'])
     expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
     expect(notices.map((n) => n[1])).toEqual([
-      'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema',
-      'Saída de áudio reconectada',
+      'Alto-falantes (Realtek) foi desligado. Tocando na saída padrão do Windows.',
+      'Alto-falantes (Realtek) voltou.',
     ])
   })
 
@@ -225,7 +231,7 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     await new Promise((r) => setTimeout(r, 0))
     await mudar(lista('spk'))
     expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
-    expect(notices.filter((n) => n[1] === 'Saída de áudio reconectada')).toHaveLength(1)
+    expect(notices.filter((n) => n[1] === 'Alto-falantes (Realtek) voltou.')).toHaveLength(1)
   })
 
   it('error durante o apply("") da ativação não tira a fixação', async () => {
@@ -273,7 +279,7 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(sinks).toEqual(['spk', 'usb', 'spk'])
     expect(router.snapshot).toMatchObject({ activeDeviceId: 'spk', missing: false })
-    expect(notices.filter((n) => n[1] === 'Saída de áudio reconectada')).toHaveLength(1)
+    expect(notices.filter((n) => n[1] === 'Alto-falantes (Realtek) voltou.')).toHaveLength(1)
     expect(notices.filter((n) => n[0] === 'error')).toHaveLength(1)
   })
 
@@ -304,5 +310,82 @@ describe('OutputRouter: Padrão do sistema fixado', () => {
     router.fallbackToDefault()
     await new Promise((r) => setTimeout(r, 0))
     expect(sinks).toEqual(['spk', ''])
+  })
+})
+
+describe('OutputRouter: avisos pelo nome do aparelho', () => {
+  beforeEach(() => vi.useRealTimers())
+  afterEach(() => vi.unstubAllGlobals())
+
+  const semSpk = (): Dev[] => [dev('default', 'Padrão - Microfone USB', 'g2'), dev('usb', 'Microfone USB', 'g2')]
+
+  it('saída escolhida que não abre: nome da lista, sem o texto técnico do erro', async () => {
+    const { router, notices, falhar } = montar(lista('spk'))
+    falhar('usb')
+    await router.select('usb')
+    await router.attach()
+    expect(notices[0]).toEqual(['error', 'Microfone USB não está ligado. Tocando na saída padrão do Windows.'])
+  })
+
+  it('aparelho fora da lista: usa o último nome salvo para o id', async () => {
+    const { router, notices, falhar } = montar(lista('spk'))
+    falhar('palco')
+    await router.select('palco', 'Caixa do palco')
+    await router.attach()
+    expect(notices[0]).toEqual(['error', 'Caixa do palco não está ligado. Tocando na saída padrão do Windows.'])
+  })
+
+  it('sem nome conhecido (escolha antiga sem nome salvo): texto sem nome', async () => {
+    const { router, notices, falhar } = montar(lista('spk'))
+    falhar('palco')
+    await router.select('palco')
+    await router.attach()
+    expect(notices[0]).toEqual(['error', 'A saída escolhida não está ligada. Tocando na saída padrão do Windows.'])
+  })
+
+  it('sem os nomes do sistema, o apelido "Saída N" não vira nome', async () => {
+    const { router, notices, falhar } = montar(lista('spk', false))
+    falhar('usb')
+    await router.select('usb')
+    await router.attach()
+    expect([...new Set(notices.map((n) => n[1]))]).toEqual(['A saída escolhida não está ligada. Tocando na saída padrão do Windows.'])
+  })
+
+  it('knownLabel: nome da lista; vazio se o id é desconhecido', async () => {
+    const { router } = montar(lista('spk'))
+    await router.refresh()
+    expect(router.knownLabel('usb')).toBe('Microfone USB')
+    expect(router.knownLabel('nada')).toBe('')
+  })
+
+  it('escolhida desligada no meio e reconectada: avisa com o nome', async () => {
+    const { router, notices, mudar } = montar(lista('spk'))
+    await router.select('usb')
+    await router.attach()
+    await mudar(semSpk().filter((d) => d.deviceId !== 'usb'))
+    await mudar(lista('spk'))
+    expect(notices).toEqual([
+      ['error', 'Microfone USB foi desligado. Tocando na saída padrão do Windows.'],
+      ['warning', 'Microfone USB voltou.'],
+    ])
+  })
+
+  it('escolhida desligada no meio, sem nome conhecido: texto sem nome', async () => {
+    const { router, notices, mudar } = montar(lista('spk'))
+    await router.select('palco')
+    await router.attach()
+    await mudar(lista('usb'))
+    expect(notices[0]).toEqual(['error', 'A saída escolhida foi desligada. Tocando na saída padrão do Windows.'])
+  })
+
+  it('padrão do sistema fixada num aparelho que cai: nome do aparelho fixado, e ao voltar', async () => {
+    const { router, notices, mudar } = montar(lista('spk'))
+    await router.attach()
+    await mudar(semSpk())
+    await mudar(lista('spk'))
+    expect(notices).toEqual([
+      ['error', 'Alto-falantes (Realtek) foi desligado. Tocando na saída padrão do Windows.'],
+      ['warning', 'Alto-falantes (Realtek) voltou.'],
+    ])
   })
 })

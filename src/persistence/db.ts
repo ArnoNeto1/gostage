@@ -114,6 +114,8 @@ export async function closeDb(): Promise<void> {
 
 /**
  * `presenterRemote`: passador de slides ligado nesta máquina (boolean; ausente = desligado).
+ * `outputDeviceLabel` e `previewDeviceLabel`: o nome do aparelho gravado junto do id (string; ausente = sem nome),
+ * para os avisos dizerem o nome mesmo com o aparelho desligado.
  * `previewDeviceId`: fone da prévia do editor (string; '' ou ausente = mesmas caixas do evento).
  * `previewVolume`: volume da prévia no fone (número 0–1; ausente = 100%).
  * `backupFolder`: pasta da cópia automática (FileSystemDirectoryHandle; ausente ou `null` = desligada).
@@ -127,8 +129,10 @@ export async function closeDb(): Promise<void> {
 export type KvKey =
   | 'lastProjectId'
   | 'outputDeviceId'
+  | 'outputDeviceLabel'
   | 'presenterRemote'
   | 'previewDeviceId'
+  | 'previewDeviceLabel'
   | 'previewVolume'
   | 'backupFolder'
   | 'backupLog'

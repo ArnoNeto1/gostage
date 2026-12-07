@@ -353,8 +353,22 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     expect(mainPlayer.play).not.toHaveBeenCalled()
     expect(contexts[0].state).toBe('closed')
     expect(preview.snapshot).toMatchObject({ missing: true, route: 'unavailable' })
-    expect(notices.at(-1)).toMatch(/^Fone da prévia desconectado/)
+    expect(notices.at(-1)).toBe('Fone USB não está ligado. A prévia não toca até ele voltar. Reconecte-o ou troque em Ajustes de áudio.')
     expect(preview.infos()).toEqual([])
+  })
+
+  it('fone fora da lista: usa o nome salvo; sem nome, "O fone da prévia"; nada do texto técnico', async () => {
+    sinkResult = () => Promise.reject(new DOMException('Requested device not found', 'NotFoundError'))
+    const a = setup()
+    a.preview.setDevice('fone-9', 'Fone do palco')
+    await a.preview.play(cue, 'start', 6)
+    expect(a.notices.at(-1)).toBe('Fone do palco não está ligado. A prévia não toca até ele voltar. Reconecte-o ou troque em Ajustes de áudio.')
+    const b = setup()
+    b.preview.setDevice('fone-9')
+    await b.preview.play(cue, 'start', 6)
+    expect(b.notices.at(-1)).toBe('O fone da prévia não está ligado. A prévia não toca até ele voltar. Reconecte-o ou troque em Ajustes de áudio.')
+    expect(b.preview.knownLabel('fone-1')).toBe('Fone USB')
+    expect(b.preview.knownLabel('fone-9')).toBe('')
   })
 
   it('indisponível: o próximo "Ouvir" confere de novo e, com o fone de volta, toca nele', async () => {
@@ -365,7 +379,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     sinkResult = () => Promise.resolve()
     expect(await preview.play(cue, 'start', 6)).not.toBeNull()
     expect(preview.snapshot).toMatchObject({ missing: false, route: 'phones' })
-    expect(notices.at(-1)).toBe('Fone da prévia reconectado')
+    expect(notices.at(-1)).toBe('Fone USB voltou.')
     expect(mainPlayer.play).not.toHaveBeenCalled()
   })
 
@@ -378,7 +392,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     preview.syncDevices()
     expect(preview.infos()).toEqual([])
     expect(preview.snapshot.route).toBe('unavailable')
-    expect(notices.at(-1)).toMatch(/^FONE DA PRÉVIA DESCONECTADO/)
+    expect(notices.at(-1)).toBe('Fone USB foi desligado. A prévia parou e não vai para as caixas do evento.')
     await flush(80)
     expect(contexts[0].state).toBe('closed')
     // Enquanto ele não volta, "Ouvir" não toca em lugar nenhum (nem tenta abrir o contexto).
@@ -388,7 +402,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     outputs.devices = [...outputs.devices, { deviceId: 'fone-1', label: 'Fone USB', groupId: 'g-fone' }]
     preview.syncDevices()
     expect(preview.snapshot.route).toBe('phones')
-    expect(notices.at(-1)).toBe('Fone da prévia reconectado')
+    expect(notices.at(-1)).toBe('Fone USB voltou.')
   })
 
   it('fone some enquanto o contexto dele abre: não abre, nada toca', async () => {
@@ -426,7 +440,7 @@ describe('PreviewOutput: fone ausente nunca cai nas caixas do evento', () => {
     contexts[0].dispatchEvent(new Event('error'))
     expect(preview.infos()).toEqual([])
     expect(preview.snapshot.route).toBe('unavailable')
-    expect(notices.at(-1)).toMatch(/^FONE DA PRÉVIA COM FALHA/)
+    expect(notices.at(-1)).toBe('Fone USB falhou. A prévia parou e não vai para as caixas do evento.')
     expect(mainPlayer.play).not.toHaveBeenCalled()
   })
 

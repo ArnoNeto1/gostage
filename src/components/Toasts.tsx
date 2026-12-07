@@ -39,7 +39,7 @@ function ToastItem({ toast }: { toast: Toast }) {
         <TriangleExclamationPoint size={18} className={`mt-0.5 shrink-0 ${toast.level === 'error' ? 'text-stop' : 'text-warn'}`} aria-hidden />
       )}
       <p className="flex-1 text-sm leading-snug">{toast.message}</p>
-      <button type="button" aria-label="Dispensar aviso" onClick={() => dismiss(toast.id)} className="rounded p-0.5 text-dim hover:text-ink">
+      <button type="button" aria-label="Fechar aviso" onClick={() => dismiss(toast.id)} className="rounded p-0.5 text-dim hover:text-ink">
         <X size={16} aria-hidden />
       </button>
     </div>

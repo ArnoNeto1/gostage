@@ -66,6 +66,15 @@ export async function applySinkId(ctx: AudioContext, deviceId: string): Promise<
   await target.setSinkId(deviceId)
 }
 
+const WINDOWS_DEFAULT = 'Tocando na saída padrão do Windows.'
+
+/** Avisos da saída principal; `name` é o nome do aparelho ('' = não se sabe). Nada do texto técnico do erro. */
+export const outputUnavailableNotice = (name: string): string =>
+  `${name ? `${name} não está ligado.` : 'A saída escolhida não está ligada.'} ${WINDOWS_DEFAULT}`
+export const outputGoneNotice = (name: string): string =>
+  `${name ? `${name} foi desligado.` : 'A saída escolhida foi desligada.'} ${WINDOWS_DEFAULT}`
+export const outputBackNotice = (name: string): string => (name ? `${name} voltou.` : 'A saída escolhida voltou.')
+
 export interface OutputRouterHooks {
   getContext(): AudioContext | null
   onChange(): void
@@ -93,6 +102,10 @@ export class OutputRouter {
    * cancela. Guarda a dona: a volta mais velha, ao terminar, não solta a guarda da mais nova.
    */
   private returning = 0
+  /** Nomes vistos na lista de saídas (o aparelho some da lista ao ser desligado; o nome fica para o aviso). */
+  private readonly labels = new Map<string, string>()
+  /** Último nome salvo da saída escolhida (vale quando a lista nunca a mostrou nesta sessão). */
+  private savedLabel = ''
 
   constructor(hooks: OutputRouterHooks) {
     this.hooks = hooks
@@ -119,8 +132,12 @@ export class OutputRouter {
     this.listening = false
   }
 
-  /** Define a saída ('' = padrão). Aplicada já, se o motor estiver ativo; senão, na ativação. */
-  async select(deviceId: string): Promise<boolean> {
+  /**
+   * Define a saída ('' = padrão). Aplicada já, se o motor estiver ativo; senão, na ativação.
+   * `savedLabel`: o nome salvo junto do id, para o aviso quando o aparelho não está na lista.
+   */
+  async select(deviceId: string, savedLabel = ''): Promise<boolean> {
+    this.savedLabel = savedLabel
     this.warnedDefault = ''
     this.lostPin = ''
     this.gen++
@@ -132,10 +149,22 @@ export class OutputRouter {
   async refresh(): Promise<void> {
     try {
       const { devices, labelsAvailable } = await listOutputDevices()
+      if (labelsAvailable) for (const d of devices) if (d.deviceId !== '') this.labels.set(d.deviceId, d.label)
       this.update({ devices, labelsAvailable })
     } catch {
       // enumerateDevices indisponível
     }
+  }
+
+  /** Nome do aparelho na lista conhecida ('' se não consta ou se os nomes estão escondidos). */
+  knownLabel(deviceId: string): string {
+    return this.labels.get(deviceId) ?? ''
+  }
+
+  /** Nome para os avisos: o da lista (ou visto nela antes), senão o último salvo da escolha atual. */
+  private nameOf(deviceId: string): string {
+    if (deviceId === '') return ''
+    return this.labels.get(deviceId) ?? (deviceId === this.state.deviceId ? this.savedLabel : '')
   }
 
   async revealNames(): Promise<boolean> {
@@ -198,7 +227,13 @@ export class OutputRouter {
       return true
     } catch (err) {
       if (g !== this.gen) return false
-      this.hooks.notice('error', `Saída de áudio indisponível (${errorMessage(err)}). Usando a padrão do sistema.`)
+      console.warn('[GoStage] saída de áudio indisponível', errorMessage(err))
+      const failed = target || deviceId
+      if (failed && !this.nameOf(failed)) {
+        await this.refresh() // a lista pode ter o nome ainda não lido
+        if (g !== this.gen) return false
+      }
+      this.hooks.notice('error', outputUnavailableNotice(this.nameOf(failed)))
       try {
         await applySinkId(ctx, '')
       } catch {
@@ -236,7 +271,7 @@ export class OutputRouter {
     const present = devices.some((d) => d.deviceId === deviceId)
     if (!present && !missing) {
       this.update({ missing: true })
-      this.hooks.notice('error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema')
+      this.hooks.notice('error', outputGoneNotice(this.nameOf(deviceId)))
       try {
         await applySinkId(ctx, '')
       } catch {
@@ -246,7 +281,7 @@ export class OutputRouter {
       try {
         await applySinkId(ctx, deviceId)
         this.update({ missing: false })
-        this.hooks.notice('warning', 'Saída de áudio reconectada')
+        this.hooks.notice('warning', outputBackNotice(this.nameOf(deviceId)))
       } catch {
         // continua na padrão
       }
@@ -272,7 +307,7 @@ export class OutputRouter {
         this.lostPin = ''
         this.warnedDefault = ''
         this.update({ activeDeviceId: lost, missing: false })
-        this.hooks.notice('warning', 'Saída de áudio reconectada')
+        this.hooks.notice('warning', outputBackNotice(this.nameOf(lost)))
       } else if (activeDeviceId === '' && this.pinnedDefault() !== '') {
         // A primeira enumeração após a queda ainda trazia o apelido velho: agora a nova padrão resolve.
         const next = this.pinnedDefault()
@@ -295,7 +330,7 @@ export class OutputRouter {
       this.lostPin = pinned
       this.warnedDefault = ''
       this.update({ activeDeviceId: next, missing: true })
-      this.hooks.notice('error', 'SAÍDA DE ÁUDIO DESCONECTADA — tocando na saída padrão do sistema')
+      this.hooks.notice('error', outputGoneNotice(this.nameOf(pinned)))
       try {
         await applySinkId(ctx, next)
       } catch {
