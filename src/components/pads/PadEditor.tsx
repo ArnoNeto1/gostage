@@ -5,7 +5,7 @@ import { padPreviewCue, playRegion } from '../../audio/decisions'
 import { assignPadFromFile, clearPad } from '../../app/importActions'
 import { PAD_COLORS, PAD_COLOR_IDS, padHotkey } from '../../domain/defaults'
 import type { Pad, PadColor, PadMode } from '../../domain/types'
-import { LIMITS } from '../../domain/validation'
+import { LIMITS, SONG_TEXT_MAX } from '../../domain/validation'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
@@ -110,6 +110,29 @@ export function PadEditor() {
         <Field label="Nome">
           <input value={pad.name} maxLength={60} onChange={(e) => update({ name: e.target.value })} className={textInputClass} />
         </Field>
+
+        <Field label="Título da música">
+          <input
+            value={pad.songTitle}
+            maxLength={SONG_TEXT_MAX}
+            onChange={(e) => update({ songTitle: e.target.value })}
+            className={textInputClass}
+          />
+        </Field>
+        <Field label="Autores" hint="Vários autores separados por barra.">
+          <input
+            value={pad.songAuthors}
+            maxLength={SONG_TEXT_MAX}
+            onChange={(e) => update({ songAuthors: e.target.value })}
+            className={textInputClass}
+          />
+        </Field>
+        <SwitchField
+          label="Entra no relatório do ECAD"
+          description="Quando este efeito tocar, a música entra na lista do relatório."
+          checked={pad.ecad}
+          onChange={(ecad) => update({ ecad })}
+        />
 
         <fieldset>
           <legend className="mb-1.5 text-sm font-semibold text-dim">Cor</legend>

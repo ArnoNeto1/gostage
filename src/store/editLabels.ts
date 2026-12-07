@@ -15,6 +15,8 @@ const NAME_IN_LABEL = 40
 const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'name',
   'note',
+  'songTitle',
+  'songAuthors',
   'volume',
   'trimIn',
   'trimOut',

@@ -318,3 +318,38 @@ describe('equalizador (campos novos)', () => {
     expect(sameEq({ low: 1, mid: 2, high: 3 }, { low: 1, mid: 2, high: 0 })).toBe(false)
   })
 })
+
+describe('título e autores da música (campos novos)', () => {
+  it('padrões: faixa e efeito sem título nem autores; efeito fora do relatório do ECAD', () => {
+    expect(createCue()).toMatchObject({ songTitle: '', songAuthors: '' })
+    expect(createPad('A', 0)).toMatchObject({ songTitle: '', songAuthors: '', ecad: false })
+  })
+
+  it('evento de versão anterior (sem os campos) abre com os padrões', () => {
+    expect(sanitizeCue({ id: 'c1', name: 'Antiga' })).toMatchObject({ songTitle: '', songAuthors: '' })
+    expect(sanitizePad({ id: 'p1', slot: 0, name: 'Antigo' })).toMatchObject({ songTitle: '', songAuthors: '', ecad: false })
+  })
+
+  it('valores guardados voltam como foram; tipo estranho vira o padrão', () => {
+    expect(sanitizeCue({ id: 'c1', songTitle: 'Hino', songAuthors: 'A / B' })).toMatchObject({ songTitle: 'Hino', songAuthors: 'A / B' })
+    expect(sanitizePad({ id: 'p1', slot: 1, songTitle: 'Palma', songAuthors: 'X', ecad: true })).toMatchObject({
+      songTitle: 'Palma',
+      songAuthors: 'X',
+      ecad: true,
+    })
+    expect(sanitizeCue({ id: 'c2', songTitle: 5, songAuthors: null })).toMatchObject({ songTitle: '', songAuthors: '' })
+    expect(sanitizePad({ id: 'p2', slot: 1, ecad: 'sim' })?.ecad).toBe(false)
+  })
+
+  it('limite de 200 caracteres em cada campo, ao ler e ao normalizar', () => {
+    const long = 'x'.repeat(250)
+    const cue = sanitizeCue({ id: 'c3', songTitle: long, songAuthors: long })
+    expect(cue?.songTitle).toHaveLength(200)
+    expect(cue?.songAuthors).toHaveLength(200)
+    const pad = sanitizePad({ id: 'p3', slot: 2, songTitle: long, songAuthors: long })
+    expect(pad?.songTitle).toHaveLength(200)
+    expect(pad?.songAuthors).toHaveLength(200)
+    expect(normalizeCue({ ...createCue(), songTitle: long }).songTitle).toHaveLength(200)
+    expect(normalizePad({ ...createPad('A', 0), songAuthors: long }).songAuthors).toHaveLength(200)
+  })
+})

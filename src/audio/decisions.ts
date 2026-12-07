@@ -240,6 +240,8 @@ export function padPreviewCue(pad: Pad): Cue {
     assetId: pad.assetId,
     name: pad.name,
     note: '',
+    songTitle: pad.songTitle,
+    songAuthors: pad.songAuthors,
     tag: 'outro',
     volume: pad.volume,
     trimIn: pad.trimIn,

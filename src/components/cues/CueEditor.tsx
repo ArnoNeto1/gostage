@@ -5,7 +5,7 @@ import { levelingGainDb, playRegion } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
 import type { AssetLoudness, AssetRhythm, Cue, TagId, TransitionMode } from '../../domain/types'
 import { sequenceLockText } from '../../domain/sequence'
-import { LIMITS } from '../../domain/validation'
+import { LIMITS, SONG_TEXT_MAX } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
 import { useLoudnessQueue } from '../../services/loudnessQueue'
 import { prioritizeRhythm, useRhythmQueue, vampBeatsPending, vampRhythmRequest } from '../../services/rhythmQueue'
@@ -104,6 +104,22 @@ export function CueEditor() {
           <div className="flex flex-col gap-4">
             <Field label="Nome">
               <input value={cue.name} onChange={(e) => update({ name: e.target.value })} className={textInputClass} />
+            </Field>
+            <Field label="Título da música">
+              <input
+                value={cue.songTitle}
+                maxLength={SONG_TEXT_MAX}
+                onChange={(e) => update({ songTitle: e.target.value })}
+                className={textInputClass}
+              />
+            </Field>
+            <Field label="Autores" hint="Para o relatório do ECAD. Vários autores separados por barra.">
+              <input
+                value={cue.songAuthors}
+                maxLength={SONG_TEXT_MAX}
+                onChange={(e) => update({ songAuthors: e.target.value })}
+                className={textInputClass}
+              />
             </Field>
             <Field label="Nota de deixa" hint="Aparece em destaque na linha da faixa durante o evento.">
               <textarea

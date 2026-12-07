@@ -187,12 +187,17 @@ function normalizeVamp(
   return { vamp, vampStart, vampEnd, loop: vamp ? false : cue.loop === true }
 }
 
+/** Tamanho máximo do título e dos autores da música. */
+export const SONG_TEXT_MAX = 200
+
 export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
   const trim = normalizeTrim(cue.trimIn, cue.trimOut)
   return {
     ...cue,
     name: cue.name.slice(0, 200),
     note: cue.note.slice(0, 2000),
+    songTitle: cue.songTitle.slice(0, SONG_TEXT_MAX),
+    songAuthors: cue.songAuthors.slice(0, SONG_TEXT_MAX),
     volume: clampTo(cue.volume, LIMITS.cueVolume),
     ...trim,
     ...normalizeVamp(cue, trim, options),
@@ -210,6 +215,8 @@ export function normalizePad(pad: Pad): Pad {
   return {
     ...pad,
     name: pad.name.slice(0, 60),
+    songTitle: pad.songTitle.slice(0, SONG_TEXT_MAX),
+    songAuthors: pad.songAuthors.slice(0, SONG_TEXT_MAX),
     slot: Math.round(clamp(pad.slot, 0, PADS_PER_BANK - 1)),
     volume: clampTo(pad.volume, LIMITS.padVolume),
     fadeIn: clampTo(pad.fadeIn, LIMITS.padFade),
@@ -291,6 +298,9 @@ export function sanitizeCue(raw: unknown): Cue | null {
     assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
     name: readStr(raw, 'name', '', 200).trim() || 'Sem nome',
     note: readStr(raw, 'note', '', 2000),
+    // Evento de versão anterior (sem os campos) = sem título nem autores.
+    songTitle: readStr(raw, 'songTitle', '', SONG_TEXT_MAX),
+    songAuthors: readStr(raw, 'songAuthors', '', SONG_TEXT_MAX),
     tag: readOneOf(raw, 'tag', TAG_IDS, 'outro'),
     volume: readNum(raw, 'volume', base.volume),
     trimIn: readNum(raw, 'trimIn', 0),
@@ -321,6 +331,10 @@ export function sanitizePad(raw: unknown): Pad | null {
     id: readStr(raw, 'id', '', 100) || base.id,
     assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
     name: readStr(raw, 'name', '', 60).trim() || base.name,
+    // Evento de versão anterior (sem os campos) = sem título nem autores, fora do relatório do ECAD.
+    songTitle: readStr(raw, 'songTitle', '', SONG_TEXT_MAX),
+    songAuthors: readStr(raw, 'songAuthors', '', SONG_TEXT_MAX),
+    ecad: readBool(raw, 'ecad', false),
     color: readOneOf(raw, 'color', PAD_COLOR_IDS, base.color),
     volume: readNum(raw, 'volume', base.volume),
     mode: readOneOf(raw, 'mode', PAD_MODES, base.mode),

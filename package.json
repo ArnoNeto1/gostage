@@ -23,6 +23,7 @@
     "idb": "^8.0.4",
     "jszip": "^3.10.2",
     "lucide-react": "^1.86.0",
+    "music-metadata": "^13.1.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

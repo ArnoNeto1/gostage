@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import type { PadBank } from '../domain/types'
 import { importAudioFile } from '../services/assetService'
+import { readSongTags, songFieldsFromTags } from '../services/songTags'
 import { padRef } from '../store/editLabels'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
@@ -29,8 +30,12 @@ export async function addCuesFromFiles(files: readonly File[], onProgress?: (tex
     onProgress?.(counted('Importando'))
     try {
       // Vídeo: a extração do som demora e aparece no lugar de "Importando".
+      // Etiquetas do arquivo original (o som do vídeo é extraído como WAV, sem elas), lidas junto
+      // com a importação; falhar não barra nada (`readSongTags` nunca lança).
+      const tags = readSongTags(file)
       const meta = await importAudioFile(file, { onProgress: (text) => onProgress?.(counted(text)) })
-      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name) })
+      const song = songFieldsFromTags(await tags)
+      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name), ...song })
       added++
     } catch (err) {
       useUiStore.getState().pushToast('error', errorText(err))
@@ -51,7 +56,9 @@ export async function assignPadFromFile(bank: PadBank, slot: number, file: File)
     useProjectStore.getState().project?.pads.find((p) => p.bank === bank && p.slot === slot)?.assetId
   const before = audioOfSlot()
   try {
+    const tags = readSongTags(file) // do arquivo original, junto com a importação
     const meta = await importAudioFile(file, { asPad: true })
+    const song = songFieldsFromTags(await tags)
     if (audioOfSlot() !== before) {
       useUiStore.getState().pushToast('warning', `"${file.name}" não entrou: o efeito ${padRef({ bank, slot })} mudou durante a importação`)
       return false
@@ -60,7 +67,8 @@ export async function assignPadFromFile(bank: PadBank, slot: number, file: File)
     AudioEngine.get().preparePads([meta.id])
     const store = useProjectStore.getState()
     const existing = store.project?.pads.find((p) => p.bank === bank && p.slot === slot)
-    store.setPad(bank, slot, existing ? { assetId: meta.id } : { assetId: meta.id, name: stripExtension(file.name).slice(0, 40) })
+    // Áudio novo, música nova: as etiquetas do arquivo (se houver) trocam o título e os autores.
+    store.setPad(bank, slot, existing ? { assetId: meta.id, ...song } : { assetId: meta.id, name: stripExtension(file.name).slice(0, 40), ...song })
     return true
   } catch (err) {
     useUiStore.getState().pushToast('error', errorText(err))

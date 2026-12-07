@@ -38,6 +38,10 @@ export interface Cue {
   name: string
   /** Nota de deixa / script, exibida em destaque sob o título. */
   note: string
+  /** Título da música, para o relatório do ECAD. Preenchido das etiquetas do arquivo; evento de versão anterior = vazio. */
+  songTitle: string
+  /** Autores (compositores) da música, para o relatório do ECAD. Evento de versão anterior = vazio. */
+  songAuthors: string
   tag: TagId
   /** Ganho linear 0–1.5 (0–150%), para compensar arquivos gravados baixos. */
   volume: number
@@ -85,6 +89,12 @@ export interface Pad {
   slot: number
   assetId: string | null
   name: string
+  /** Título da música, para o relatório do ECAD. Evento de versão anterior = vazio. */
+  songTitle: string
+  /** Autores (compositores) da música, para o relatório do ECAD. Evento de versão anterior = vazio. */
+  songAuthors: string
+  /** Entra no relatório do ECAD quando toca. Evento de versão anterior = fora. */
+  ecad: boolean
   color: PadColor
   volume: number
   mode: PadMode
