@@ -18,14 +18,12 @@ import { LibraryButton } from '../library/LibraryButton'
 import { EcadButton } from '../ecad/EcadButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
-import { GoButton } from './GoButton'
-import { MarkedBar } from './MarkedBar'
 
 const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
 const CUE_TARGET: LibraryTarget = { kind: 'cue' }
 
-/** Painel esquerdo: GO + roteiro em sequência (arrastável e aceitando arquivos do PC no modo edição). */
+/** Painel esquerdo: roteiro em sequência (arrastável e aceitando arquivos do PC no modo edição). O TOCAR fica no topo. */
 export function CueListPanel() {
   const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
   const assets = useProjectStore((s) => s.assets)
@@ -126,11 +124,6 @@ export function CueListPanel() {
           {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
           {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
         </div>
-      </div>
-      {/* TOCAR e "Tocar juntas" na mesma linha: a lista fica com o espaço. */}
-      <div className="flex gap-2 px-3 pt-3">
-        <GoButton />
-        <MarkedBar />
       </div>
       {cues.length === 0 ? (
         <EmptyState live={live} progress={progress} onFiles={importFiles} />

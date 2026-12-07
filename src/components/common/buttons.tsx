@@ -41,13 +41,14 @@ export function IconButton({ label, onClick, children, tone = 'neutral', active,
   )
 }
 
-/** Largura de tela a partir da qual o texto do botão aparece (abaixo dela, só o ícone). */
-export type CompactBelow = 'xl' | 'wide' | '2xl'
+/** Largura de tela a partir da qual o texto do botão aparece (abaixo dela, só o ícone). `full` = 1800 px. */
+export type CompactBelow = 'xl' | 'wide' | '2xl' | 'full'
 
 const SHOW_TEXT_FROM: Record<CompactBelow, string> = {
   xl: 'hidden xl:inline',
   wide: 'hidden min-[1366px]:inline',
   '2xl': 'hidden 2xl:inline',
+  full: 'hidden min-[1800px]:inline',
 }
 
 interface TextButtonProps {

@@ -29,7 +29,7 @@ export function ChecklistButton() {
     <TextButton
       icon={<ListChecks size={16} aria-hidden />}
       title="Checar antes do evento: áudio, saídas, roteiro, efeitos, cópia de segurança e mais antes de entrar no ao vivo"
-      compactBelow="xl"
+      compactBelow="full"
       onClick={() => useUiStore.getState().openDialog('checklist')}
     >
       Checar antes do evento

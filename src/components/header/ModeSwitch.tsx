@@ -64,19 +64,20 @@ export function ModeSwitch() {
         )}
         <span className="relative flex items-center gap-2">
           <LockOpen size={17} aria-hidden />
-          {live ? 'Segure para editar' : 'MODO EDIÇÃO'}
+          {live ? 'Segure para editar' : 'EDIÇÃO'}
         </span>
       </button>
       <button
         type="button"
         aria-pressed={live}
+        title="Ao vivo: o roteiro fica travado (nada é excluído, movido ou editado)"
         onClick={() => setMode('live')}
         className={`flex items-center gap-2 px-4 font-display text-[1rem] font-semibold tracking-wide transition-colors ${
           live ? 'bg-ink text-base' : 'text-dim hover:text-ink'
         }`}
       >
         <Lock size={17} aria-hidden />
-        AO VIVO (TRAVADO)
+        AO VIVO
       </button>
     </div>
   )

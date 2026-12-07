@@ -21,12 +21,12 @@ const baseButton =
   'flex h-14 items-center gap-3 rounded-lg border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-35'
 
 /**
- * Explicação embaixo do nome: só aparece a partir de 1840 px. Com ela, a fileira (modo, os 4 botões de emergência,
- * Checar antes do evento e atalhos) só cabe inteira a partir de ~1800 px (medido no app, no jeito de abaixar com a
- * dica mais comprida); abaixo disso fica só a tecla, e a fileira cabe numa linha a partir de 1366 px.
+ * Explicação embaixo do nome: só aparece a partir de 2240 px. Com ela, a fileira (modo, TOCAR, Tocar juntas, os 4
+ * botões de emergência, Checar antes do evento e atalhos) só cabe inteira em tela bem larga (medido no app: quebra
+ * em 2100 px); abaixo disso fica só a tecla.
  */
 function Hint({ children }: { children: ReactNode }) {
-  return <span className="hidden min-[1840px]:inline">{children}</span>
+  return <span className="hidden min-[2240px]:inline">{children}</span>
 }
 
 /** MICROFONE, ABAIXAR TUDO (vira SUBIR TUDO), ABAIXAR E PARAR TUDO e PARAR TUDO — os botões de emergência do operador. */

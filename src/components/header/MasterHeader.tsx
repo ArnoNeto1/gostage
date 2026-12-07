@@ -10,12 +10,14 @@ import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { ChecklistButton } from '../checklist/ChecklistDialog'
 import { IconButton } from '../common/buttons'
+import { GoButton } from '../cues/GoButton'
+import { MarkedBar } from '../cues/MarkedBar'
 import { ModeSwitch } from './ModeSwitch'
 import { SettingsPopover } from './SettingsPopover'
 import { TransportControls } from './TransportControls'
 import { VuMeter } from './VuMeter'
 
-/** Barra de controle master: evento, estado, master, VU e relógio em cima; modo e emergências embaixo. */
+/** Barra de controle master: evento, estado, master, VU e relógio em cima; modo, TOCAR e emergências embaixo. */
 export function MasterHeader() {
   return (
     <header className="shrink-0 border-b border-line bg-panel">
@@ -34,10 +36,17 @@ export function MasterHeader() {
         <Clock />
         <SettingsPopover />
       </div>
-      <div className="flex flex-wrap items-center gap-3 px-4 pt-2 pb-3">
+      {/* Os botões do ao vivo numa fileira: TOCAR (e o Tocar juntas) junto dos de emergência, a pedido do usuário.
+          Cabe numa linha a partir de ~1536 px; abaixo disso, os de emergência passam para uma 2ª fileira inteiros. */}
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-2 pb-3">
         <ModeSwitch />
-        <TransportControls />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="flex min-w-[28rem] flex-1 items-stretch gap-2">
+          <GoButton />
+          <MarkedBar />
+        </div>
+        {/* Os de emergência e os da direita quebram juntos: nunca sobra um botão sozinho na 2ª fileira. */}
+        <div className="flex items-center gap-2">
+          <TransportControls />
           <ChecklistButton />
           <IconButton label="Atalhos e travas de segurança (F1)" onClick={() => useUiStore.getState().openDialog('shortcuts')}>
             <Keyboard size={18} aria-hidden />

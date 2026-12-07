@@ -13,10 +13,9 @@ function markedStatus(count: number): string {
 }
 
 /**
- * "Tocar juntas" (ex.: música e locução na entrada dos formandos), ao lado do TOCAR, na mesma linha. O lugar fica
- * sempre reservado e com largura fixa (com duas ou mais faixas no roteiro): nada se mexe ao marcar ou desmarcar, e o
- * segundo toque de um clique duplo em "Tocar juntas" cai no próprio botão, não numa linha (que trocaria a próxima do
- * TOCAR). Sem marcas, o botão diz o que fazer. Vale no modo edição e no ao vivo.
+ * "Tocar juntas" (ex.: música e locução na entrada dos formandos), ao lado do TOCAR, na fileira de cima. O lugar fica
+ * sempre reservado (com duas ou mais faixas no roteiro) e os textos não quebram: nada se mexe ao marcar ou desmarcar.
+ * Sem marcas, o botão diz o que fazer. Vale no modo edição e no ao vivo.
  */
 export function MarkedBar() {
   const marked = useUiStore((s) => s.markedCueIds)
@@ -28,7 +27,7 @@ export function MarkedBar() {
     <div
       role="group"
       aria-label="Faixas marcadas para tocar juntas"
-      className={`flex h-14 w-60 shrink-0 items-center gap-1.5 rounded-xl border px-1.5 ${
+      className={`flex h-14 shrink-0 items-center gap-1 rounded-lg border px-1 ${
         count > 0 ? 'border-select/60 bg-select/10' : 'border-dashed border-line'
       }`}
     >
@@ -37,13 +36,13 @@ export function MarkedBar() {
         disabled={!ready}
         title={ready ? 'Toca as faixas marcadas no mesmo instante' : count === 1 ? 'Marque mais uma faixa para tocar juntas' : HINT}
         onClick={() => void playMarked()}
-        className={`flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border px-3 text-left transition-colors disabled:cursor-not-allowed ${
+        className={`flex h-12 w-36 items-center gap-2 rounded-md border px-2.5 text-left transition-colors disabled:cursor-not-allowed ${
           ready ? TONE.go : 'border-transparent text-dim'
         }`}
       >
         <Play size={18} aria-hidden className="shrink-0" />
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className="text-sm font-semibold">Tocar juntas</span>
+          <span className="whitespace-nowrap text-sm font-semibold">Tocar juntas</span>
           <span className="truncate text-xs opacity-80">{markedStatus(count)}</span>
         </span>
       </button>
