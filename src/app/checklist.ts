@@ -4,6 +4,7 @@ import type { Cue, ProjectSettings } from '../domain/types'
 import { formatCopyTime, isStale, type BackupRecord, type FolderAccess } from '../backup/autoCopyRules'
 import { formatDuration } from '../lib/time'
 import type { WakeLockStatus } from '../services/wakeLock'
+import { PANIC_WITHOUT_KEY } from './keymapText'
 
 // Checagem antes do evento (função pura, testada em tests/checklist.test.ts). A janela coleta a
 // entrada e reavalia enquanto está aberta; aqui só se decide o que mostrar. Linguagem curta e
@@ -26,6 +27,7 @@ export type CheckId =
   | 'battery'
   | 'screen'
   | 'master'
+  | 'shortcuts'
 
 /** Ação rápida de um item (a janela sabe executar cada uma). */
 export type CheckActionKind =
@@ -39,6 +41,8 @@ export type CheckActionKind =
   | { kind: 'openEvents' }
   | { kind: 'keepScreenOn' }
   | { kind: 'requestStorage' }
+  /** Abre a troca de teclas de atalho. */
+  | { kind: 'openKeys' }
 
 export interface CheckItem {
   id: CheckId
@@ -91,6 +95,8 @@ export interface ChecklistInput {
   battery: { charging: boolean; level: number } | null
   wake: WakeLockStatus
   masterVolume: number
+  /** O nome da tecla do Parar tudo; `null` = sem tecla (aviso: é o botão de emergência). */
+  panicKey: string | null
 }
 
 /** Abaixo disto de espaço livre estimado, avisa. */
@@ -384,6 +390,18 @@ function masterItem({ masterVolume }: ChecklistInput): CheckItem {
   return { ...base, tone: 'ok', text: `Volume Geral em ${text} dB.` }
 }
 
+/** O Parar tudo sem tecla: o item só aparece com o problema. */
+function shortcutsItem({ panicKey }: ChecklistInput): CheckItem | null {
+  if (panicKey !== null) return null
+  return {
+    id: 'shortcuts',
+    tone: 'warn',
+    title: 'Atalhos',
+    text: PANIC_WITHOUT_KEY,
+    action: { label: 'Trocar teclas', run: { kind: 'openKeys' } },
+  }
+}
+
 /** Os itens da checagem, na ordem em que o operador confere. A bateria some se o navegador não informa. */
 export function buildChecklist(input: ChecklistInput): CheckItem[] {
   const items: (CheckItem | null)[] = [
@@ -400,6 +418,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     batteryItem(input),
     screenItem(input),
     masterItem(input),
+    shortcutsItem(input),
   ]
   return items.filter((item): item is CheckItem => item !== null)
 }

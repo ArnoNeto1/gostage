@@ -4,11 +4,13 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { triggerPad } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
 import { assignPadFromFile } from '../../app/importActions'
-import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, PAD_MODE_LABEL as MODE_LABEL, padHotkey } from '../../domain/defaults'
+import { padKeyLabel } from '../../app/keymap'
+import { PADS_PER_BANK, PAD_BANKS, PAD_COLORS, PAD_MODE_LABEL as MODE_LABEL } from '../../domain/defaults'
 import type { Pad, PadBank, PadMode } from '../../domain/types'
 import { AUDIO_ACCEPT_ATTR, isVideoFile } from '../../domain/validation'
 import { useFrame } from '../../hooks/useFrame'
 import { VIDEO_PROGRESS } from '../../services/videoAudio'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -22,7 +24,10 @@ const MODE_ICON: Record<PadMode, ReactNode> = {
   toggle: <Power size={15} aria-hidden />,
 }
 
-/** Mesa de pads: efeitos e vinhetas de disparo instantâneo, em dois bancos de 12 (teclas 1–9, 0, Q, W). */
+/**
+ * Mesa de pads: efeitos e vinhetas de disparo instantâneo, em dois bancos de 12 (teclas 1–9, 0, Q, W no padrão;
+ * cada slot mostra a tecla atual do operador).
+ */
 export function PadBoard() {
   const bank = useUiStore((s) => s.padBank)
   const live = useUiStore((s) => s.mode === 'live')
@@ -88,7 +93,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
   const ready = usePlaybackStore(() => (pad.assetId ? engine.isPadReady(pad.assetId) : false))
   const fillRef = useRef<HTMLDivElement>(null)
   const color = PAD_COLORS[pad.color]
-  const hotkey = padHotkey(pad.slot)
+  const hotkey = useKeymapStore((s) => padKeyLabel(s.map, pad.slot))
 
   // Progresso preenchendo o próprio pad, escrito direto no DOM a cada frame.
   useFrame(() => {
@@ -117,7 +122,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
       <button
         type="button"
         disabled={!pad.assetId}
-        aria-label={`${pad.name}, tecla ${hotkey}`}
+        aria-label={`${pad.name}, ${hotkey ? `tecla ${hotkey}` : 'sem tecla'}`}
         aria-pressed={pad.mode === 'toggle' ? voices > 0 : undefined}
         onPointerDown={(event) => {
           // Dispara no aperto (não no soltar): latência mínima. Só botão principal.
@@ -137,7 +142,7 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
           style={{ backgroundColor: `${color}66`, transform: 'scaleX(0)' }}
         />
         <span className="relative flex items-start justify-between gap-2">
-          <kbd className="rounded bg-base/70 px-1.5 py-0.5 font-mono text-sm font-bold text-ink">{hotkey}</kbd>
+          {hotkey ? <kbd className="rounded bg-base/70 px-1.5 py-0.5 font-mono text-sm font-bold text-ink">{hotkey}</kbd> : <span />}
           <span className="flex items-center gap-1 text-dim" title={`Modo ${MODE_LABEL[pad.mode]}${pad.loop ? ', repetindo' : ''}`}>
             {pad.loop && <span className="font-mono text-[10px] font-bold">REPETIR</span>}
             {MODE_ICON[pad.mode]}
@@ -177,7 +182,9 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
   /** O que o slot diz enquanto importa; `null` = livre. */
   const [busy, setBusy] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
-  const hotkey = padHotkey(slot)
+  const hotkey = useKeymapStore((s) => padKeyLabel(s.map, slot))
+  /** Como o slot é chamado no nome dos botões: pela tecla ou, sem tecla, pela posição na grade. */
+  const target = hotkey ? `a tecla ${hotkey}` : `o ${slot + 1}º efeito`
 
   if (live) {
     return (
@@ -216,7 +223,7 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
       <button
         type="button"
         disabled={busy !== null}
-        aria-label={busy ?? `Escolher arquivo para a tecla ${hotkey}`}
+        aria-label={busy ?? `Escolher arquivo para ${target}`}
         title="Escolher um áudio do computador (ou solte o arquivo aqui)"
         onClick={() => inputRef.current?.click()}
         className={`flex h-full w-full flex-col items-start justify-between rounded-lg border-2 border-dashed p-2.5 text-left transition-colors ${
@@ -232,7 +239,7 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
       {busy === null && !over && (
         <button
           type="button"
-          aria-label={`Biblioteca de efeitos para a tecla ${hotkey}`}
+          aria-label={`Biblioteca de efeitos para ${target}`}
           title="Biblioteca de efeitos: sons prontos, que tocam sem internet"
           onClick={() => useUiStore.getState().openLibrary({ kind: 'pad', bank, slot })}
           className="absolute right-1.5 bottom-1.5 flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-1 text-xs font-semibold text-dim hover:border-line-strong hover:text-ink"

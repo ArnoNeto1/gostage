@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
 import { buildChecklist, checklistSummary, listNames, smartFollowApplies, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
+import { PANIC_WITHOUT_KEY } from '../src/app/keymapText'
 
 const NOW = new Date(2026, 11, 3, 18, 0).getTime()
 const GB = 1024 ** 3
@@ -28,6 +29,7 @@ function ready(): ChecklistInput {
     battery: { charging: true, level: 0.87 },
     wake: 'active',
     masterVolume: 1,
+    panicKey: 'Shift + Esc',
   }
 }
 
@@ -304,6 +306,17 @@ describe('checagem antes do evento', () => {
     expect(smartFollowApplies(plain, on)).toBe(true)
     expect(smartFollowApplies(createCue({ loop: true }), on)).toBe(false)
     expect(smartFollowApplies(createCue({ autoFollow: true, smartFollow: true }), { ...on, sequenceSmartFollow: false })).toBe(false)
+  })
+
+  it('Parar tudo sem tecla: ⚠ com o aviso e a ação de escolher a tecla; com tecla, o item não aparece', () => {
+    expect(buildChecklist(ready()).some((entry) => entry.id === 'shortcuts')).toBe(false)
+    expect(item(with_('panicKey', null), 'shortcuts')).toMatchObject({
+      tone: 'warn',
+      title: 'Atalhos',
+      text: PANIC_WITHOUT_KEY,
+      action: { run: { kind: 'openKeys' } },
+    })
+    expect(checklistSummary(buildChecklist(with_('panicKey', null)))).toEqual({ attention: 1, text: '1 ponto de atenção' })
   })
 
   it('lista de nomes: aspas, "e" no fim e "e mais N"', () => {

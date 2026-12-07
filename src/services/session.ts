@@ -6,15 +6,17 @@ import { getKv, setKv } from '../persistence/db'
 import { requestPersistentStorage } from '../persistence/storage'
 import { useUiStore } from '../store/uiStore'
 import { loadInputChannels } from './inputPreferences'
+import { loadKeymap } from './keymapPreferences'
 import { wakeLock } from './wakeLock'
 
 /**
- * Preferências desta máquina (passador de slides, saída de áudio, fone da prévia, mesa de entradas), carregadas
- * antes da ativação do motor.
+ * Preferências desta máquina (passador de slides, teclas de atalho, saída de áudio, fone da prévia, mesa de
+ * entradas), carregadas antes da ativação do motor.
  */
 export async function loadMachinePreferences(): Promise<void> {
   // Só `true` liga: valor ausente ou estranho no banco = desligado.
   useUiStore.getState().setPresenterRemote((await getKv('presenterRemote')) === true)
+  await loadKeymap()
   const engine = AudioEngine.get()
   const outputId = await getKv('outputDeviceId')
   const outputLabel = await getKv('outputDeviceLabel')

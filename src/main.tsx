@@ -5,7 +5,7 @@ import App from './App.tsx'
 import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
 import { installDropGuard } from './app/dropGuard'
-import { hotkeyContext, installHotkeys } from './app/hotkeys'
+import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
 import { startSmartFollowSync } from './app/smartFollowSync'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
@@ -17,6 +17,7 @@ import { startRhythmQueue } from './services/rhythmQueue'
 import { isSeparationDecisionOpen } from './services/stemSeparation'
 import { loadMachinePreferences } from './services/session'
 import { connectEngineToStores } from './store/engineBridge'
+import { useKeymapStore } from './store/keymapStore'
 import { usePlaybackStore } from './store/playbackStore'
 import { useProjectStore } from './store/projectStore'
 import { useUiStore } from './store/uiStore'
@@ -37,11 +38,21 @@ startAutoBackup()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()
-installHotkeys(controller.dispatchKeyAction, () =>
-  hotkeyContext(
-    { ...useUiStore.getState(), separationDialog: isSeparationDecisionOpen() },
-    useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
-  ),
+installHotkeys(
+  controller.dispatchKeyAction,
+  () => {
+    const ui = useUiStore.getState()
+    const keys = useKeymapStore.getState()
+    return {
+      ...hotkeyContext(
+        { ...ui, separationDialog: isSeparationDecisionOpen() },
+        useProjectStore.getState().project?.settings.duckMode ?? 'toggle',
+      ),
+      keymap: keys.map,
+      capturing: captureActive(keys.capturing, ui.dialog),
+    }
+  },
+  (key) => useKeymapStore.getState().captureKey(key),
 )
 loadMachinePreferences().catch(() => undefined)
 restoreLastSession().catch((err: unknown) => {

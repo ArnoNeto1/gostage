@@ -1,6 +1,7 @@
 import { Download, FolderOpen, LoaderCircle, Plus, Sparkles, Trash, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import * as controller from '../../app/controller'
+import { demoReadyMessage } from '../../app/keymapText'
 import { chooseSaveTarget, prepareBackup } from '../../backup/exportZip'
 import { BackupError, backupFileName, uniqueName } from '../../backup/format'
 import { importProjectZip } from '../../backup/importZip'
@@ -15,6 +16,7 @@ import {
   refreshProjectList,
   restoreLastSession,
 } from '../../services/projectService'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore, type ToastLevel } from '../../store/uiStore'
@@ -127,7 +129,7 @@ function EventsDialogBody() {
     void run('Preparando a demonstração…', async (progress) => {
       await createDemoEvent(progress)
       close()
-      toast('info', 'Demonstração pronta: ative o áudio e aperte Espaço para tocar. Efeitos nas teclas 1, 2 e 3.')
+      toast('info', demoReadyMessage(useKeymapStore.getState().map))
     })
   }
 

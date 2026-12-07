@@ -5,7 +5,10 @@ export const SCHEMA_VERSION = 1 as const
 
 export const PADS_PER_BANK = 12
 export const PAD_BANKS: readonly PadBank[] = ['A', 'B']
-/** Teclas de atalho por slot do banco ativo. */
+/**
+ * Nome de cada slot do banco: as teclas padrão dos efeitos. É o nome do efeito ("Efeito A1", "AQ"), que não
+ * muda com as teclas do operador; a tecla de agora vem do mapa de teclas (app/keymap.ts).
+ */
 export const PAD_HOTKEYS: readonly string[] = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W']
 
 export const TAGS: Readonly<Record<TagId, { label: string; color: string }>> = {
@@ -68,6 +71,7 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   lowerLevel: 0.2,
 }
 
+/** Nome do slot no nome do efeito ("1"... "0", "Q", "W"); a tecla de agora vem do mapa de teclas. */
 export function padHotkey(slot: number): string {
   return PAD_HOTKEYS[slot] ?? ''
 }

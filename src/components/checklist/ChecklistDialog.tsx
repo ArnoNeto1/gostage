@@ -100,6 +100,9 @@ function ChecklistBody() {
           refreshStorage()
         })
         break
+      case 'openKeys':
+        ui.openDialog('keys')
+        break
     }
   }
 

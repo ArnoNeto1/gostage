@@ -1,14 +1,18 @@
 import { Mic, OctagonX, TrendingDown, TrendingUp } from 'lucide-react'
 import { useRef, type ReactNode } from 'react'
 import { duckPress, duckRelease, duckToggle, fadeAll, lowerOrRaiseAll, panic } from '../../app/controller'
+import { keyLabel, type KeyBinding } from '../../app/keyRules'
 import { topLowerButton } from '../../app/lowerText'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 
-function Kbd({ children }: { children: ReactNode }) {
+/** A tecla atual do botão; sem tecla, nada. */
+function Kbd({ binding }: { binding: KeyBinding | null }) {
+  if (!binding) return null
   return (
     <kbd className="rounded border border-current/30 px-1.5 py-px font-mono text-[11px] font-medium opacity-80">
-      {children}
+      {keyLabel(binding)}
     </kbd>
   )
 }
@@ -31,10 +35,11 @@ export function TransportControls() {
   const duckMode = useProjectStore((s) => s.project?.settings.duckMode ?? 'toggle')
   const duckLevel = useProjectStore((s) => s.project?.settings.duckLevel ?? 0.18)
   const fadeSeconds = useProjectStore((s) => s.project?.settings.fadeAllDuration ?? 3)
+  const keys = useKeymapStore((s) => s.map)
   const pointerHeld = useRef(false)
   const push = duckMode === 'push'
 
-  // Push-to-duck pelo mouse: só solta o que o próprio mouse segurou (não derruba um "D" segurado no teclado).
+  // Push-to-duck pelo mouse: só solta o que o próprio mouse segurou (não derruba a tecla do Microfone segurada no teclado).
   const pushStart = (): void => {
     pointerHeld.current = true
     duckPress()
@@ -67,7 +72,7 @@ export function TransportControls() {
             <Hint>
               {push ? 'Segure para abaixar a' : ducked ? 'Trilhas em' : 'Abaixa as trilhas para'} {Math.round(duckLevel * 100)}%
             </Hint>
-            <Kbd>D</Kbd>
+            <Kbd binding={keys.duck} />
           </span>
         </span>
       </button>
@@ -97,7 +102,7 @@ export function TransportControls() {
                 </>
               )}
             </Hint>
-            <Kbd>F</Kbd>
+            <Kbd binding={keys.lowerRaiseAll} />
           </span>
         </span>
       </button>
@@ -113,7 +118,7 @@ export function TransportControls() {
           <span className="font-display text-lg font-bold tracking-wide">ABAIXAR E PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-dim">
             <Hint>Músicas e efeitos somem e param</Hint>
-            <Kbd>Shift + F</Kbd>
+            <Kbd binding={keys.lowerStopAll} />
           </span>
         </span>
       </button>
@@ -129,7 +134,7 @@ export function TransportControls() {
           <span className="font-display text-lg font-bold tracking-wide">PARAR TUDO</span>
           <span className="flex items-center gap-1.5 text-xs text-white/85">
             <Hint>Para músicas e efeitos agora</Hint>
-            <Kbd>Shift + Esc</Kbd>
+            <Kbd binding={keys.panic} />
           </span>
         </span>
       </button>

@@ -2,6 +2,7 @@ import { Printer } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { buildPrintSheet } from '../../app/printSheet'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -40,7 +41,8 @@ function PrintDialogBody() {
   // com som tocando, imprimir espera o silêncio.
   const playing = usePlaybackStore((s) => s.engine.activeCount > 0)
   const [now, setNow] = useState(() => new Date())
-  const sheet = useMemo(() => (project ? buildPrintSheet(project, assets, now) : null), [project, assets, now])
+  const keymap = useKeymapStore((s) => s.map)
+  const sheet = useMemo(() => (project ? buildPrintSheet(project, assets, now, keymap) : null), [project, assets, now, keymap])
   if (!sheet) return null
 
   const print = (): void => {

@@ -3,10 +3,12 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
 import type { OutputState } from '../../audio/types'
+import { presenterDescription } from '../../app/keymapText'
 import { LOWER_MODE_OPTIONS, showLowerLevel } from '../../app/lowerText'
 import type { DuckMode } from '../../domain/types'
 import { LIMITS } from '../../domain/validation'
 import { selectOutput, selectPreviewOutput, setPresenterRemote, setPreviewVolume } from '../../services/session'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -115,6 +117,7 @@ function SettingsPanel() {
   const update = useProjectStore((s) => s.updateSettings)
   const output = usePlaybackStore((s) => s.engine.output)
   const presenterRemote = useUiStore((s) => s.presenterRemote)
+  const presenterKeys = useKeymapStore((s) => presenterDescription(s.map))
   if (!settings) return null
 
   const duckModes: Array<[DuckMode, string]> = [
@@ -161,7 +164,7 @@ function SettingsPanel() {
       <div className="border-t border-line pt-3">
         <SwitchField
           label="Passador de slides"
-          description="PageDown toca a próxima faixa; PageUp volta a seleção."
+          description={presenterKeys}
           checked={presenterRemote}
           onChange={(on) => void setPresenterRemote(on)}
         />

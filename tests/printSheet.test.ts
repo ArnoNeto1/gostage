@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_KEYMAP } from '../src/app/keymap'
 import { buildPrintSheet, cueEnters, cueExits, regionDuration, seconds } from '../src/app/printSheet'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
 import type { AssetMeta } from '../src/domain/types'
@@ -122,6 +123,19 @@ describe('folha do evento', () => {
       { bank: 'A', key: 'W', name: 'Sino', mode: 'Sobrepor', loop: false, hasAudio: true, duration: '0:03,2' },
       { bank: 'B', key: '1', name: 'Gongo', mode: 'Liga-desliga', loop: true, hasAudio: true, duration: '—' },
     ])
+  })
+
+  it('efeitos com as teclas trocadas pelo operador: a tecla de agora; sem tecla, travessão', () => {
+    const project = createProject('Evento')
+    project.pads.push(createPad('A', 0, { name: 'Aplausos' }), createPad('A', 11, { name: 'Sino' }), createPad('B', 0, { name: 'Gongo' }))
+    const keymap = {
+      ...DEFAULT_KEYMAP,
+      'pad:0': { code: 'KeyZ', shift: false, ctrl: false, alt: false },
+      'pad:11': null,
+    }
+    const sheet = buildPrintSheet(project, {}, new Date(2026, 0, 5, 9, 5), keymap)
+    expect(sheet.pads.map((pad) => `${pad.bank} ${pad.key}`)).toEqual(['A Z', 'A —', 'B Z'])
+    expect(buildPrintSheet(project, {}, new Date(2026, 0, 5, 9, 5)).pads.map((pad) => pad.key)).toEqual(['1', 'W', '1'])
   })
 
   it('evento vazio ou sem nome: "0 faixas", total zero, sem efeitos; uma faixa só = "1 faixa"', () => {

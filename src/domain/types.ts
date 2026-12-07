@@ -77,11 +77,11 @@ export interface Cue {
   eq: EqBands
 }
 
-/** Um botão da mesa de efeitos (Bus B). A tecla de atalho é derivada do `slot`. */
+/** Um botão da mesa de efeitos (Bus B). A tecla de atalho vem do `slot`, pelo mapa de teclas do operador. */
 export interface Pad {
   id: string
   bank: PadBank
-  /** Posição 0–11 no banco (teclas 1–9, 0, Q, W). */
+  /** Posição 0–11 no banco (teclas 1–9, 0, Q, W no padrão). */
   slot: number
   assetId: string | null
   name: string

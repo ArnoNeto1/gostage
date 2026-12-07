@@ -124,6 +124,8 @@ export async function closeDb(): Promise<void> {
  * contra queda; validada ao ler: services/loudnessQueue.ts).
  * `rhythmPending`: análise de ritmo que começou e não terminou, `{ assetId, attempts }` (trava contra
  * queda; validada ao ler pela fila de ritmo).
+ * `keymap`: as teclas de atalho do operador, `{ [ação]: { code, shift, ctrl, alt } | null }` (`null` = sem
+ * tecla; ausente = as teclas padrão; validada ao ler: app/keymap.ts). Vale para todos os eventos.
  * As chaves são internas e não mudam com o nome do app: são as preferências já guardadas.
  */
 export type KvKey =
@@ -139,6 +141,7 @@ export type KvKey =
   | 'analysisPending'
   | 'rhythmPending'
   | 'inputChannels'
+  | 'keymap'
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()

@@ -4,8 +4,10 @@ import type { AssetMeta } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion, previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
+import { keyLabel } from '../../app/keyRules'
 import { useAutoBackup } from '../../services/autoBackup'
 import { wakeLock } from '../../services/wakeLock'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -104,6 +106,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
   const access = useAutoBackup((s) => s.access)
   const copying = useAutoBackup((s) => s.copying)
   const activatedStorage = useUiStore((s) => s.storage)
+  const panicKey = useKeymapStore((s) => (s.map.panic ? keyLabel(s.map.panic) : null))
   const wake = useSyncExternalStore(
     (onChange) => wakeLock.subscribe(onChange),
     () => wakeLock.getStatus(),
@@ -172,6 +175,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
     battery,
     wake,
     masterVolume: project?.settings.masterVolume ?? 1,
+    panicKey,
   }
   return { input, refreshStorage }
 }

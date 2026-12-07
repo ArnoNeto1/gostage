@@ -1,13 +1,15 @@
 import { go } from '../../app/controller'
+import { keyLabel } from '../../app/keyRules'
 import { liveVampState } from '../../app/vampLive'
+import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { goButtonText } from './liveText'
 
 /**
- * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: Espaço). Com uma faixa repetindo o trecho,
- * o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
+ * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: a tecla do Tocar, Espaço no padrão). Com uma
+ * faixa repetindo o trecho, o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
  */
 export function GoButton() {
   const ready = usePlaybackStore((s) => s.engine.ready)
@@ -18,6 +20,7 @@ export function GoButton() {
   const total = useProjectStore((s) => s.project?.cues.length ?? 0)
   const hasCue = index >= 0 && name !== undefined
   const text = goButtonText({ ready, hasCue, index, total, vamp })
+  const goKey = useKeymapStore((s) => s.map.go)
 
   return (
     <button
@@ -34,9 +37,11 @@ export function GoButton() {
         <span className="text-sm font-semibold opacity-75">{text.caption}</span>
         <span className="truncate font-display text-3xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
       </span>
-      <kbd className="shrink-0 rounded-md border-2 border-current/40 px-2.5 py-1 font-mono text-sm font-bold opacity-80">
-        ESPAÇO
-      </kbd>
+      {goKey && (
+        <kbd className="shrink-0 rounded-md border-2 border-current/40 px-2.5 py-1 font-mono text-sm font-bold opacity-80">
+          {keyLabel(goKey).toUpperCase()}
+        </kbd>
+      )}
     </button>
   )
 }

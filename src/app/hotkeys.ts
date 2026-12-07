@@ -1,5 +1,7 @@
 import type { DuckMode } from '../domain/types'
 import type { DialogId, LibraryTarget, OperationMode } from '../store/uiStore'
+import { DEFAULT_KEYMAP, findShortcut, type KeyMap, type ShortcutId } from './keymap'
+import { letterOf, worksWhileTyping } from './keyRules'
 
 /** Pad do banco ativo pelo slot (0–11). */
 export type PadKeyAction = `pad:${number}`
@@ -7,9 +9,9 @@ export type PadKeyAction = `pad:${number}`
 export type KeyAction =
   | 'go'
   | 'panic'
-  /** F: Abaixar tudo, ou Subir tudo se alguma faixa está abaixada (decidido pelo estado, no controlador). */
+  /** F no padrão: Abaixar tudo, ou Subir tudo se alguma faixa está abaixada (decidido pelo estado, no controlador). */
   | 'lowerRaiseAll'
-  /** Shift+F: Abaixar e parar tudo (o fade que para a música). */
+  /** Shift+F no padrão: Abaixar e parar tudo (o fade que para a música). */
   | 'lowerStopAll'
   | 'duckToggle'
   | 'duckPress'
@@ -24,20 +26,11 @@ export type KeyAction =
   | 'swallow'
   | PadKeyAction
 
-/** Teclas dos pads do banco ativo: 1–9, 0, Q, W — e o teclado numérico como atalho extra. */
-const PAD_KEY_SLOTS: Readonly<Partial<Record<string, number>>> = {
-  Digit1: 0,
-  Digit2: 1,
-  Digit3: 2,
-  Digit4: 3,
-  Digit5: 4,
-  Digit6: 5,
-  Digit7: 6,
-  Digit8: 7,
-  Digit9: 8,
-  Digit0: 9,
-  KeyQ: 10,
-  KeyW: 11,
+/**
+ * O teclado numérico, atalho extra dos 10 primeiros efeitos do banco ativo (as teclas dos efeitos ficam
+ * no mapa do operador: 1–9, 0, Q, W no padrão). A tecla Num que o operador der a outra ação fica com ela.
+ */
+const NUMPAD_SLOTS: Readonly<Partial<Record<string, number>>> = {
   Numpad1: 0,
   Numpad2: 1,
   Numpad3: 2,
@@ -78,8 +71,12 @@ export interface HotkeyContext {
   /** Modo ao vivo: nada muda o roteiro, então Desfazer/Refazer não agem. */
   live: boolean
   duckMode: DuckMode
-  /** Passador de slides ligado nesta máquina: PageDown = TOCAR, PageUp = faixa anterior. */
+  /** Passador de slides ligado nesta máquina: as teclas dele (PageDown e PageUp no padrão) tocam e voltam. */
   presenterRemote: boolean
+  /** As teclas do operador (preferência desta máquina); ausente = as teclas padrão. */
+  keymap?: KeyMap
+  /** Trocando a tecla de um atalho: a tecla apertada é da troca, nenhuma ação dispara. */
+  capturing?: boolean
 }
 
 /** O que os atalhos olham na tela (o estado da interface, em `useUiStore`). */
@@ -111,30 +108,48 @@ export function hotkeyContext(screen: HotkeyScreen, duckMode: DuckMode): Omit<Ho
   }
 }
 
+/** A troca de tecla só vale com a janela de trocar teclas aberta: uma troca esquecida nunca deixa o teclado mudo. */
+export function captureActive(capturing: ShortcutId | null, dialog: DialogId | null): boolean {
+  return capturing !== null && dialog === 'keys'
+}
+
 /**
- * Traduz uma tecla em ação. Regras de segurança:
- * - Shift+Esc (PANIC) funciona sempre, até dentro de campos de texto; Esc sozinho nunca dispara nada.
+ * Traduz uma tecla em ação, pelas teclas do operador (`ctx.keymap`; ausente = as padrão). Regras de segurança:
+ * - Trocando a tecla de um atalho (`ctx.capturing`), nada dispara, nem o Parar tudo: a tecla é da troca.
+ * - Parar tudo (Shift+Esc no padrão) funciona com qualquer janela aberta e segurando a tecla. Num campo de
+ *   texto, só se a tecla dele não escreve nem edita texto (`worksWhileTyping`: Esc, F2–F24, Pause; Ctrl ou
+ *   Alt + tecla que não é comando de edição): digitar o nome de uma faixa nunca para o evento.
+ * - Esc sozinho nunca dispara nada (e não pode ser escolhido: cancela a troca).
  * - Foco em campo de texto ou modal aberto: nenhum outro atalho age.
  * - Repetição automática da tecla é ignorada (segurar Espaço não dispara várias cues).
- * - Teclas com Ctrl/Alt/Cmd ficam com o navegador (Ctrl+F, Ctrl+D...), menos Desfazer e Refazer.
- * - Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac): só no modo edição; num campo
- *   de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de faixa/efeito os deixa
- *   valer (é onde a maioria das edições acontece, e os sliders de lá não têm desfazer próprio).
- * - PageDown/PageUp (passador de slides) só agem com a opção ligada; desligada, ficam com o navegador.
+ * - A tecla vale com os modificadores dela (Shift, Ctrl, Alt); Shift junto de uma tecla sem modificador vale
+ *   a ação dela, se o Shift + tecla não for de outra (`findShortcut`). AltGr (Ctrl+Alt) nunca é atalho; as
+ *   outras teclas com Ctrl/Alt/Cmd que não são do operador ficam com o navegador (Ctrl+F, Ctrl+D...).
+ * - Teclas fixas, fora do mapa: Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac), só no
+ *   modo edição; num campo de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de
+ *   faixa/efeito os deixa valer (é onde a maioria das edições acontece, e os sliders de lá não têm
+ *   desfazer próprio). Imprimir (Ctrl+P). O guia (F1 ou ?).
+ * - Passador de slides (PageDown/PageUp no padrão) só age com a opção ligada; desligada, a tecla fica com
+ *   o navegador.
+ * - Foco num slider: as teclas que ele usa (setas, PageUp/PageDown, Home, End) ficam com ele, menos as do
+ *   passador (o clique do passador nunca mexe num volume por engano).
+ * - O teclado numérico toca os 10 primeiros efeitos, menos a tecla Num que o operador deu a outra ação.
  * - Recarregar a página (F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar): com o
  *   passador ligado ou no ao vivo, a tecla é só engolida ('swallow'), com qualquer foco e janela. No
  *   modo edição sem passador, fica com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
-  const isEscape = e.key === 'Escape' || e.code === 'Escape'
-  if (e.type === 'keydown' && isEscape && e.shiftKey) return 'panic'
+  if (ctx.capturing) return null
+  const keymap = ctx.keymap ?? DEFAULT_KEYMAP
   // O botão de apresentação dos passadores comuns (Logitech R400/R500 e genéricos) manda F5 ou
   // Shift+F5. Recarregar desliga o motor; no ao vivo, o "Recarregar o site?" do navegador congela a
-  // página, e com ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla.
-  if (e.type === 'keydown' && (ctx.presenterRemote || ctx.live) && isReloadKey(e)) return 'swallow'
+  // página, e com ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla. Nunca é
+  // outro atalho (nem o Parar tudo com Ctrl junto).
+  if (e.type === 'keydown' && isReloadKey(e)) return ctx.presenterRemote || ctx.live ? 'swallow' : null
   if (e.type === 'keyup') {
-    // Soltar D sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava.
-    return e.code === 'KeyD' && ctx.duckMode === 'push' ? 'duckRelease' : null
+    // Soltar a tecla do Microfone sempre libera o push-to-duck, mesmo que o foco tenha mudado enquanto segurava.
+    const duck = keymap.duck
+    return duck !== null && e.code === duck.code && ctx.duckMode === 'push' ? 'duckRelease' : null
   }
   // Ctrl+Alt é o AltGr do Windows (caracteres especiais): nunca é Desfazer/Refazer.
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -148,42 +163,36 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
       return letter === 'z' && !e.shiftKey ? 'undo' : 'redo'
     }
   }
-  if (ctx.focus === 'text' || ctx.modalOpen) return null
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return null
-  // Guia de atalhos: F1 ou "?" (pela tecla produzida, vale no ABNT2 e no americano).
-  if (e.code === 'F1' || e.key === '?') return 'help'
-  switch (e.code) {
-    case 'Space':
-      return 'go'
-    case 'KeyF':
-      return e.shiftKey ? 'lowerStopAll' : 'lowerRaiseAll'
-    case 'KeyD':
-      return ctx.duckMode === 'push' ? 'duckPress' : 'duckToggle'
-    case 'ArrowDown':
-      return ctx.focus === 'range' ? null : 'selectNext'
-    case 'ArrowUp':
-      return ctx.focus === 'range' ? null : 'selectPrev'
-    // Passador de slides: como o Espaço, age até com foco num slider (o clique do passador nunca
-    // mexe num volume por engano).
-    case 'PageDown':
-      return ctx.presenterRemote ? 'go' : null
-    case 'PageUp':
-      return ctx.presenterRemote ? 'selectPrev' : null
-    default: {
-      const slot = PAD_KEY_SLOTS[e.code]
-      return slot === undefined ? null : `pad:${slot}`
-    }
-  }
+  // Guia de atalhos: F1 ou "?" (pela tecla produzida, vale no ABNT2 e no americano). Tecla fixa: nunca é
+  // outro atalho.
+  const help = !e.ctrlKey && !e.altKey && !e.metaKey && (e.code === 'F1' || e.key === '?')
+  const shortcut = help ? null : findShortcut(keymap, e)
+  if (shortcut === 'panic' && keymap.panic !== null && (ctx.focus !== 'text' || worksWhileTyping(keymap.panic))) return 'panic'
+  if (ctx.focus === 'text' || ctx.modalOpen || e.repeat) return null
+  if (help) return 'help'
+  return shortcut === null ? numpadPad(e) : shortcutAction(shortcut, e, ctx)
 }
 
-/**
- * Letra da tecla pelo caractere que ela produz (Ctrl+Z é o Z de qualquer teclado latino, onde quer
- * que ele fique); em teclado não latino, pela posição.
- */
-function letterOf(e: KeyEventLike): string {
-  const key = e.key.toLowerCase()
-  if (/^[a-z]$/.test(key)) return key
-  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : ''
+/** Teclas que um slider usa: com o foco nele, elas continuam mexendo nele. */
+const SLIDER_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'])
+
+/** A ação de teclado de um atalho do operador, pelo contexto (passador, slider, modo do microfone). */
+function shortcutAction(id: ShortcutId, e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
+  // Passador de slides: como o Tocar, age até com foco num slider (o clique do passador nunca mexe num
+  // volume por engano).
+  if (id === 'remoteGo') return ctx.presenterRemote ? 'go' : null
+  if (id === 'remotePrev') return ctx.presenterRemote ? 'selectPrev' : null
+  if (ctx.focus === 'range' && SLIDER_KEYS.has(e.code)) return null
+  if (id === 'duck') return ctx.duckMode === 'push' ? 'duckPress' : 'duckToggle'
+  // As outras têm o nome da ação de teclado (os efeitos são `pad:0`…`pad:11`).
+  return id
+}
+
+/** Teclado numérico sem Ctrl, Alt ou Cmd: o efeito do slot, se a tecla não é de outra ação. */
+function numpadPad(e: KeyEventLike): KeyAction | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null
+  const slot = NUMPAD_SLOTS[e.code]
+  return slot === undefined ? null : `pad:${slot}`
 }
 
 /**
@@ -213,15 +222,47 @@ export function focusKind(target: EventTarget | null): FocusKind {
 /**
  * Instala os atalhos globais (fase de captura). Retorna a função que os remove. A tecla engolida
  * ('swallow') só tem o preventDefault: não chega a `onAction`.
+ * Trocando a tecla de um atalho (`capturing` no contexto), a tecla apertada vai só para `onCapture`:
+ * nenhuma ação dispara (nem o Parar tudo), e a janela (que fecharia com o Esc), o botão focado e o
+ * navegador não a recebem. Ela fica com a troca até ser solta: a repetição de segurá-la também (a tecla
+ * nova do Parar tudo segurada um pouco mais não para o evento).
  */
 export function installHotkeys(
   onAction: (action: Exclude<KeyAction, 'swallow'>) => void,
   getContext: () => Omit<HotkeyContext, 'focus'>,
+  onCapture?: (key: KeyEventLike) => void,
 ): () => void {
+  /** Teclas apertadas durante a troca e ainda não soltas. */
+  const captured = new Set<string>()
   const onKey = (ev: KeyboardEvent): void => {
-    const focus = focusKind(ev.target)
-    const ctx: HotkeyContext = { ...getContext(), focus }
+    const context = getContext()
     const type = ev.type === 'keyup' ? 'keyup' : 'keydown'
+    const key: KeyEventLike = {
+      type,
+      key: ev.key,
+      code: ev.code,
+      shiftKey: ev.shiftKey,
+      ctrlKey: ev.ctrlKey,
+      altKey: ev.altKey,
+      metaKey: ev.metaKey,
+      repeat: ev.repeat,
+    }
+    const capture = type === 'keydown' && context.capturing ? onCapture : undefined
+    const held = captured.has(ev.code) && (type === 'keyup' || ev.repeat)
+    if (capture || held) {
+      ev.preventDefault()
+      ev.stopImmediatePropagation()
+      if (type === 'keyup') captured.delete(ev.code)
+      else if (capture) {
+        captured.add(ev.code)
+        capture(key)
+      }
+      return
+    }
+    // Apertada de novo sem o soltar ter chegado (ele foi para outra janela): volta a ser uma tecla comum.
+    if (type === 'keydown') captured.delete(ev.code)
+    const focus = focusKind(ev.target)
+    const ctx: HotkeyContext = { ...context, focus }
     // F1 nunca abre a ajuda do navegador (uma aba nova no meio do evento).
     if (ev.code === 'F1') ev.preventDefault()
     // Espaço fora de campos e de modais nunca rola a página nem "clica" o botão que estiver focado.
@@ -230,26 +271,15 @@ export function installHotkeys(
       const active = document.activeElement
       if (active instanceof HTMLElement && active !== document.body) active.blur()
     }
-    const action = resolveKeyAction(
-      {
-        type,
-        key: ev.key,
-        code: ev.code,
-        shiftKey: ev.shiftKey,
-        ctrlKey: ev.ctrlKey,
-        altKey: ev.altKey,
-        metaKey: ev.metaKey,
-        repeat: ev.repeat,
-      },
-      ctx,
-    )
+    const action = resolveKeyAction(key, ctx)
     if (!action) return
     ev.preventDefault()
     if (action === 'swallow') return
     onAction(action)
   }
-  // Janela perdeu o foco com D apertado: o keyup nunca chega — solta o duck.
+  // Janela perdeu o foco com a tecla do Microfone apertada: o keyup nunca chega — solta o duck.
   const onBlur = (): void => {
+    captured.clear()
     if (getContext().duckMode === 'push') onAction('duckRelease')
   }
   window.addEventListener('keydown', onKey, true)

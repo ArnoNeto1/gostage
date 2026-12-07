@@ -9,6 +9,7 @@ import { CueListPanel } from './cues/CueListPanel'
 import { SequenceDialog } from './cues/SequenceDialog'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
+import { KeymapDialog } from './help/KeymapDialog'
 import { ShortcutsDialog } from './help/ShortcutsDialog'
 import { InputChannelDialog } from './inputs/InputChannelDialog'
 import { InputsPanel } from './inputs/InputsPanel'
@@ -55,6 +56,7 @@ export function AppShell() {
       <LibraryDialog />
       <EventsDialog />
       <ShortcutsDialog />
+      <KeymapDialog />
       <PrintDialog />
       <ChecklistDialog />
       <SequenceDialog />

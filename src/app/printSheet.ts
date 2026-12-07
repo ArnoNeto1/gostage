@@ -1,8 +1,9 @@
 import { autoEndFade, playRegion } from '../audio/decisions'
-import { PAD_MODE_LABEL, TAGS, padHotkey } from '../domain/defaults'
+import { PAD_MODE_LABEL, TAGS } from '../domain/defaults'
 import { effectiveFollow } from '../domain/sequence'
 import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings } from '../domain/types'
 import { formatDuration } from '../lib/time'
+import { DEFAULT_KEYMAP, padKeyLabel, type KeyMap } from './keymap'
 
 // Roteiro para imprimir (funções puras, testadas em tests/printSheet.test.ts): o que vai na folha
 // do mestre de cerimônias e do diretor, já em texto pronto.
@@ -28,7 +29,7 @@ export interface PrintCue {
 /** Um efeito da mesa na folha. */
 export interface PrintPad {
   bank: PadBank
-  /** Tecla de atalho: "1"... "0", "Q", "W". */
+  /** Tecla de atalho de agora ("1"... "0", "Q", "W" no padrão); "—" = sem tecla. */
   key: string
   name: string
   /** "Sobrepor", "Recomeçar" ou "Liga-desliga". */
@@ -119,11 +120,11 @@ function printCue(cue: Cue, index: number, assets: Assets, settings: ProjectSett
   }
 }
 
-function printPad(pad: Pad, assets: Assets): PrintPad {
+function printPad(pad: Pad, assets: Assets, keymap: KeyMap): PrintPad {
   const { length } = playRegion(durationOf(assets, pad.assetId), pad.trimIn, pad.trimOut)
   return {
     bank: pad.bank,
-    key: padHotkey(pad.slot),
+    key: padKeyLabel(keymap, pad.slot) || '—',
     name: pad.name.trim() || 'Sem nome',
     mode: PAD_MODE_LABEL[pad.mode],
     loop: pad.loop,
@@ -132,8 +133,11 @@ function printPad(pad: Pad, assets: Assets): PrintPad {
   }
 }
 
-/** Monta a folha do evento aberto. `now` é o momento da impressão (data no cabeçalho). */
-export function buildPrintSheet(project: Project, assets: Assets, now: Date): PrintSheet {
+/**
+ * Monta a folha do evento aberto. `now` é o momento da impressão (data no cabeçalho); `keymap`, as teclas
+ * do operador (a coluna Tecla dos efeitos mostra a tecla de agora).
+ */
+export function buildPrintSheet(project: Project, assets: Assets, now: Date, keymap: KeyMap = DEFAULT_KEYMAP): PrintSheet {
   const total = project.cues.reduce((sum, cue) => {
     const length = cueLength(cue, assets)
     return Number.isFinite(length) ? sum + length : sum
@@ -141,7 +145,7 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date): Pr
   const pads = project.pads
     .slice()
     .sort((a, b) => a.bank.localeCompare(b.bank) || a.slot - b.slot)
-    .map((pad) => printPad(pad, assets))
+    .map((pad) => printPad(pad, assets, keymap))
   const date = now.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
   const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
   return {

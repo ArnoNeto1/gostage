@@ -84,8 +84,9 @@ export function PrintSheetView({ sheet }: { sheet: PrintSheet }) {
               </tr>
             </thead>
             <tbody>
-              {sheet.pads.map((pad) => (
-                <tr key={`${pad.bank}${pad.key}`} className={BODY_ROW}>
+              {/* Pela posição na folha: dois efeitos sem tecla teriam o mesmo banco e tecla. */}
+              {sheet.pads.map((pad, index) => (
+                <tr key={index} className={BODY_ROW}>
                   <td className={CELL}>{pad.bank}</td>
                   <td className={`${CELL} font-mono font-bold`}>{pad.key}</td>
                   <td className={`${CELL} font-semibold`}>
