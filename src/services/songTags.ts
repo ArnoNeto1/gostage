@@ -26,6 +26,14 @@ export async function readSongTags(blob: Blob): Promise<SongTags | null> {
   }
 }
 
+/**
+ * Campos de uma faixa ou efeito que já existe quando o áudio dele é trocado: o arquivo novo manda.
+ * Sem etiquetas, os dois ficam vazios (a música antiga não pode seguir no relatório com outro áudio).
+ */
+export function songFieldsOnReplace(tags: SongTags | null): { songTitle: string; songAuthors: string } {
+  return { songTitle: tags?.title ?? '', songAuthors: tags?.authors ?? '' }
+}
+
 /** Campos da faixa ou do efeito que a importação preenche com as etiquetas (nada, sem etiquetas). */
 export function songFieldsFromTags(tags: SongTags | null): { songTitle?: string; songAuthors?: string } {
   return tags ? { songTitle: tags.title, songAuthors: tags.authors } : {}

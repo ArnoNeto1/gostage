@@ -7,6 +7,7 @@ import type { AssetLoudness, AssetRhythm, Cue, TagId, TransitionMode } from '../
 import { sequenceLockText } from '../../domain/sequence'
 import { LIMITS, SONG_TEXT_MAX } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
+import { readSongTags, songFieldsOnReplace } from '../../services/songTags'
 import { useLoudnessQueue } from '../../services/loudnessQueue'
 import { prioritizeRhythm, useRhythmQueue, vampBeatsPending, vampRhythmRequest } from '../../services/rhythmQueue'
 import { useProjectStore } from '../../store/projectStore'
@@ -137,7 +138,10 @@ export function CueEditor() {
               assetId={cue.assetId}
               onFile={async (file) => {
                 try {
-                  update({ assetId: (await importAudioFile(file)).id })
+                  // Etiquetas do arquivo original; áudio novo, música nova (sem etiquetas, os campos esvaziam).
+                  const tags = readSongTags(file)
+                  const meta = await importAudioFile(file)
+                  update({ assetId: meta.id, ...songFieldsOnReplace(await tags) })
                 } catch (err) {
                   useUiStore.getState().pushToast('error', err instanceof Error ? err.message : String(err))
                 }

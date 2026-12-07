@@ -346,6 +346,16 @@ describe('arquivo do PC e biblioteca no mesmo efeito (nome de um som, áudio de 
     expect(pads()[0]).toMatchObject({ name: 'Outro', assetId: 'outro' })
   })
 
+  it('trocar o áudio de efeito que já tinha música: arquivo sem etiquetas limpa título e autores', async () => {
+    store().setPad('A', 3, { assetId: 'velho', name: 'Abertura', songTitle: 'Música velha', songAuthors: 'Autor velho', ecad: true })
+    const importing = assignPadFromFile('A', 3, mp3('Valsa.mp3'))
+    finishReading()
+    expect(await importing).toBe(true)
+    const pad = pads().find((p) => p.slot === 3)
+    expect(pad).toMatchObject({ name: 'Abertura', songTitle: '', songAuthors: '', ecad: true })
+    expect(pad?.assetId).not.toBe('velho')
+  })
+
   it('nada mudou no meio: o arquivo troca só o áudio (o nome fica)', async () => {
     store().setPad('A', 2, { assetId: 'velho', name: 'Abertura' })
     const importing = assignPadFromFile('A', 2, mp3('Valsa.mp3'))

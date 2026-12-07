@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readSongTags, songFieldsFromTags } from '../src/services/songTags'
+import { readSongTags, songFieldsFromTags, songFieldsOnReplace } from '../src/services/songTags'
 
 const latin1 = (text: string): number[] => [...text].map((c) => c.charCodeAt(0) & 0xff)
 const u32 = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff]
@@ -49,5 +49,15 @@ describe('songFieldsFromTags (preenchimento na importação)', () => {
 
   it('com etiquetas: título e autores da faixa ou do efeito', () => {
     expect(songFieldsFromTags({ title: 'Hino', authors: 'A / B' })).toEqual({ songTitle: 'Hino', songAuthors: 'A / B' })
+  })
+})
+
+describe('songFieldsOnReplace (trocar o áudio de faixa ou efeito que já existe)', () => {
+  it('com etiquetas: o título e os autores do arquivo novo substituem os antigos', () => {
+    expect(songFieldsOnReplace({ title: 'Valsa', authors: 'C' })).toEqual({ songTitle: 'Valsa', songAuthors: 'C' })
+  })
+
+  it('sem etiquetas (ou leitura que falhou): os dois ficam vazios, para não sobrar a música antiga', () => {
+    expect(songFieldsOnReplace(null)).toEqual({ songTitle: '', songAuthors: '' })
   })
 })
