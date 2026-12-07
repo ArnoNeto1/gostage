@@ -16,6 +16,7 @@ import { restoreLastSession } from './services/projectService'
 import { startRhythmQueue } from './services/rhythmQueue'
 import { isSeparationDecisionOpen } from './services/stemSeparation'
 import { loadMachinePreferences } from './services/session'
+import { connectPlayLog } from './app/playLog'
 import { connectEngineToStores } from './store/engineBridge'
 import { useKeymapStore } from './store/keymapStore'
 import { usePlaybackStore } from './store/playbackStore'
@@ -24,6 +25,8 @@ import { useUiStore } from './store/uiStore'
 
 // Inicialização fora do React (roda uma vez, imune ao duplo-efeito do StrictMode).
 connectEngineToStores()
+// O registro do que tocou (relatório do ECAD): só observa o motor, nunca o atrapalha.
+connectPlayLog()
 startAutosave()
 controller.startSelectionSync()
 controller.startAutoFollow()

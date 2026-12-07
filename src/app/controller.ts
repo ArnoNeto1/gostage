@@ -10,6 +10,7 @@ import { useUiStore } from '../store/uiStore'
 import { padSlotOf, type KeyAction } from './hotkeys'
 import { topLowerButton } from './lowerText'
 import { planMarkedPlay } from './markedPlay'
+import { recordPadPlay } from './playLog'
 import { latestRepeating } from './vampLive'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
@@ -187,7 +188,7 @@ export const panic = (): void => engine().panic()
 
 /** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
 export function triggerPad(pad: Pad): void {
-  if (pad.assetId) engine().triggerPad(pad)
+  if (pad.assetId && engine().triggerPad(pad)) recordPadPlay(pad)
 }
 
 /** Atalho 1–9, 0, Q, W: dispara o pad daquele slot no banco que está à mostra. */

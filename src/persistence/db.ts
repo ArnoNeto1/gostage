@@ -126,6 +126,8 @@ export async function closeDb(): Promise<void> {
  * queda; validada ao ler pela fila de ritmo).
  * `keymap`: as teclas de atalho do operador, `{ [ação]: { code, shift, ctrl, alt } | null }` (`null` = sem
  * tecla; ausente = as teclas padrão; validada ao ler: app/keymap.ts). Vale para todos os eventos.
+ * `playLog:<id do evento>`: o registro do que tocou no evento, para o relatório do ECAD (lista validada ao
+ * ler: services/playLogStore.ts; some junto com o evento).
  * As chaves são internas e não mudam com o nome do app: são as preferências já guardadas.
  */
 export type KvKey =
@@ -142,6 +144,7 @@ export type KvKey =
   | 'rhythmPending'
   | 'inputChannels'
   | 'keymap'
+  | `playLog:${string}`
 
 export async function getKv(key: KvKey): Promise<unknown> {
   const db = await getDb()
