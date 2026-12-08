@@ -158,6 +158,8 @@ export interface EngineSnapshot {
   duckActive: boolean
   /** Abaixada só pela voz numa entrada (ducking automático). */
   duckAuto: boolean
+  /** Há voz, mas o operador segurou a música em cima (o automático volta quando a voz parar). */
+  duckHeld: boolean
   armedCueId: string | null
   output: OutputState
   preview: PreviewState

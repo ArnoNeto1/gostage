@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InputConnection, InputMeterReading } from '../src/audio/types'
 import { DEFAULT_VOICE_DUCK, type VoiceDuckConfig } from '../src/audio/voiceGate'
-import { loadVoiceDuckConfigs, setVoiceDuck, startVoiceDuck, type VoiceDuckDeps } from '../src/app/voiceDuck'
+import { loadVoiceDuckConfigs, setVoiceDuck, startVoiceDuck, turnOffVoiceDuck, type VoiceDuckDeps } from '../src/app/voiceDuck'
+import { useUiStore } from '../src/store/uiStore'
 import { saveVoiceDuck } from '../src/services/voiceDuckPreferences'
 import { useVoiceStore } from '../src/store/voiceStore'
 
@@ -21,6 +22,8 @@ interface FakeInput {
 let inputs: FakeInput[]
 let setAutoDuck: ReturnType<typeof vi.fn<(on: boolean) => void>>
 let stop: (() => void) | null = null
+/** Motor fixo dos testes (o laço só avisa de novo quando ele muda). */
+const ENGINE = {}
 
 const ligada = (over: Partial<VoiceDuckConfig> = {}): VoiceDuckConfig => ({ ...DEFAULT_VOICE_DUCK, enabled: true, ...over })
 
@@ -37,6 +40,7 @@ function start(extra: Partial<VoiceDuckDeps> = {}): void {
     },
     setAutoDuck,
     now: () => Date.now(),
+    engine: () => ENGINE,
     ...extra,
   }
   stop = startVoiceDuck(deps)
@@ -119,20 +123,34 @@ describe('laço da voz', () => {
     expect(setAutoDuck).toHaveBeenCalledTimes(2)
   })
 
-  it('entrada que perde a conexão ou é desligada no meio da voz: desliga na hora', () => {
+  it('entrada que perde a conexão no meio da voz: conta como silêncio (sobe só depois do tempo de espera)', () => {
     inputs = [{ id: 'mic', connection: 'ok', rms: VOZ }]
     useVoiceStore.setState({ configs: { mic: ligada() } })
     start()
     vi.advanceTimersByTime(500)
     inputs[0].connection = 'desconectado'
-    vi.advanceTimersByTime(100)
-    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
+    vi.advanceTimersByTime(1000)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    // Volta antes do tempo de espera: a música nem sobe (USB que pisca não faz sobe-desce).
     inputs[0].connection = 'ok'
+    vi.advanceTimersByTime(1000)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    // Cai de novo e fica fora: sobe depois de 1,5 s.
+    inputs[0].connection = 'aguardando'
+    vi.advanceTimersByTime(1400)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    vi.advanceTimersByTime(200)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('entrada desligada no meio da voz: desliga na hora', () => {
+    inputs = [{ id: 'mic', connection: 'ok', rms: VOZ }]
+    useVoiceStore.setState({ configs: { mic: ligada() } })
+    start()
     vi.advanceTimersByTime(500)
-    expect(setAutoDuck.mock.calls).toEqual([[true], [false], [true]])
     useVoiceStore.setState({ configs: { mic: ligada({ enabled: false }) } })
-    vi.advanceTimersByTime(100)
-    expect(setAutoDuck.mock.calls).toEqual([[true], [false], [true], [false]])
+    vi.advanceTimersByTime(50)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
   })
 
   it('readMeter que lança numa entrada: as outras seguem', () => {
@@ -185,20 +203,24 @@ describe('laço da voz', () => {
 })
 
 describe('laço à prova de erro', () => {
-  it('readMeter devolve false (entrada fechada): o detector zera e não conta', () => {
+  it('readMeter devolve false (entrada fechada): conta como silêncio, com o tempo de espera', () => {
     inputs = [{ id: 'mic', connection: 'ok', rms: VOZ }]
     useVoiceStore.setState({ configs: { mic: ligada() } })
     start()
     vi.advanceTimersByTime(500)
     inputs[0].closed = true
-    vi.advanceTimersByTime(100)
-    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
-    // Reabre já com voz: precisa do ataque de novo (começou do zero), não liga no primeiro tick.
+    vi.advanceTimersByTime(1000)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    // Reabre com voz antes do tempo: segue abaixado, sem sobe-desce.
     inputs[0].closed = false
-    vi.advanceTimersByTime(50)
+    vi.advanceTimersByTime(500)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    inputs[0].closed = true
+    vi.advanceTimersByTime(1600)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
+    // Fechada desde o início, sem voz antes: nunca liga.
+    vi.advanceTimersByTime(2000)
     expect(setAutoDuck).toHaveBeenCalledTimes(2)
-    vi.advanceTimersByTime(300)
-    expect(setAutoDuck.mock.calls).toEqual([[true], [false], [true]])
   })
 
   it('setAutoDuck que lança: tenta de novo no próximo tick (não perde a troca)', () => {
@@ -254,6 +276,7 @@ describe('laço à prova de erro', () => {
       },
       setAutoDuck: first,
       now: () => Date.now(),
+      engine: () => ENGINE,
     })
     start()
     vi.advanceTimersByTime(500)
@@ -264,6 +287,48 @@ describe('laço à prova de erro', () => {
     vi.advanceTimersByTime(100)
     expect(setAutoDuck.mock.calls).toEqual([[true]])
     expect(useVoiceStore.getState().voiced).toEqual({ mic: true })
+  })
+})
+
+describe('motor novo e religar', () => {
+  it('motor trocado (descartado e criado de novo) no meio da voz: avisa o motor novo', () => {
+    inputs = [{ id: 'mic', connection: 'ok', rms: VOZ }]
+    useVoiceStore.setState({ configs: { mic: ligada() } })
+    let engine: object = {}
+    start({ engine: () => engine })
+    vi.advanceTimersByTime(500)
+    expect(setAutoDuck.mock.calls).toEqual([[true]])
+    engine = {}
+    vi.advanceTimersByTime(50)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [true]])
+    vi.advanceTimersByTime(500)
+    expect(setAutoDuck).toHaveBeenCalledTimes(2)
+  })
+
+  it('motor trocado sem voz: nada a avisar', () => {
+    inputs = [{ id: 'mic', connection: 'ok', rms: SILENCIO }]
+    useVoiceStore.setState({ configs: { mic: ligada() } })
+    let engine: object = {}
+    start({ engine: () => engine })
+    vi.advanceTimersByTime(200)
+    engine = {}
+    vi.advanceTimersByTime(200)
+    expect(setAutoDuck).not.toHaveBeenCalled()
+  })
+
+  it('parar e ligar de novo: começa limpo (avisa a voz ao motor outra vez)', () => {
+    inputs = [{ id: 'mic', connection: 'ok', rms: VOZ }]
+    useVoiceStore.setState({ configs: { mic: ligada() } })
+    start()
+    vi.advanceTimersByTime(500)
+    stop?.()
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
+    expect(useVoiceStore.getState().voiced).toEqual({})
+    start()
+    vi.advanceTimersByTime(100)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false]])
+    vi.advanceTimersByTime(200)
+    expect(setAutoDuck.mock.calls).toEqual([[true], [false], [true]])
   })
 })
 
@@ -310,5 +375,17 @@ describe('setVoiceDuck', () => {
     expect(configs.a).toEqual(ligada())
     expect(configs.b).toEqual({ enabled: true, thresholdDb: -10, holdSeconds: 1.5 })
     expect(saveVoiceDuck).toHaveBeenCalledWith(configs)
+  })
+})
+
+describe('selo "voz" desliga a entrada', () => {
+  it('turnOffVoiceDuck: desliga a chave, mantém o resto e avisa', () => {
+    const pushToast = vi.spyOn(useUiStore.getState(), 'pushToast').mockImplementation(() => undefined)
+    useVoiceStore.setState({ configs: { mic: ligada({ thresholdDb: -30 }) } })
+    turnOffVoiceDuck('mic', 'Celebrante')
+    expect(useVoiceStore.getState().configs.mic).toEqual(ligada({ enabled: false, thresholdDb: -30 }))
+    expect(saveVoiceDuck).toHaveBeenCalledTimes(1)
+    expect(pushToast).toHaveBeenCalledWith('info', 'Abaixar pela voz desligado em Celebrante')
+    pushToast.mockRestore()
   })
 })

@@ -73,7 +73,7 @@ export function InputChannelRow({ channel }: { channel: InputChannelState }) {
         >
           {channel.name}
         </span>
-        <VoiceBadge id={channel.id} />
+        <VoiceBadge id={channel.id} name={channel.name} />
         <InputMeter id={channel.id} active={channel.connection === 'ok'} />
         <input
           type="range"

@@ -3,7 +3,9 @@ import { DB_FLOOR, linToDb } from '../audio/metering'
 import type { InputChannelState, InputMeterReading } from '../audio/types'
 import { DEFAULT_VOICE_DUCK, normalizeVoiceDuck, VoiceGate, type VoiceDuckConfig } from '../audio/voiceGate'
 import { loadVoiceDuck, saveVoiceDuck } from '../services/voiceDuckPreferences'
+import { useUiStore } from '../store/uiStore'
 import { useVoiceStore } from '../store/voiceStore'
+import { voiceOffMessage } from './voiceText'
 
 /** Intervalo do laço que escuta as entradas (ms). */
 const TICK_MS = 50
@@ -14,6 +16,8 @@ export interface VoiceDuckDeps {
   readMeter(id: string, out: InputMeterReading): boolean
   setAutoDuck(on: boolean): void
   now(): number
+  /** O motor que recebe o aviso: trocado (descartado e criado de novo), começa sem voz e precisa ouvir de novo. */
+  engine(): unknown
 }
 
 function defaultDeps(): VoiceDuckDeps {
@@ -22,6 +26,7 @@ function defaultDeps(): VoiceDuckDeps {
     readMeter: (id, out) => AudioEngine.get().inputs.readMeter(id, out),
     setAutoDuck: (on) => AudioEngine.get().setAutoDuck(on),
     now: () => performance.now(),
+    engine: () => AudioEngine.get(),
   }
 }
 
@@ -32,9 +37,10 @@ const sameVoiced = (a: Record<string, boolean>, b: Record<string, boolean>): boo
 
 /**
  * Liga o laço da voz: a cada 50 ms lê o RMS de cada entrada ligada e conectada, passa no detector dela
- * e avisa o motor só quando "alguém com voz" muda. Entrada desligada, sem conexão ou que some tem o
- * detector zerado (silêncio). Erro ao ler uma entrada conta como silêncio só para ela. Retorna a função
- * que desliga (e solta o automático).
+ * e avisa o motor só quando "alguém com voz" muda. Entrada desligada ou que some tem o detector zerado.
+ * Entrada sem conexão (ou com o medidor fechado) conta como silêncio, com o tempo de espera: um aparelho
+ * que pisca no meio da voz não faz a música subir e descer. Erro ao ler uma entrada conta como silêncio
+ * só para ela. Retorna a função que desliga (e solta o automático).
  */
 export function startVoiceDuck(deps: Partial<VoiceDuckDeps> = {}): () => void {
   const d: VoiceDuckDeps = { ...defaultDeps(), ...deps }
@@ -43,6 +49,8 @@ export function startVoiceDuck(deps: Partial<VoiceDuckDeps> = {}): () => void {
   const failing = new Set<string>()
   const reading: InputMeterReading = { rms: 0, peak: 0 }
   let ducking = false
+  /** Motor que ouviu o último aviso. */
+  let engine: unknown = undefined
 
   const levelOf = (id: string): number | null => {
     try {
@@ -61,6 +69,12 @@ export function startVoiceDuck(deps: Partial<VoiceDuckDeps> = {}): () => void {
   const tick = (): void => {
     const { configs } = useVoiceStore.getState()
     const now = d.now()
+    const current = d.engine()
+    if (current !== engine) {
+      // Motor novo começa sem voz: o laço avisa de novo se alguém estiver falando.
+      engine = current
+      ducking = false
+    }
     const voiced: Record<string, boolean> = {}
     let any = false
     for (const channel of d.channels()) {
@@ -68,10 +82,9 @@ export function startVoiceDuck(deps: Partial<VoiceDuckDeps> = {}): () => void {
       let gate = gates.get(channel.id)
       if (!gate) gates.set(channel.id, (gate = new VoiceGate()))
       let on = false
-      if (config?.enabled && channel.connection === 'ok') {
-        const level = levelOf(channel.id)
-        if (level === null) gate.reset()
-        else on = gate.update(level, now, config)
+      if (config?.enabled) {
+        const level = channel.connection === 'ok' ? levelOf(channel.id) : null
+        on = gate.update(level ?? DB_FLOOR, now, config)
       } else {
         gate.reset()
       }
@@ -159,4 +172,10 @@ export function setVoiceDuck(id: string, patch: Partial<VoiceDuckConfig>): void 
   const next = { ...configs, [id]: normalizeVoiceDuck({ ...(configs[id] ?? DEFAULT_VOICE_DUCK), ...patch }) }
   useVoiceStore.setState({ configs: next })
   if (loaded) saveVoiceDuck(next)
+}
+
+/** Selo "voz" da entrada clicado: desliga o abaixar pela voz dela na hora e avisa (saída rápida ao vivo). */
+export function turnOffVoiceDuck(id: string, name: string): void {
+  setVoiceDuck(id, { enabled: false })
+  useUiStore.getState().pushToast('info', voiceOffMessage(name))
 }

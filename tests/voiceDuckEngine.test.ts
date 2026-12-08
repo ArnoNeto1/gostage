@@ -74,4 +74,25 @@ describe('AudioEngine: ducking pela voz', () => {
     engine.applySettings({ ...DEFAULT_SETTINGS, duckLevel: 0.5, duckAttack: 0.4, duckRelease: 1.2 })
     expect(duck.ramps[1].value).toBe(0.5)
   })
+
+  it('manual ligado e voz: desligar o manual sobe na hora e mostra segurado (duckHeld)', () => {
+    engine.setDuck(true)
+    engine.setAutoDuck(true)
+    engine.toggleDuck()
+    expect(duck.ramps[1]).toEqual({ value: 1, time: 11.2 })
+    expect(snapshot()).toMatchObject({ duckActive: false, duckAuto: false, duckHeld: true })
+  })
+
+  it('segurado e a voz para: avisa a tela (duckHeld volta a false) sem rampa', async () => {
+    engine.setAutoDuck(true)
+    engine.toggleDuck()
+    await Promise.resolve()
+    const seen: boolean[] = []
+    const unsubscribe = engine.subscribe((s) => seen.push(s.duckHeld))
+    engine.setAutoDuck(false)
+    await Promise.resolve()
+    unsubscribe()
+    expect(seen).toEqual([true, false])
+    expect(duck.ramps).toHaveLength(2)
+  })
 })

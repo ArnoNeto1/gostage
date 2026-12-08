@@ -42,7 +42,7 @@ describe('DuckState', () => {
     expect(view(d)).toEqual({ active: false, auto: false })
   })
 
-  it('manual ligado: voz não muda nada; manual desligado com voz: fica abaixado pela voz', () => {
+  it('manual ligado: voz não muda nada; desligar o manual durante a voz sobe e segura o automático', () => {
     const d = new DuckState()
     d.toggleManual()
     expect(view(d)).toEqual({ active: true, auto: false })
@@ -51,10 +51,35 @@ describe('DuckState', () => {
     d.setAuto(false)
     expect(view(d)).toEqual({ active: true, auto: false })
     d.setAuto(true)
-    d.toggleManual()
+    d.toggleManual() // vale o que o operador fez: a música sobe na hora
+    expect(view(d)).toEqual({ active: false, auto: false })
+    expect(d.held).toBe(true)
+    d.toggleManual() // apertar de novo devolve ao automático
     expect(view(d)).toEqual({ active: true, auto: true })
+    d.toggleManual()
     d.setAuto(false)
     expect(view(d)).toEqual({ active: false, auto: false })
+    expect(d.held).toBe(false)
+  })
+
+  it('manual ligado sem voz: desligar só sobe (não segura nada)', () => {
+    const d = new DuckState()
+    d.toggleManual()
+    d.toggleManual()
+    expect(view(d)).toEqual({ active: false, auto: false })
+    expect(d.held).toBe(false)
+    d.setAuto(true)
+    expect(view(d)).toEqual({ active: true, auto: true })
+  })
+
+  it('held: só com voz e o operador segurando', () => {
+    const d = new DuckState()
+    d.setAuto(true)
+    expect(d.held).toBe(false)
+    d.toggleManual()
+    expect(d.held).toBe(true)
+    d.setManual(true)
+    expect(d.held).toBe(false)
   })
 
   it('segurar (setManual true/false) com voz: soltar devolve ao automático', () => {

@@ -3,28 +3,37 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { linToDb, meterPosition } from '../../audio/metering'
 import type { InputMeterReading } from '../../audio/types'
 import { DEFAULT_VOICE_DUCK } from '../../audio/voiceGate'
-import { setVoiceDuck } from '../../app/voiceDuck'
-import { dbText, holdText } from '../../app/voiceText'
+import { setVoiceDuck, turnOffVoiceDuck } from '../../app/voiceDuck'
+import { dbText, holdText, VOICE_CALIBRATION_HINT } from '../../app/voiceText'
 import { useFrame } from '../../hooks/useFrame'
 import { useVoiceStore } from '../../store/voiceStore'
 import { SliderField, SwitchField } from '../common/fields'
 
 const METER_FLOOR_DB = -60
 
-/** Selo "voz" da lista de entradas: aparece com a chave ligada e acende quando há voz. */
-export function VoiceBadge({ id }: { id: string }) {
+/**
+ * Selo "voz" da lista de entradas: aparece com a chave ligada e acende quando há voz. Clicar desliga o
+ * abaixar pela voz dessa entrada na hora (saída rápida quando a voz prende a música embaixo).
+ */
+export function VoiceBadge({ id, name }: { id: string; name: string }) {
   const enabled = useVoiceStore((s) => s.configs[id]?.enabled ?? false)
   const voiced = useVoiceStore((s) => s.voiced[id] ?? false)
   if (!enabled) return null
   return (
-    <span
-      title="Abaixa a música quando houver voz"
-      className={`shrink-0 rounded px-1.5 text-[11px] font-semibold uppercase leading-4 ${
-        voiced ? 'bg-warn text-base' : 'border border-line text-faint'
+    <button
+      type="button"
+      aria-label={`Desligar o abaixar pela voz em ${name}`}
+      title="Desligar o abaixar pela voz"
+      onClick={(event) => {
+        event.stopPropagation()
+        turnOffVoiceDuck(id, name)
+      }}
+      className={`shrink-0 rounded px-1.5 text-[11px] font-semibold uppercase leading-4 transition-colors ${
+        voiced ? 'border border-warn bg-warn text-base' : 'border border-line text-faint hover:border-warn hover:text-warn'
       }`}
     >
       voz
-    </span>
+    </button>
   )
 }
 
@@ -40,7 +49,7 @@ function VoiceMeter({ id, thresholdDb, active }: { id: string; thresholdDb: numb
     const open = active && AudioEngine.get().inputs.readMeter(id, reading.current)
     const db = open ? linToDb(reading.current.rms) : METER_FLOOR_DB
     fill.style.transform = `scaleX(${meterPosition(db, METER_FLOOR_DB)})`
-    fill.style.backgroundColor = db >= thresholdDb ? 'var(--color-warn)' : 'var(--color-go)'
+    fill.style.backgroundColor = db > thresholdDb ? 'var(--color-warn)' : 'var(--color-go)'
   })
 
   return (
@@ -88,6 +97,7 @@ export function VoiceDuckSection({ id, active }: { id: string; active: boolean }
             onChange={(thresholdDb) => setVoiceDuck(id, { thresholdDb })}
           />
           <VoiceMeter id={id} thresholdDb={config.thresholdDb} active={active} />
+          <p className="text-xs text-dim">{VOICE_CALIBRATION_HINT}</p>
           <SliderField
             label="Subir depois de"
             value={config.holdSeconds}

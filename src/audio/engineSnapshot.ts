@@ -15,6 +15,7 @@ export interface SnapshotParts {
   inputs: InputMixer
   duckActive: boolean
   duckAuto: boolean
+  duckHeld: boolean
   activeCount: number
   lastNotice: EngineNotice | null
 }
@@ -49,6 +50,7 @@ export function buildEngineSnapshot(parts: SnapshotParts): EngineSnapshot {
     activeCount: parts.activeCount,
     duckActive: parts.duckActive,
     duckAuto: parts.duckAuto,
+    duckHeld: parts.duckHeld,
     armedCueId: cues?.armedCueId ?? null,
     output: parts.outputs.snapshot,
     preview: preview.snapshot,

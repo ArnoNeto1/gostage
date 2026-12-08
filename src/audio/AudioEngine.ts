@@ -354,6 +354,7 @@ export class AudioEngine {
   private changeDuck(change: (duck: DuckState) => void): void {
     const was = this.duck.active
     const wasAuto = this.duck.auto
+    const wasHeld = this.duck.held
     change(this.duck)
     const active = this.duck.active
     const ctx = this.ctx
@@ -362,7 +363,7 @@ export class AudioEngine {
       const s = this.settings
       rampTo(chain.duckGain.gain, active ? s.duckLevel : 1, active ? s.duckAttack : s.duckRelease, ctx.currentTime)
     }
-    if (active !== was || this.duck.auto !== wasAuto) this.queueNotify()
+    if (active !== was || this.duck.auto !== wasAuto || this.duck.held !== wasHeld) this.queueNotify()
   }
 
   /** Abaixar e parar tudo: fade-out suave em tudo que toca (roteiro + pads). Não mexe no master: a próxima cue sai normal. */
@@ -474,7 +475,7 @@ export class AudioEngine {
   private buildSnapshot(): EngineSnapshot {
     const { ctx, cues, pads, preview, outputs, inputs, duck, lastNotice } = this
     const activeCount = this.getActiveCount()
-    return buildEngineSnapshot({ ctx, cues, pads, preview, outputs, inputs, duckActive: duck.active, duckAuto: duck.auto, lastNotice, activeCount })
+    return buildEngineSnapshot({ ctx, cues, pads, preview, outputs, inputs, duckActive: duck.active, duckAuto: duck.auto, duckHeld: duck.held, lastNotice, activeCount })
   }
 }
 
