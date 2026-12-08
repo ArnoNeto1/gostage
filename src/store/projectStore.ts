@@ -1,9 +1,21 @@
 import { create } from 'zustand'
 import { DEFAULT_ECAD, PADS_PER_BANK, createCue, createPad } from '../domain/defaults'
-import type { AssetMeta, Cue, EcadSettings, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
+import { MAX_LISTS, SEQUENCE_FIELDS, createList, firstListId, normalizeList, sequenceOf } from '../domain/lists'
+import type { AssetMeta, Cue, CueList, EcadSettings, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
 import { normalizeCue, normalizePad, normalizeSettings, sanitizeEcad } from '../domain/validation'
 import { newId } from '../lib/ids'
-import { APPLY_FOLLOW_EDIT, changedFields, cueEdit, itemNoun, padEdit, padRef, quoted, settingsEdit } from './editLabels'
+import {
+  APPLY_FOLLOW_EDIT,
+  LIST_LABEL,
+  changedFields,
+  cueEdit,
+  itemNoun,
+  listEdit,
+  padEdit,
+  padRef,
+  quoted,
+  settingsEdit,
+} from './editLabels'
 import {
   EMPTY_HISTORY,
   applyContent,
@@ -61,9 +73,22 @@ export interface ProjectState {
   updateSettings(patch: Partial<ProjectSettings>): void
   /**
    * Liga a emenda em todas as faixas, com os segundos e a troca inteligente do roteiro. Um passo de
-   * Desfazer. Devolve quantas faixas mudaram (0 = nada a fazer, sem passo).
+   * Desfazer. Devolve quantas faixas mudaram (0 = nada a fazer, sem passo). Com `listId`, só as faixas
+   * dessa lista, com a sequência dela.
    */
-  applyFollowToAll(): number
+  applyFollowToAll(listId?: string): number
+
+  /** Lista nova no fim (nome vazio = o "Lista N" livre). `null` = já há 20 listas. */
+  addList(name?: string): CueList | null
+  renameList(id: string, name: string): void
+  /** Anda `delta` posições entre as abas (−1 = para a esquerda). */
+  moveList(id: string, delta: number): void
+  /** Exclui a lista e as faixas dela (um passo de Desfazer). A última lista não sai: devolve `false`. */
+  removeList(id: string): boolean
+  /** Edita nome, sequência e recomeçar. Na primeira lista, `settings.sequence*` acompanham. */
+  updateList(id: string, patch: Partial<CueList>): void
+  /** Leva a linha para o fim de outra lista. */
+  moveCueToList(cueId: string, listId: string): void
 
   /** Desfaz a última edição. Devolve o nome dela, ou `null` se não havia o que desfazer. */
   undo(): string | null
@@ -93,6 +118,13 @@ export function arrayMove<T>(list: readonly T[], from: number, to: number): T[] 
   const [item] = copy.splice(from, 1)
   copy.splice(to, 0, item)
   return copy
+}
+
+/** Os ajustes do evento espelham a sequência da primeira lista: é o que as versões anteriores leem. */
+function mirrorFirstList(project: Project): Project {
+  const first = project.lists[0]
+  if (!first || SEQUENCE_FIELDS.every((field) => project.settings[field] === first[field])) return project
+  return { ...project, settings: { ...project.settings, ...sequenceOf(first) } }
 }
 
 export const useProjectStore = create<ProjectState>()((set, get) => {
@@ -177,9 +209,12 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     },
 
     addCue: (partial = {}, index) => {
-      if (!get().project) return null
+      const project = get().project
+      if (!project) return null
       const duration = partial.assetId ? get().assets[partial.assetId]?.duration : undefined
-      const cue = normalizeCue(createCue(partial), { duration })
+      // Sem lista, ou lista que não existe: a primeira.
+      const known = project.lists.some((l) => l.id === partial.listId)
+      const cue = normalizeCue(createCue({ ...partial, listId: known ? partial.listId : firstListId(project) }), { duration })
       mutate(
         (p) => {
           const cues = p.cues.slice()
@@ -316,20 +351,87 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const next = normalizeSettings({ ...current, ...patch })
       const changed = changedFields(current, next)
       if (changed.length === 0) return
-      mutate((p) => ({ ...p, settings: next }), settingsEdit(changed, current, next))
+      // A sequência do evento é a da primeira lista: as duas andam juntas.
+      const sequence = SEQUENCE_FIELDS.some((field) => changed.includes(field))
+      mutate((p) => {
+        const [first, ...rest] = p.lists
+        const lists = sequence && first ? [{ ...first, ...sequenceOf(next) }, ...rest] : p.lists
+        return { ...p, settings: next, lists }
+      }, settingsEdit(changed, current, next))
     },
 
-    applyFollowToAll: () => {
+    applyFollowToAll: (listId) => {
       const project = get().project
       if (!project) return 0
-      const { sequenceFollowSeconds: autoFollowSeconds, sequenceSmartFollow: smartFollow } = project.settings
+      const list = listId === undefined ? undefined : project.lists.find((l) => l.id === listId)
+      if (listId !== undefined && !list) return 0
+      const { sequenceFollowSeconds: autoFollowSeconds, sequenceSmartFollow: smartFollow } = list ?? project.settings
       const target = { autoFollow: true, autoFollowSeconds, smartFollow }
-      // Faixa com Repetir e passo ficam fora da sequência: não são mudados nem contados.
-      const cues = project.cues.map((c) => (c.loop || c.step ? c : normalizeCue({ ...c, ...target })))
+      // Faixa com Repetir e passo ficam fora da sequência: não são mudados nem contados. Outra lista, também.
+      const skip = (c: Cue): boolean => c.loop || c.step !== undefined || (list !== undefined && c.listId !== list.id)
+      const cues = project.cues.map((c) => (skip(c) ? c : normalizeCue({ ...c, ...target })))
       const changedCount = cues.filter((c, i) => changedFields(project.cues[i], c).length > 0).length
       if (changedCount === 0) return 0
-      mutate((p) => ({ ...p, cues }), APPLY_FOLLOW_EDIT)
+      mutate((p) => ({ ...p, cues }), list ? LIST_LABEL.applyFollow(list) : APPLY_FOLLOW_EDIT)
       return changedCount
+    },
+
+    addList: (name = '') => {
+      const project = get().project
+      if (!project || project.lists.length >= MAX_LISTS) return null
+      const list = createList(name, {}, project.lists)
+      mutate((p) => ({ ...p, lists: [...p.lists, list] }), LIST_LABEL.add(list))
+      return list
+    },
+
+    renameList: (id, name) => get().updateList(id, { name }),
+
+    updateList: (id, patch) => {
+      const project = get().project
+      const current = project?.lists.find((l) => l.id === id)
+      if (!project || !current) return
+      const next = normalizeList({ ...current, ...patch, id }, project.lists.filter((l) => l.id !== id))
+      const changed = changedFields(current, next)
+      if (changed.length === 0) return
+      mutate(
+        (p) => mirrorFirstList({ ...p, lists: p.lists.map((l) => (l.id === id ? next : l)) }),
+        listEdit(current, changed, next),
+      )
+    },
+
+    moveList: (id, delta) => {
+      const project = get().project
+      const from = project ? project.lists.findIndex((l) => l.id === id) : -1
+      if (!project || from < 0 || !Number.isFinite(delta)) return
+      const to = Math.max(0, Math.min(project.lists.length - 1, from + Math.trunc(delta)))
+      if (to === from) return
+      mutate((p) => mirrorFirstList({ ...p, lists: arrayMove(p.lists, from, to) }), LIST_LABEL.move(project.lists[from]))
+    },
+
+    removeList: (id) => {
+      const project = get().project
+      const list = project?.lists.find((l) => l.id === id)
+      if (!project || !list || project.lists.length <= 1) return false
+      mutate(
+        (p) =>
+          mirrorFirstList({ ...p, lists: p.lists.filter((l) => l.id !== id), cues: p.cues.filter((c) => c.listId !== id) }),
+        LIST_LABEL.remove(list),
+      )
+      return true
+    },
+
+    moveCueToList: (cueId, listId) => {
+      const project = get().project
+      const cue = project?.cues.find((c) => c.id === cueId)
+      const list = project?.lists.find((l) => l.id === listId)
+      if (!cue || !list || cue.listId === listId) return
+      mutate((p) => {
+        const cues = p.cues.filter((c) => c.id !== cueId)
+        // Fim da lista destino: logo depois da última linha dela (sem linhas, no fim do roteiro).
+        const last = cues.findLastIndex((c) => c.listId === listId)
+        cues.splice(last < 0 ? cues.length : last + 1, 0, { ...cue, listId })
+        return { ...p, cues }
+      }, LIST_LABEL.moveCue(cue, list))
     },
 
     undo: () => travel(undoStep),

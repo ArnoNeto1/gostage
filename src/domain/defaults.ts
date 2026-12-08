@@ -1,4 +1,5 @@
 import { newId } from '../lib/ids'
+import { DEFAULT_LIST_ID, DEFAULT_LIST_NAME, sequenceOf } from './lists'
 import type { Cue, EcadSettings, EqBand, EqBands, Pad, PadBank, PadColor, PadMode, Project, ProjectSettings, TagId } from './types'
 
 export const SCHEMA_VERSION = 1 as const
@@ -100,6 +101,7 @@ export function createCue(partial: Partial<Cue> = {}): Cue {
     autoFollowSeconds: 6,
     smartFollow: false,
     eq: { ...FLAT_EQ },
+    listId: DEFAULT_LIST_ID,
     ...partial,
   }
 }
@@ -145,6 +147,7 @@ export function createProject(name: string): Project {
     createdAt: now,
     updatedAt: now,
     cues: [],
+    lists: [{ id: DEFAULT_LIST_ID, name: DEFAULT_LIST_NAME, ...sequenceOf(DEFAULT_SETTINGS), loop: false }],
     pads: [],
     settings: { ...DEFAULT_SETTINGS, masterEq: { ...FLAT_EQ } },
     ecad: { ...DEFAULT_ECAD },

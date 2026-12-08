@@ -1,0 +1,138 @@
+import { newId } from '../lib/ids'
+import type { Cue, CueList, Project, ProjectSettings } from './types'
+
+// Listas do evento (abas do roteiro). As faixas ficam todas em `Project.cues`, em ordem; cada uma diz
+// a sua lista em `listId`, e a ordem de uma lista é a ordem das faixas dela no array.
+
+/** Id da lista de evento novo e da lista que um evento de versão anterior ganha ao abrir. */
+export const DEFAULT_LIST_ID = 'principal'
+/** Nome da lista de evento novo e de evento de versão anterior. */
+export const DEFAULT_LIST_NAME = 'Roteiro'
+/** Até 20 listas por evento. */
+export const MAX_LISTS = 20
+/** Tamanho máximo do nome de uma lista. */
+export const LIST_NAME_MAX = 40
+
+/** Segundos da emenda: os mesmos limites de `LIMITS.autoFollow` (validation.ts). */
+const FOLLOW_SECONDS = { min: 1, max: 12, fallback: 6 } as const
+
+type SequenceFields = Pick<ProjectSettings, 'sequenceFollow' | 'sequenceFollowSeconds' | 'sequenceSmartFollow'>
+
+/** Os campos da sequência, nomeados igual em `CueList` e em `ProjectSettings`. */
+export const SEQUENCE_FIELDS: ReadonlyArray<keyof SequenceFields> = [
+  'sequenceFollow',
+  'sequenceFollowSeconds',
+  'sequenceSmartFollow',
+]
+
+/**
+ * O menor "Lista N" livre. Começa em 2: a primeira lista do evento é a "Lista 1" (o "Roteiro").
+ * Sem lista nenhuma, "Lista 1".
+ */
+export function nextListName(lists: readonly Pick<CueList, 'name'>[]): string {
+  const used = new Set(lists.map((l) => l.name.trim()))
+  for (let n = lists.length === 0 ? 1 : 2; ; n++) {
+    if (!used.has(`Lista ${n}`)) return `Lista ${n}`
+  }
+}
+
+/**
+ * Lista nos limites: nome de 1 a 40 caracteres (vazio vira o "Lista N" livre entre `others`), segundos de
+ * 1 a 12, chaves só com booleano (a troca inteligente só desliga com `false`, como nos ajustes).
+ */
+export function normalizeList(list: CueList, others: readonly Pick<CueList, 'name'>[] = []): CueList {
+  const name = list.name.trim().slice(0, LIST_NAME_MAX).trim()
+  const seconds = list.sequenceFollowSeconds
+  return {
+    id: list.id,
+    name: name || nextListName(others),
+    sequenceFollow: list.sequenceFollow === true,
+    sequenceFollowSeconds: Number.isFinite(seconds)
+      ? Math.min(FOLLOW_SECONDS.max, Math.max(FOLLOW_SECONDS.min, seconds))
+      : FOLLOW_SECONDS.min,
+    sequenceSmartFollow: list.sequenceSmartFollow !== false,
+    loop: list.loop === true,
+  }
+}
+
+/** Lista nova (id novo), com a sequência desligada como num evento novo, ou a de `from`. */
+export function createList(name: string, from: Partial<CueList> = {}, others: readonly Pick<CueList, 'name'>[] = []): CueList {
+  return normalizeList(
+    {
+      id: newId(),
+      sequenceFollow: false,
+      sequenceFollowSeconds: FOLLOW_SECONDS.fallback,
+      sequenceSmartFollow: true,
+      loop: false,
+      ...from,
+      name,
+    },
+    others,
+  )
+}
+
+/** As faixas de uma lista, na ordem do roteiro. */
+export function cuesOf(project: Pick<Project, 'cues'>, listId: string): Cue[] {
+  return project.cues.filter((c) => c.listId === listId)
+}
+
+/** Id da primeira lista (a que recebe o que não tem lista). */
+export function firstListId(project: Pick<Project, 'lists'>): string {
+  return project.lists[0]?.id ?? DEFAULT_LIST_ID
+}
+
+/** A lista da faixa; lista desconhecida = a primeira. */
+export function listOf(project: Pick<Project, 'lists'>, cue: Pick<Cue, 'listId'>): CueList | undefined {
+  return project.lists.find((l) => l.id === cue.listId) ?? project.lists[0]
+}
+
+/** Os campos da sequência de uma lista, para espelhar nos ajustes do evento. */
+export function sequenceOf(list: SequenceFields): SequenceFields {
+  return {
+    sequenceFollow: list.sequenceFollow,
+    sequenceFollowSeconds: list.sequenceFollowSeconds,
+    sequenceSmartFollow: list.sequenceSmartFollow,
+  }
+}
+
+type Obj = Record<string, unknown>
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Listas vindas de fora (banco, cópia). Evento de versão anterior (sem `lists`, ou sem nenhuma lista
+ * válida) = uma lista "Roteiro" com a sequência dos ajustes do evento. Corta em 20; id repetido fica uma
+ * vez só (a primeira).
+ */
+export function sanitizeLists(raw: unknown, settings: SequenceFields): CueList[] {
+  const lists: CueList[] = []
+  const ids = new Set<string>()
+  for (const item of Array.isArray(raw) ? raw : []) {
+    if (lists.length >= MAX_LISTS) break
+    if (!isObj(item)) continue
+    const id = typeof item.id === 'string' && item.id ? item.id.slice(0, 100) : newId()
+    if (ids.has(id)) continue
+    ids.add(id)
+    lists.push(
+      normalizeList(
+        {
+          id,
+          name: typeof item.name === 'string' ? item.name : '',
+          sequenceFollow: item.sequenceFollow === true,
+          sequenceFollowSeconds: typeof item.sequenceFollowSeconds === 'number' ? item.sequenceFollowSeconds : FOLLOW_SECONDS.fallback,
+          sequenceSmartFollow: item.sequenceSmartFollow !== false,
+          loop: item.loop === true,
+        },
+        lists,
+      ),
+    )
+  }
+  if (lists.length > 0) return lists
+  return [{ id: DEFAULT_LIST_ID, name: DEFAULT_LIST_NAME, ...sequenceOf(settings), loop: false }]
+}
+
+/** Faixa de lista desconhecida vai para a primeira. Se todas já estão certas, volta o mesmo array. */
+export function assignCuesToLists(cues: Cue[], lists: readonly CueList[]): Cue[] {
+  const known = new Set(lists.map((l) => l.id))
+  const first = lists[0]?.id ?? DEFAULT_LIST_ID
+  return cues.every((c) => known.has(c.listId)) ? cues : cues.map((c) => (known.has(c.listId) ? c : { ...c, listId: first }))
+}

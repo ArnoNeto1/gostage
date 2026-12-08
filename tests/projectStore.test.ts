@@ -72,6 +72,19 @@ describe('cues', () => {
   })
 })
 
+describe('listas', () => {
+  it('evento novo tem a lista "Roteiro" e as faixas novas vão para ela', () => {
+    expect(state().project?.lists.map((l) => l.name)).toEqual(['Roteiro'])
+    expect(state().addCue({ name: 'A' })?.listId).toBe(state().project?.lists[0].id)
+  })
+
+  it('duplicateCue mantém a lista da faixa', () => {
+    const festa = state().addList('Festa')!
+    const f = state().addCue({ name: 'F', listId: festa.id })!
+    expect(state().duplicateCue(f.id)?.listId).toBe(festa.id)
+  })
+})
+
 describe('pads', () => {
   it('setPad cria e depois atualiza o mesmo slot sem duplicar', () => {
     const first = state().setPad('A', 0, { name: 'Aplausos', assetId: 'x' })

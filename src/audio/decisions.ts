@@ -258,6 +258,8 @@ export function padPreviewCue(pad: Pad): Cue {
     autoFollowSeconds: 1,
     smartFollow: false,
     eq: FLAT_EQ,
+    // A prévia do efeito não é de lista nenhuma.
+    listId: '',
   }
 }
 

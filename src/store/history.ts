@@ -10,8 +10,8 @@ export const HISTORY_LIMIT = 50
 /** Mudanças seguidas no mesmo alvo/campo com menos que isto entre si viram um passo só (ms). */
 export const GROUP_WINDOW_MS = 1000
 
-/** O que Desfazer/Refazer devolvem: roteiro, efeitos, nome e ajustes do evento. */
-export type EditableContent = Pick<Project, 'name' | 'cues' | 'pads' | 'settings'>
+/** O que Desfazer/Refazer devolvem: roteiro (faixas e listas), efeitos, nome e ajustes do evento. */
+export type EditableContent = Pick<Project, 'name' | 'cues' | 'lists' | 'pads' | 'settings'>
 
 /** Um passo: o nome da edição (dica e aviso) e o evento como estava antes dela. */
 export interface HistoryStep {
@@ -40,7 +40,7 @@ export interface EditInfo {
 export const EMPTY_HISTORY: EditHistory = { past: [], future: [], open: null }
 
 export function contentOf(project: Project): EditableContent {
-  return { name: project.name, cues: project.cues, pads: project.pads, settings: project.settings }
+  return { name: project.name, cues: project.cues, lists: project.lists, pads: project.pads, settings: project.settings }
 }
 
 /**
@@ -102,5 +102,5 @@ export function applyContent(project: Project, content: EditableContent): Projec
   const { masterVolume } = project.settings
   const settings =
     content.settings.masterVolume === masterVolume ? content.settings : { ...content.settings, masterVolume }
-  return { ...project, name: content.name, cues: content.cues, pads: content.pads, settings }
+  return { ...project, name: content.name, cues: content.cues, lists: content.lists, pads: content.pads, settings }
 }

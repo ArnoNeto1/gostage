@@ -84,6 +84,24 @@ export interface Cue {
    * Ausente = música; evento de versão anterior = só músicas.
    */
   step?: CueStep
+  /** Lista (aba) a que a linha pertence. Evento de versão anterior = a primeira lista. */
+  listId: string
+}
+
+/**
+ * Uma lista do evento (aba do roteiro), com a sua sequência. A ordem das faixas de uma lista é a ordem
+ * delas em `Project.cues`. Os campos `sequence*` têm o sentido dos de `ProjectSettings`.
+ */
+export interface CueList {
+  id: string
+  /** De 1 a 40 caracteres; nomes repetidos são permitidos. */
+  name: string
+  sequenceFollow: boolean
+  /** Segundos da emenda da lista (1 a 12). */
+  sequenceFollowSeconds: number
+  sequenceSmartFollow: boolean
+  /** Recomeçar do início ao terminar (só vale com a sequência ligada). */
+  loop: boolean
 }
 
 /** Passo: muda o volume das músicas que tocam (`target` = id da música; `null` = todas). */
@@ -197,6 +215,11 @@ export interface Project {
   createdAt: number
   updatedAt: number
   cues: Cue[]
+  /**
+   * Listas (abas) do evento, na ordem das abas; pelo menos uma. `settings.sequence*` espelham a primeira,
+   * para versões anteriores. Evento de versão anterior = uma lista "Roteiro".
+   */
+  lists: CueList[]
   pads: Pad[]
   settings: ProjectSettings
   /** Cabeçalho do relatório do ECAD. Evento de versão anterior (sem o campo) abre com os padrões. */

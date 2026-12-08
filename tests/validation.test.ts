@@ -145,6 +145,13 @@ describe('sanitizeProject (dados vindos do banco ou de um backup)', () => {
     expect(sanitizeProject(structuredClone(project))).toEqual(project)
   })
 
+  it('evento com várias listas passa intacto (listas e listId das faixas)', () => {
+    const project = createProject('Formatura')
+    project.lists.push({ id: 'festa', name: 'Festa', sequenceFollow: true, sequenceFollowSeconds: 5, sequenceSmartFollow: false, loop: true })
+    project.cues.push(createCue({ name: 'Valsa', listId: 'festa' }), createCue({ name: 'Entrada' }))
+    expect(sanitizeProject(structuredClone(project))).toEqual(project)
+  })
+
   it('efeito de evento antigo (sem os campos de corte) abre sem corte', () => {
     const antigo = sanitizeProject({ id: 'p1', name: 'Formatura', pads: [{ id: 'd1', bank: 'A', slot: 0, name: 'Sino' }] })
     expect(antigo?.pads[0]).toMatchObject({ id: 'd1', name: 'Sino', trimIn: 0, trimOut: null })

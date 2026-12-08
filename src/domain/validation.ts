@@ -1,4 +1,5 @@
 import { DEFAULT_ECAD, DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
+import { DEFAULT_LIST_ID, assignCuesToLists, sanitizeLists } from './lists'
 import { normalizeStep, sanitizeStep } from './steps'
 import type {
   AssetLoudness,
@@ -340,6 +341,8 @@ export function sanitizeCue(raw: unknown): Cue | null {
     autoFollowSeconds: readNum(raw, 'autoFollowSeconds', base.autoFollowSeconds),
     smartFollow: readBool(raw, 'smartFollow', false),
     eq: sanitizeEq(raw.eq),
+    // Evento de versão anterior (sem o campo) = a primeira lista; lista desconhecida vai para ela (sanitizeProject).
+    listId: readStr(raw, 'listId', '', 100) || DEFAULT_LIST_ID,
     ...(step ? { step } : {}),
   })
 }
@@ -468,15 +471,18 @@ export function sanitizeProject(raw: unknown): Project | null {
   }
 
   const now = Date.now()
+  const settings = sanitizeSettings(raw.settings)
+  const lists = sanitizeLists(raw.lists, settings)
   return {
     schemaVersion: SCHEMA_VERSION,
     id,
     name: readStr(raw, 'name', '', 200).trim() || 'Evento sem nome',
     createdAt: readNum(raw, 'createdAt', now),
     updatedAt: readNum(raw, 'updatedAt', now),
-    cues,
+    cues: assignCuesToLists(cues, lists),
+    lists,
     pads,
-    settings: sanitizeSettings(raw.settings),
+    settings,
     ecad: sanitizeEcad(raw.ecad),
   }
 }

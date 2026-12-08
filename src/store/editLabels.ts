@@ -1,5 +1,5 @@
 import { padHotkey } from '../domain/defaults'
-import type { Cue, Pad, ProjectSettings } from '../domain/types'
+import type { Cue, CueList, Pad, ProjectSettings } from '../domain/types'
 import type { EditInfo } from './history'
 
 // Nomes dos passos de Desfazer/Refazer (dica dos botões e aviso depois de desfazer) e quais
@@ -117,6 +117,31 @@ const SEQUENCE_LABELS: Readonly<Partial<Record<keyof ProjectSettings, (after: Pr
   sequenceFollow: (after) => `${onOff(after?.sequenceFollow ?? true)} o roteiro em sequência`,
   sequenceFollowSeconds: () => 'Segundos da emenda do roteiro',
   sequenceSmartFollow: (after) => `${onOff(after?.sequenceSmartFollow ?? true)} a troca inteligente do roteiro`,
+}
+
+/** Nome do passo quando só um campo da lista mudou; os demais são "Editar a lista". */
+const LIST_LABELS: Readonly<Partial<Record<keyof CueList, (name: string, after: CueList) => string>>> = {
+  name: (name) => `Renomear a lista ${name}`,
+  sequenceFollow: (name, after) => `${onOff(after.sequenceFollow)} a sequência da lista ${name}`,
+  sequenceFollowSeconds: (name) => `Segundos da emenda da lista ${name}`,
+  sequenceSmartFollow: (name, after) => `${onOff(after.sequenceSmartFollow)} a troca inteligente da lista ${name}`,
+  loop: (name, after) => `${onOff(after.loop)} o recomeçar da lista ${name}`,
+}
+
+/** Edição de uma lista (pelo nome de antes): renomear, a sequência dela, o recomeçar. */
+export function listEdit(list: CueList, changed: ReadonlyArray<keyof CueList>, next: CueList): EditInfo {
+  const name = quoted(list.name)
+  const label = (changed.length === 1 && LIST_LABELS[changed[0]]?.(name, next)) || `Editar a lista ${name}`
+  return { label, key: groupKey(`lista:${list.id}`, changed) }
+}
+
+/** Passos das listas: criar, mover, excluir, e levar uma linha para outra lista. */
+export const LIST_LABEL = {
+  add: (list: CueList): EditInfo => ({ label: `Nova lista ${quoted(list.name)}` }),
+  move: (list: CueList): EditInfo => ({ label: `Mover a lista ${quoted(list.name)}` }),
+  remove: (list: CueList): EditInfo => ({ label: `Excluir a lista ${quoted(list.name)}` }),
+  moveCue: (cue: Cue, list: CueList): EditInfo => ({ label: `Mover ${quoted(cue.name)} para a lista ${quoted(list.name)}` }),
+  applyFollow: (list: CueList): EditInfo => ({ label: `Emendar todas as faixas da lista ${quoted(list.name)}` }),
 }
 
 /** Aplicar a emenda do roteiro a todas as faixas (um passo só). */

@@ -287,6 +287,18 @@ describe('volume Geral fica fora', () => {
   })
 })
 
+describe('listas no Desfazer', () => {
+  it('o passo guarda as listas: desfazer "Nova lista" a tira; refazer a devolve', () => {
+    expect(contentOf(project()).lists).toBe(project().lists)
+    state().addList('Festa')
+    expect(project().lists).toHaveLength(2)
+    expect(state().undo()).toBe('Nova lista “Festa”')
+    expect(project().lists).toHaveLength(1)
+    state().redo()
+    expect(project().lists.map((l) => l.name)).toEqual(['Roteiro', 'Festa'])
+  })
+})
+
 describe('nomes dos passos', () => {
   it('faixas, efeitos, evento e ajustes', () => {
     const labels: string[] = []
