@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
+import { installRemoteBridge } from './app/remoteBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
 import { startSmartFollowSync } from './app/smartFollowSync'
@@ -46,6 +47,7 @@ startVoiceDuck()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()
+installRemoteBridge()
 installHotkeys(
   controller.dispatchKeyAction,
   () => {
