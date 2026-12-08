@@ -58,6 +58,11 @@ export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [react(), tailwindcss(), ...(mode === 'desktop' ? [] : [serviceWorker()])],
   build: {
+    // O app de Windows serve a página do celular (remote.html), uma entrada separada e pequena que não leva
+    // React nem o resto do app. O build web não a inclui.
+    rollupOptions: {
+      input: mode === 'desktop' ? { main: 'index.html', remote: 'remote.html' } : 'index.html',
+    },
     // Um bundle só, de propósito: tudo carrega ao abrir o app e nada é buscado sob demanda no
     // meio do evento (um pedaço que falhasse em carregar derrubaria a interface).
     chunkSizeWarningLimit: 1024,

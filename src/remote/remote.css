@@ -1,0 +1,195 @@
+/* Página do celular: tema escuro do app (cores de src/index.css), sem Tailwind e sem fontes de fora. */
+:root {
+  --base: #0b0e14;
+  --panel: #151a23;
+  --panel-2: #1b2230;
+  --line: #262f3f;
+  --ink: #e7ecf3;
+  --dim: #8b95a7;
+  --faint: #5b6679;
+  --go: #2fb869;
+  --go-ink: #06140c;
+  --warn: #e8a23a;
+  --stop: #e5484d;
+  --select: #3e7bfa;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--base);
+  color: var(--ink);
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.banner {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 2;
+  padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
+  background: var(--stop);
+  color: #fff;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: calc(env(safe-area-inset-top) + 52px) 14px calc(env(safe-area-inset-bottom) + 10px);
+}
+
+.info {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.info p {
+  margin: 0;
+}
+
+.label {
+  color: var(--faint);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.playing {
+  font-size: 22px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.remaining {
+  color: var(--go);
+  font-size: 34px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.next {
+  color: var(--dim);
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.wait {
+  color: var(--warn);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.btn {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+
+.btn:active:not(:disabled) {
+  filter: brightness(1.25);
+}
+
+.btn:disabled {
+  opacity: 0.35;
+}
+
+.go {
+  flex: 3 1 0;
+  min-height: 130px;
+  border-color: var(--go);
+  background: var(--go);
+  color: var(--go-ink);
+  font-size: 44px;
+  letter-spacing: 0.04em;
+}
+
+.lower,
+.mic {
+  flex: 1 1 0;
+  min-height: 64px;
+}
+
+.mic.on {
+  border-color: var(--select);
+  background: var(--select);
+  color: #fff;
+}
+
+.notice {
+  min-height: 24px;
+  margin: 0;
+  color: var(--warn);
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.panic {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 72px;
+  border-color: var(--stop);
+  background: transparent;
+  color: var(--stop);
+  --p: 0;
+}
+
+/* Anel de progresso enquanto segura: um arco vermelho grosso que dá a volta no botão. */
+.panic::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 6px;
+  border-radius: inherit;
+  background: conic-gradient(var(--stop) calc(var(--p) * 360deg), transparent 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.panic.holding {
+  background: rgba(229, 72, 77, 0.18);
+}
+
+.panic > span {
+  position: relative;
+  display: block;
+}
+
+.panic-hint {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.foot {
+  margin: 0;
+  color: var(--faint);
+  text-align: center;
+  font-size: 13px;
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B0E14" />
+    <meta name="color-scheme" content="dark" />
+    <title>GoStage · Controle</title>
+  </head>
+  <body>
+    <div id="banner" class="banner" role="status" hidden></div>
+    <main class="screen">
+      <section class="info">
+        <p class="label">Tocando agora</p>
+        <p id="playing" class="playing">—</p>
+        <p id="remaining" class="remaining" hidden></p>
+        <p class="label">Próxima</p>
+        <p id="next" class="next">—</p>
+        <p id="wait" class="wait" hidden></p>
+      </section>
+      <button id="go" class="btn go" type="button" disabled>TOCAR</button>
+      <p id="notice" class="notice" role="alert"></p>
+      <button id="lower" class="btn lower" type="button" disabled>ABAIXAR</button>
+      <button id="mic" class="btn mic" type="button" disabled>MICROFONE</button>
+      <button id="panic" class="btn panic" type="button" disabled>
+        <span class="panic-text">PÂNICO</span>
+        <span class="panic-hint">segure 1 segundo</span>
+      </button>
+      <p class="foot">Se a tela apagar, toque para voltar</p>
+    </main>
+    <script type="module" src="/src/remote/main.ts"></script>
+  </body>
+</html>
