@@ -12,6 +12,7 @@ import { ChecklistButton } from '../checklist/ChecklistDialog'
 import { IconButton } from '../common/buttons'
 import { GoButton } from '../cues/GoButton'
 import { MarkedBar } from '../cues/MarkedBar'
+import { RemoteButton } from './RemoteButton'
 import { SettingsPopover } from './SettingsPopover'
 import { TransportControls } from './TransportControls'
 import { VuMeter } from './VuMeter'
@@ -46,6 +47,7 @@ export function MasterHeader() {
         <div className="flex items-center gap-2">
           <TransportControls />
           <ChecklistButton />
+          <RemoteButton />
           <IconButton label="Atalhos e travas de segurança (F1)" onClick={() => useUiStore.getState().openDialog('shortcuts')}>
             <Keyboard size={18} aria-hidden />
           </IconButton>
