@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { transitionSide } from '../../app/smartFollowSync'
 import { planTransition } from '../../audio/transition/planTransition'
 import { BEATS_CREDIT, SMART_FOLLOW_DESCRIPTION, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
+import { cuesOf, followTarget, loopsBack } from '../../domain/lists'
 import { sequenceFor, sequenceLockText, withEffectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
@@ -19,9 +20,13 @@ export function SmartFollowField({ cue: ownCue, update }: { cue: Cue; update: (p
   const lists = useProjectStore((s) => s.project?.lists)
   const cue = lists ? withEffectiveFollow(ownCue, lists) : ownCue
   const locked = lists ? sequenceLockText(sequenceFor(ownCue, lists)) : null
+  // A próxima dentro da lista da faixa (com o recomeçar, a última volta para a primeira música).
   const next = useProjectStore((s) => {
-    const cues = s.project?.cues ?? []
-    return cues[cues.findIndex((c) => c.id === cue.id) + 1] ?? null
+    const list = s.project?.lists.find((l) => l.id === ownCue.listId)
+    if (!s.project || !list) return null
+    const cues = cuesOf(s.project, list.id)
+    const target = followTarget(cues, cues.findIndex((c) => c.id === ownCue.id), loopsBack(list))
+    return target ? cues[target.index] : null
   })
   const own = useProjectStore((s) => (cue.assetId ? s.assets[cue.assetId] : undefined))
   const following = useProjectStore((s) => (next?.assetId ? s.assets[next.assetId] : undefined))

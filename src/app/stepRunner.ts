@@ -6,6 +6,8 @@ import type { PendingWaitView } from '../store/stepStore'
 
 // Quem executa as linhas do roteiro no TOCAR: música, Volume e Tocar juntas; e a Esperar, que conta e
 // dispara a linha de baixo sozinha. O motor e os stores entram por `StepDeps`; nada de React aqui.
+// Tudo que é posicional (a linha de baixo, a cadeia de Esperar, o Tocar juntas) conta só as linhas da
+// própria lista (`listId`); cada lista tem a sua seleção.
 
 /** O que um disparo deixou soando: os canais e até quando um Volume ainda muda o som. */
 export interface Fired {
@@ -16,10 +18,14 @@ export interface Fired {
 }
 
 export interface StepDeps {
-  cues(): readonly Cue[]
-  selectedId(): string | null
-  /** O `selectCue` do controlador (pré-arma). */
-  select(id: string | null): void
+  /** As linhas da lista, na ordem do roteiro (lista que não existe mais: nenhuma). */
+  cues(listId: string): readonly Cue[]
+  /** Uma linha de qualquer lista (o alvo de um Volume não depende de posição). */
+  findCue(id: string): Cue | undefined
+  /** A próxima da lista. */
+  selectedId(listId: string): string | null
+  /** O `selectCue` do controlador (pré-arma só a da aba aberta). */
+  select(listId: string, id: string | null): void
   /** Passa por `effective()`; `overlap` = entra por cima, sem a transição da faixa. */
   playMusic(cue: Cue, overlap: boolean): string | null
   liveChannels(): readonly ChannelInfo[]
@@ -28,8 +34,8 @@ export interface StepDeps {
   markDone(ids: readonly string[]): void
   /** ms, performance.now */
   now(): number
-  /** O TOCAR automático no fim da Esperar (com a trava; nunca o `go()`). `false` = a de baixo não tocou. */
-  autoFire(): boolean
+  /** O TOCAR automático no fim da Esperar da lista (com a trava; nunca o `go()`). `false` = a de baixo não tocou. */
+  autoFire(listId: string): boolean
   /** A espera pendente mudou (`null` = nenhuma). */
   publish(view: PendingWaitView | null): void
 }
@@ -60,34 +66,35 @@ export class StepRunner {
     this.deps = deps
   }
 
-  /** TOCAR na linha `index`: executa e anda a seleção. `false` = nada tocou. */
-  fireLine(index: number): boolean {
-    // TOCAR adianta: a espera pendente acaba antes de qualquer coisa.
-    this.clearWait()
-    const cue = this.deps.cues()[index]
+  /** TOCAR na linha `index` da lista: executa e anda a seleção dela. `false` = nada tocou. */
+  fireLine(listId: string, index: number): boolean {
+    // TOCAR adianta: a espera pendente da lista acaba antes de qualquer coisa (a de outra lista segue).
+    this.clearWaitOf(listId)
+    const cues = this.deps.cues(listId)
+    const cue = cues[index]
     if (!cue) return false
     switch (cue.step?.kind) {
       case 'volume': {
-        this.advanceAfter(index, this.runVolume(cue, cue.step))
+        this.advanceAfter(listId, index, this.runVolume(cue, cue.step))
         return true
       }
       case 'group': {
-        const members = groupMembers(this.deps.cues(), index)
-        const fired = this.runGroup(cue, members)
+        const members = groupMembers(cues, index)
+        const fired = this.runGroup(listId, cue, members)
         // O motor recusou todas as músicas (e nenhum Volume rodou): como a música recusada, não anda.
         if (fired === null) return false
         // Sem linhas, anda uma linha só; com elas, vai para a de depois do grupo.
-        this.advanceAfter(members.length > 0 ? members[members.length - 1] : index, fired)
+        this.advanceAfter(listId, members.length > 0 ? members[members.length - 1] : index, fired)
         return members.length > 0
       }
       case 'wait': {
         // TOCAR na própria Esperar: conta já e toca a de baixo no fim.
-        const above = this.deps.cues()[index - 1]
-        this.arm(index, { channels: [], busyUntil: 0, name: above?.name ?? cue.name }, true)
+        const above = cues[index - 1]
+        this.arm(listId, index, { channels: [], busyUntil: 0, name: above?.name ?? cue.name }, true)
         return false
       }
       default:
-        return this.fireMusic(index, cue)
+        return this.fireMusic(listId, index, cue)
     }
   }
 
@@ -95,9 +102,9 @@ export class StepRunner {
    * A linha `index` já foi disparada na sequência (TOCAR, emenda ou espera): a seleção vai para a de
    * baixo. Se ela for uma Esperar (ou várias seguidas), a seleção pula a cadeia e a espera fica armada.
    */
-  advanceAfter(index: number, fired: Fired): void {
-    this.clearWait()
-    this.arm(index + 1, fired, false)
+  advanceAfter(listId: string, index: number, fired: Fired): void {
+    this.clearWaitOf(listId)
+    this.arm(listId, index + 1, fired, false)
   }
 
   /** O motor avisou o fim de um disparo. Cortado por um comando: cancela; sozinho: sai da espera. */
@@ -112,14 +119,15 @@ export class StepRunner {
     if (wait.view.phase === 'end') this.checkEnd()
   }
 
-  /** Outra linha selecionada: a espera cancela (o próprio alvo, não). */
-  selectionChanged(id: string | null): void {
-    if (this.wait && id !== this.wait.view.targetId) this.clearWait()
+  /** Outra linha selecionada na lista: a espera dela cancela (o próprio alvo, não). A de outra lista segue. */
+  selectionChanged(listId: string, id: string | null): void {
+    if (this.wait?.view.listId === listId && id !== this.wait.view.targetId) this.clearWait()
   }
 
   /**
    * O roteiro mudou: se a cadeia de Esperar ou o alvo saíram do lugar, a espera cancela na hora, com
-   * aviso. Assim a tela nunca mostra "Toca sozinha" para uma espera que não vai tocar.
+   * aviso. Assim a tela nunca mostra "Toca sozinha" para uma espera que não vai tocar. A lista excluída
+   * não tem mais linhas: a espera dela cancela.
    */
   cuesChanged(): void {
     if (!this.wait || this.inPlace(this.wait.view)) return
@@ -137,21 +145,22 @@ export class StepRunner {
   }
 
   /** ▶ de um Volume ou de um Tocar juntas: executa sem mexer na seleção. */
-  runNow(cueId: string): void {
-    const cues = this.deps.cues()
+  runNow(listId: string, cueId: string): void {
+    const cues = this.deps.cues(listId)
     const index = cues.findIndex((c) => c.id === cueId)
     const cue = cues[index]
     if (cue?.step?.kind === 'volume') this.runVolume(cue, cue.step)
-    else if (cue?.step?.kind === 'group') this.runGroup(cue, groupMembers(cues, index))
+    else if (cue?.step?.kind === 'group') this.runGroup(listId, cue, groupMembers(cues, index))
   }
 
   /**
    * Arma a cadeia de Esperar que começa em `start`; o alvo é a linha depois dela. Primeiro seleciona o
    * alvo e só depois cria a espera: assim a troca de seleção não cancela a espera nova.
    * `countNow` = conta já (TOCAR na própria Esperar); senão vale o "contar a partir de" da primeira.
+   * Há uma espera por vez: a nova toma o lugar da de outra lista.
    */
-  private arm(start: number, fired: Fired, countNow: boolean): void {
-    const cues = this.deps.cues()
+  private arm(listId: string, start: number, fired: Fired, countNow: boolean): void {
+    const cues = this.deps.cues(listId)
     const waits: Array<{ id: string; step: WaitStep }> = []
     for (let i = start; cues[i]?.step?.kind === 'wait'; i++) {
       waits.push({ id: cues[i].id, step: cues[i].step as WaitStep })
@@ -159,13 +168,15 @@ export class StepRunner {
     const target = cues[start + waits.length]
     // TOCAR na própria Esperar da última linha: não faz nada (a seleção fica onde está).
     if (countNow && !target) return
-    this.deps.select(target?.id ?? null)
+    this.deps.select(listId, target?.id ?? null)
     if (waits.length === 0 || !target) return
+    this.clearWait()
     // Só os disparos que ainda vão acabar: nenhum = a linha de cima já acabou (ou não tocou).
     const alive = new Set(this.deps.liveChannels().filter((ch) => NOT_ENDED.has(ch.status)).map((ch) => ch.id))
     const fromStart = countNow || waits[0].step.from === 'start'
     this.wait = {
       view: {
+        listId,
         waitIds: waits.map((w) => w.id),
         targetId: target.id,
         phase: 'end',
@@ -206,19 +217,24 @@ export class StepRunner {
   private finish(): void {
     const wait = this.wait
     if (!wait) return
-    const ok = this.deps.selectedId() === wait.view.targetId && this.inPlace(wait.view)
+    const ok = this.deps.selectedId(wait.view.listId) === wait.view.targetId && this.inPlace(wait.view)
     this.clearWait()
     if (!ok) return
     // As Esperar só ficam Feitas se a de baixo tocou de fato.
-    if (this.deps.autoFire()) this.deps.markDone(wait.view.waitIds)
+    if (this.deps.autoFire(wait.view.listId)) this.deps.markDone(wait.view.waitIds)
   }
 
   /** As Esperar da cadeia ainda em sequência no roteiro, com o alvo logo abaixo delas. */
   private inPlace(view: PendingWaitView): boolean {
-    const cues = this.deps.cues()
+    const cues = this.deps.cues(view.listId)
     const start = cues.findIndex((c) => c.id === view.waitIds[0])
     if (start < 0) return false
     return [...view.waitIds, view.targetId].every((id, k) => cues[start + k]?.id === id)
+  }
+
+  /** Acaba a espera só se ela for da lista. */
+  private clearWaitOf(listId: string): void {
+    if (this.wait?.view.listId === listId) this.clearWait()
   }
 
   private clearWait(): void {
@@ -228,15 +244,15 @@ export class StepRunner {
     this.deps.publish(null)
   }
 
-  private fireMusic(index: number, cue: Cue): boolean {
+  private fireMusic(listId: string, index: number, cue: Cue): boolean {
     if (!cue.assetId) {
       this.deps.notice('warning', skippedText(cue), cue.id)
-      this.advanceAfter(index, this.nothing(cue))
+      this.advanceAfter(listId, index, this.nothing(cue))
       return false
     }
     const channel = this.deps.playMusic(cue, false)
     if (channel === null) return false
-    this.advanceAfter(index, { channels: [channel], busyUntil: this.deps.now(), name: cue.name })
+    this.advanceAfter(listId, index, { channels: [channel], busyUntil: this.deps.now(), name: cue.name })
     return true
   }
 
@@ -251,7 +267,7 @@ export class StepRunner {
    */
   private runVolume(cue: Cue, step: VolumeStep, own: readonly string[] = []): Fired {
     const fired: Fired = { channels: [], busyUntil: this.deps.now() + step.seconds * 1000, name: cue.name }
-    const target = step.target === null ? null : this.deps.cues().find((c) => c.id === step.target)
+    const target = step.target === null ? null : this.deps.findCue(step.target)
     if (target !== null && (!target || isStep(target))) {
       // Não fez nada: avisa e não fica Feito.
       this.deps.notice('warning', 'O passo Volume não tem música: ela foi apagada do roteiro', cue.id)
@@ -278,7 +294,7 @@ export class StepRunner {
    * Se a primeira for recusada pelo motor, a seguinte que tocar é quem usa a transição dela.
    * `null` = tentou tocar música, o motor recusou todas e nenhum Volume rodou (nada é marcado Feito).
    */
-  private runGroup(head: Cue, members: readonly number[]): Fired | null {
+  private runGroup(listId: string, head: Cue, members: readonly number[]): Fired | null {
     const fired = { channels: [] as string[], busyUntil: this.deps.now(), name: head.name }
     if (members.length === 0) {
       this.deps.notice('warning', 'Tocar juntas sem linhas abaixo: nada tocou', head.id)
@@ -287,7 +303,7 @@ export class StepRunner {
     let tried = false
     let ranVolume = false
     for (const index of members) {
-      const cue = this.deps.cues()[index]
+      const cue = this.deps.cues(listId)[index]
       if (!cue) continue
       if (cue.step?.kind === 'volume') {
         ranVolume = true

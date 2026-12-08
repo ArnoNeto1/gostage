@@ -2,6 +2,8 @@ import { create } from 'zustand'
 
 /** A Esperar armada, como a tela mostra: quem escreve é o executor dos passos; a tela só lê. */
 export interface PendingWaitView {
+  /** A lista da espera (ela segue contando com outra aba aberta). */
+  listId: string
   /** A Esperar (ou as seguidas). */
   waitIds: readonly string[]
   /** A linha que toca sozinha. */

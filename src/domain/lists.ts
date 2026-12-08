@@ -1,4 +1,5 @@
 import { newId } from '../lib/ids'
+import { isStep } from './steps'
 import type { Cue, CueList, Project, ProjectSettings } from './types'
 
 // Listas do evento (abas do roteiro). As faixas ficam todas em `Project.cues`, em ordem; cada uma diz
@@ -84,6 +85,24 @@ export function firstListId(project: Pick<Project, 'lists'>): string {
 /** A lista da faixa; lista desconhecida = a primeira. */
 export function listOf(project: Pick<Project, 'lists'>, cue: Pick<Cue, 'listId'>): CueList | undefined {
   return project.lists.find((l) => l.id === cue.listId) ?? project.lists[0]
+}
+
+/** "Recomeçar do início ao terminar" só vale com a sequência da lista ligada. */
+export function loopsBack(list: Pick<CueList, 'sequenceFollow' | 'loop'> | undefined): boolean {
+  return list !== undefined && list.sequenceFollow && list.loop
+}
+
+/**
+ * Para onde vai a emenda da linha `index` de uma lista (`cues` = as linhas dela): a linha de baixo; na
+ * última linha, com o recomeçar (`loop`), a primeira música com áudio da lista, pulando passos (lista de
+ * uma faixa: ela mesma), com `wrap`. `null` = não há para onde emendar.
+ */
+export function followTarget(cues: readonly Cue[], index: number, loop: boolean): { index: number; wrap: boolean } | null {
+  if (index < 0 || index >= cues.length) return null
+  if (index + 1 < cues.length) return { index: index + 1, wrap: false }
+  if (!loop) return null
+  const first = cues.findIndex((c) => !isStep(c) && Boolean(c.assetId))
+  return first < 0 ? null : { index: first, wrap: true }
 }
 
 /** Os campos da sequência de uma lista, para espelhar nos ajustes do evento. */

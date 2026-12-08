@@ -9,9 +9,10 @@ import { useRhythmQueue } from '../services/rhythmQueue'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
+import { followStepOf } from './follow'
 
 // Planos do "Emendar inteligente" das faixas que estão tocando: para cada canal ativo, refaz o plano da
-// troca com a próxima do roteiro e entrega ao motor só quando ele muda. Roda só em eventos discretos
+// troca com a próxima da lista da faixa (a mesma da emenda, com o recomeçar) e entrega ao motor só quando ele muda. Roda só em eventos discretos
 // (canais, seleção, roteiro, áudios, fila de ritmo), nunca por frame.
 
 /** Planos entregues ao motor: id do canal → plano (a barra do canal mostra onde a troca começa). */
@@ -53,16 +54,16 @@ const samePlan = (a: FollowPlan | null, b: FollowPlan | null): boolean =>
  */
 function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTiming>): FollowPlan | null {
   const project = useProjectStore.getState()
-  const cues = project.project?.cues ?? []
-  const index = cues.findIndex((c) => c.id === channel.cueId)
-  const a = cues[index]
   const lists = project.project?.lists
-  const b = index >= 0 ? cues[index + 1] : undefined
-  if (!a || !b || !lists) return null
+  // A próxima guardada da lista da faixa (sem ela, a emenda não entra e não há plano).
+  const step = followStepOf(project.project, channel.cueId)
+  if (!step || !lists) return null
+  const a = step.cues[step.index]
+  const b = step.next
   const follow = effectiveFollow(a, lists)
   // "Repetir" do canal (além do da faixa): em loop o motor não emenda, então não há plano.
   if (channel.loop || !follow.autoFollow || !follow.smartFollow || a.loop || a.tag === 'hino') return null
-  if (!b.assetId || useUiStore.getState().selectedCueId !== b.id) return null
+  if (!b.assetId) return null
   if (!AudioEngine.get().readChannelTiming(channel.id, timing)) return null
   const { regionStart, regionEnd } = timing
   if (!Number.isFinite(regionStart) || !Number.isFinite(regionEnd) || regionEnd <= regionStart) return null
@@ -144,6 +145,8 @@ function snapshot(): unknown[] {
   return [
     channelsKey(),
     useUiStore.getState().selectedCueId,
+    // A próxima das outras listas: a emenda de uma lista fora da aba também tem plano.
+    useUiStore.getState().listSelection,
     project.project?.cues,
     // Só o que do evento muda a emenda efetiva: as listas (o Geral, como o fader mestre, fica de fora).
     project.project?.lists,

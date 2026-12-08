@@ -1,37 +1,46 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
-import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
-import { effectiveFollow, withEffectiveFollow } from '../domain/sequence'
-import { isStep } from '../domain/steps'
+import { cuesOf } from '../domain/lists'
+import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
+import { selectedIn, useUiStore } from '../store/uiStore'
 import { useStepStore } from '../store/stepStore'
-import { useUiStore } from '../store/uiStore'
+import { createFollow } from './follow'
 import { padSlotOf, type KeyAction } from './hotkeys'
+import { startSelectionSync as startListSelectionSync } from './listSelection'
 import { topLowerButton } from './lowerText'
 import { planMarkedPlay } from './markedPlay'
 import { recordPadPlay } from './playLog'
-import { firstMusicOf, StepRunner, type Fired } from './stepRunner'
+import { firstMusicOf, StepRunner } from './stepRunner'
 import { latestRepeating } from './vampLive'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
 
 const engine = (): AudioEngine => AudioEngine.get()
-const currentCues = (): readonly Cue[] => useProjectStore.getState().project?.cues ?? []
+const project = () => useProjectStore.getState().project
+/** As linhas de uma lista, na ordem do roteiro. */
+const cuesIn = (listId: string): readonly Cue[] => {
+  const p = project()
+  return p ? cuesOf(p, listId) : []
+}
+const activeListId = (): string => useUiStore.getState().activeListId
+const selectedOf = (listId: string): string | null => selectedIn(useUiStore.getState(), listId)
 
-/** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave do evento está ligada. */
+/** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave da lista está ligada. */
 function effective(cue: Cue): Cue {
-  const lists = useProjectStore.getState().project?.lists
+  const lists = project()?.lists
   return lists ? withEffectiveFollow(cue, lists) : cue
 }
 
-/** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas) e as Esperar. */
+/** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas) e as Esperar, lista por lista. */
 const steps = new StepRunner({
-  cues: currentCues,
-  selectedId: () => useUiStore.getState().selectedCueId,
-  select: (id) => selectCue(id),
+  cues: cuesIn,
+  findCue: (id) => project()?.cues.find((c) => c.id === id),
+  selectedId: selectedOf,
+  select: (listId, id) => selectCue(id, listId),
   // Quem entra por cima no Tocar juntas não usa a transição dela (não derruba o próprio grupo).
   playMusic: (cue, overlap) => engine().playCue(effective(overlap ? { ...cue, transition: 'overlap' } : cue)),
   liveChannels: () => engine().liveChannels(),
@@ -39,36 +48,64 @@ const steps = new StepRunner({
   notice: (level, message, refId) => engine().notice(level, 'cue', message, refId),
   markDone: (ids) => usePlaybackStore.getState().markPlayed(ids),
   now: () => performance.now(),
-  autoFire: () => autoFire(),
+  autoFire: (listId) => autoFire(listId),
   publish: (view) => useStepStore.getState().setPending(view),
 })
 
-/** O que um disparo da sequência deixou soando (para quem vem depois dele). */
-const firedNow = (name: string, channelId: string | null): Fired => ({
-  channels: channelId === null ? [] : [channelId],
-  busyUntil: performance.now(),
-  name,
-})
-
-/** GO tem trava própria: dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
+/** GO tem trava própria (uma só, para todas as listas): dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
 const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
 /** Quem gastou a trava por último foi um TOCAR que só saiu da repetição do trecho (não tocou nada). */
 let guardSpentByExit = false
 
 /**
- * Seleciona o alvo do próximo GO e já pré-carrega o áudio dele no motor. Num Tocar juntas, a 1ª música
- * com áudio do grupo; Volume e Esperar não têm o que pré-carregar.
+ * Trava de um TOCAR automático (emenda, fim da Esperar): se quem gastou a trava foi um TOCAR que só saiu
+ * da repetição do trecho, passa e renova a trava. `false` = barrado.
  */
-export function selectCue(id: string | null): void {
-  const list = currentCues()
+function takeAutoGuard(): boolean {
+  if (!goGuard('go')) {
+    if (!guardSpentByExit) return false
+    goGuard.mark('go')
+  }
+  guardSpentByExit = false
+  return true
+}
+
+/** A emenda automática, dentro da lista da faixa que sai (ver follow.ts). */
+export const { followNext, followCommitted, startAutoFollow } = createFollow({
+  steps,
+  takeGuard: takeAutoGuard,
+  spendGuard: () => {
+    goGuard('go')
+    guardSpentByExit = false
+  },
+  effective,
+})
+
+/**
+ * Seleciona a próxima de uma lista (da aba aberta, sem `listId`). Só na aba aberta pré-carrega o áudio
+ * no motor: num Tocar juntas, a 1ª música com áudio do grupo; Volume e Esperar não têm o que pré-carregar.
+ */
+export function selectCue(id: string | null, listId: string = activeListId()): void {
+  const list = cuesIn(listId)
   const index = id === null ? -1 : list.findIndex((c) => c.id === id)
+  useUiStore.getState().selectCue(index >= 0 ? list[index].id : null, listId)
+  if (listId !== activeListId()) return
   const music = firstMusicOf(list, index)
-  useUiStore.getState().selectCue(index >= 0 ? list[index].id : null)
   engine().armCue(music ? effective(music) : null)
 }
 
+/**
+ * Abre a aba de uma lista: o TOCAR passa a disparar a próxima dela. No motor, só arma essa próxima; o
+ * que toca segue tocando, e a espera de outra lista segue contando.
+ */
+export function setActiveList(id: string): void {
+  if (!project()?.lists.some((l) => l.id === id)) return
+  useUiStore.getState().setActiveList(id)
+  selectCue(useUiStore.getState().selectedCueId)
+}
+
 export function selectRelative(delta: 1 | -1): void {
-  const list = currentCues()
+  const list = cuesIn(activeListId())
   if (list.length === 0) return
   const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   const target = index < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, index + delta))
@@ -76,7 +113,7 @@ export function selectRelative(delta: 1 | -1): void {
 }
 
 /**
- * GO: dispara a cue selecionada e avança a seleção para a próxima (`null` no fim do roteiro).
+ * GO: dispara a próxima da aba aberta e avança a seleção dela (`null` no fim da lista).
  * Cue sem áudio é pulada com aviso, para o evento não travar nela.
  * Com uma faixa repetindo um trecho, o TOCAR só sai da repetição (da mais recente), sem tocar nem mudar a
  * seleção; o seguinte toca a próxima. Só conta a que se ouve: pausada, ou muda ou pausada pelo Abaixar, ela segue
@@ -91,69 +128,23 @@ export function go(): boolean {
     engine().exitVamp(repeating.id)
     return true
   }
-  const index = currentCues().findIndex((c) => c.id === useUiStore.getState().selectedCueId)
+  const listId = activeListId()
+  const index = cuesIn(listId).findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   if (index < 0) return false
-  return steps.fireLine(index)
+  return steps.fireLine(listId, index)
 }
 
-/**
- * "Emendar na próxima": perto do fim de uma faixa com a opção ligada, o motor avisa e a faixa
- * seguinte do roteiro entra sozinha, em transição cruzada. É um TOCAR automático, com as mesmas
- * travas: só vale se a seguinte ainda for a selecionada (o operador não mudou o plano) e respeita
- * a trava de toque duplo (TOCAR apertado junto com a emenda não pula duas faixas).
- * O plano da troca inteligente só vale para a faixa para quem foi feito: se a próxima mudou depois
- * dele, a próxima de agora entra sem plano, na duração avisada.
- * Plano alinhado (na batida, corte na batida): a seleção NÃO anda aqui — armar outra cue cancelaria a
- * troca pendente e a trava de toque duplo ficaria presa antes da hora. Quem anda é `followCommitted`,
- * quando o motor confirma o compromisso.
- * Se quem gastou a trava foi um TOCAR que só saiu da repetição do trecho, a emenda passa (senão a faixa
- * acabaria em silêncio) e renova a trava: um TOCAR logo depois dela continua barrado.
- */
-export function followNext(fromCueId: string, fromChannelId: string, due: FollowDue): boolean {
-  const list = currentCues()
-  const index = list.findIndex((c) => c.id === fromCueId)
-  const next = index >= 0 ? list[index + 1] : undefined
-  if (!next || useUiStore.getState().selectedCueId !== next.id) return false
-  // Um passo logo abaixo não entra pela emenda: ele espera o TOCAR.
-  if (isStep(next)) return false
-  // A emenda vale pelo ajuste de agora: "Desligar sequência" (ou desligar a emenda da faixa) com ela
-  // tocando cancela a emenda dela, embora o motor tenha guardado o ajuste de quando ela começou.
-  const lists = useProjectStore.getState().project?.lists
-  if (lists && !effectiveFollow(list[index], lists).autoFollow) return false
-  const plan = due.plan?.nextCueId === next.id ? due.plan : null
-  if (plan && isAlignedPlan(plan) && next.assetId) {
-    return engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
-  }
-  if (!goGuard('go')) {
-    if (!guardSpentByExit) return false
-    goGuard.mark('go')
-  }
-  guardSpentByExit = false
-  if (!next.assetId) {
-    engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
-    steps.advanceAfter(index + 1, firedNow(next.name, null))
+/** Fim da Esperar: TOCAR automático no alvo da lista dela, com a trava (a saída da repetição passa, como na
+ * emenda; outro disparo no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho
+ * em vez de tocar. Vale com outra aba aberta. */
+function autoFire(listId: string): boolean {
+  if (!takeAutoGuard()) {
+    // A espera já acabou no runner: só avisa que a de baixo não tocou.
+    engine().notice('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
     return false
   }
-  const channel = engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan })
-  if (channel === null) return false
-  steps.advanceAfter(index + 1, firedNow(next.name, channel))
-  return true
-}
-
-/** Fim da Esperar: TOCAR automático no alvo, com a trava (a saída da repetição passa, como na emenda; outro
- * disparo no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho em vez de tocar. */
-function autoFire(): boolean {
-  if (!goGuard('go')) {
-    if (!guardSpentByExit) {
-      // A espera já acabou no runner: só avisa que a de baixo não tocou.
-      engine().notice('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
-      return false
-    }
-    goGuard.mark('go')
-  }
-  guardSpentByExit = false
-  const index = currentCues().findIndex((c) => c.id === useUiStore.getState().selectedCueId)
-  return index >= 0 && steps.fireLine(index)
+  const index = cuesIn(listId).findIndex((c) => c.id === selectedOf(listId))
+  return index >= 0 && steps.fireLine(listId, index)
 }
 
 /** O Cancelar da Esperar pendente: nada toca sozinho e a seleção fica onde está. */
@@ -163,47 +154,24 @@ export const cancelWait = (): void => steps.cancel()
 export function startSteps(): () => void {
   engine().setChannelEndHandler((_cueId, channelId, cut) => steps.channelEnded(channelId, cut))
   const offUi = useUiStore.subscribe((state, prev) => {
-    if (state.selectedCueId !== prev.selectedCueId) steps.selectionChanged(state.selectedCueId)
+    if (state.selectedCueId === prev.selectedCueId && state.listSelection === prev.listSelection) return
+    // Trocar de aba não muda a próxima de nenhuma lista: nada cancela.
+    const ids = new Set([...Object.keys(state.listSelection), ...Object.keys(prev.listSelection), state.activeListId, prev.activeListId])
+    for (const id of ids) {
+      const now = selectedIn(state, id)
+      if (now !== selectedIn(prev, id)) steps.selectionChanged(id, now)
+    }
   })
   const offProject = useProjectStore.subscribe((state, prev) => {
     if (state.project?.id !== prev.project?.id) steps.cancel()
-    else if (state.project?.cues !== prev.project?.cues) steps.cuesChanged()
+    // Lista excluída: as linhas dela somem e a espera dela cancela.
+    else if (state.project?.cues !== prev.project?.cues || state.project?.lists !== prev.project?.lists) steps.cuesChanged()
   })
   return () => {
     engine().setChannelEndHandler(null)
     offUi()
     offProject()
     steps.dispose()
-  }
-}
-
-/**
- * Compromisso da troca alinhada: a próxima (`cueId`) vai soar em instantes. Agora a seleção anda para
- * a seguinte (`null` no fim do roteiro), com a trava de toque duplo — se o operador já escolheu outra
- * cue, nada muda. O motor já confirmou: a trava é consumida, mas não segura a seleção (ocupada, a
- * seleção ficaria em uma faixa que já toca, e o próximo TOCAR a repetiria).
- */
-export function followCommitted(cueId: string): void {
-  goGuard('go')
-  guardSpentByExit = false
-  if (useUiStore.getState().selectedCueId !== cueId) return
-  const list = currentCues()
-  const index = list.findIndex((c) => c.id === cueId)
-  if (index < 0) return
-  // O canal confirmado: o último desta cue entre os vivos (a próxima escondida já apareceu).
-  const channel = engine().liveChannels().filter((ch) => ch.cueId === cueId).at(-1)
-  steps.advanceAfter(index, firedNow(list[index].name, channel?.id ?? null))
-}
-
-/** Liga a emenda automática do motor ao roteiro. Retorna a função que desliga. */
-export function startAutoFollow(): () => void {
-  engine().setFollowHandler((cueId, channelId, due) => {
-    followNext(cueId, channelId, due)
-  })
-  engine().setFollowCommitHandler(followCommitted)
-  return () => {
-    engine().setFollowHandler(null)
-    engine().setFollowCommitHandler(null)
   }
 }
 
@@ -214,17 +182,18 @@ export function playNow(cue: Cue): void {
 
 /** ▶ de um Volume ou de um Tocar juntas: executa o passo fora da sequência, sem mexer na seleção. */
 export function playStepNow(cueId: string): void {
-  steps.runNow(cueId)
+  const cue = project()?.cues.find((c) => c.id === cueId)
+  if (cue) steps.runNow(cue.listId, cueId)
 }
 
 /**
- * "Tocar juntas": dispara as faixas marcadas no mesmo instante (regras em `planMarkedPlay`). Avisa as
+ * "Tocar juntas": dispara as faixas marcadas da aba aberta no mesmo instante (regras em `planMarkedPlay`). Avisa as
  * sem áudio, pula a próxima do TOCAR se ela era do grupo e limpa as marcas, para um segundo toque não
  * repetir o grupo. Com menos de duas marcadas, nada muda.
  */
 export function playMarked(): boolean {
   const ui = useUiStore.getState()
-  const plan = planMarkedPlay(currentCues(), new Set(ui.markedCueIds), ui.selectedCueId)
+  const plan = planMarkedPlay(cuesIn(ui.activeListId), new Set(ui.markedCueIds), ui.selectedCueId)
   if (plan.play.length === 0 && plan.skipped.length === 0) return false
   // Mesma trava do TOCAR: um Espaço (ou o passador) logo depois não dispara a próxima por cima do
   // grupo, e o grupo não sai por cima de um TOCAR recém-apertado. Na trava, as marcas ficam.
@@ -355,46 +324,5 @@ export function dispatchKeyAction(action: KeyAction): void {
   }
 }
 
-/**
- * Mantém a seleção válida e a próxima cue pré-armada:
- * evento aberto → seleciona a 1ª cue; cue selecionada apagada → a que ocupou o lugar dela;
- * trim/arquivo da selecionada mudou → re-arma; motor ligou → arma.
- */
-export function startSelectionSync(): () => void {
-  let lastCues: readonly Cue[] = currentCues()
-
-  const sync = (): void => {
-    const list = currentCues()
-    const selected = useUiStore.getState().selectedCueId
-    if (selected === null) {
-      if (lastCues.length === 0 && list.length > 0) selectCue(list[0].id)
-    } else if (!list.some((c) => c.id === selected)) {
-      const oldIndex = lastCues.findIndex((c) => c.id === selected)
-      const fallback = list.length > 0 ? list[Math.min(Math.max(oldIndex, 0), list.length - 1)] : null
-      selectCue(fallback ? fallback.id : null)
-    } else {
-      selectCue(selected) // armCue ignora se nada relevante mudou
-    }
-    lastCues = list
-  }
-
-  const offProject = useProjectStore.subscribe((state, prev) => {
-    if (state.project?.id !== prev.project?.id) {
-      lastCues = currentCues()
-      selectCue(lastCues.length > 0 ? lastCues[0].id : null)
-      // As marcas do "Tocar juntas" são só da tela: não atravessam a troca de evento.
-      useUiStore.getState().clearMarked()
-      return
-    }
-    if (state.project?.cues !== prev.project?.cues) sync()
-  })
-  const offPlayback = usePlaybackStore.subscribe((state, prev) => {
-    if (state.engine.ready && !prev.engine.ready) selectCue(useUiStore.getState().selectedCueId)
-  })
-  if (lastCues.length > 0 && useUiStore.getState().selectedCueId === null) selectCue(lastCues[0].id)
-
-  return () => {
-    offProject()
-    offPlayback()
-  }
-}
+/** Mantém válida a próxima de cada lista e pré-armada a da aba aberta (ver listSelection.ts). */
+export const startSelectionSync = (): (() => void) => startListSelectionSync({ selectCue, setActiveList })

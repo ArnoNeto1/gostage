@@ -5,6 +5,7 @@ import type { PendingWaitView } from '../src/store/stepStore'
 // Textos da espera à vista (Esperar e a linha que toca sozinha) e a legenda do TOCAR com passo.
 
 const counting = (fireAt: number): PendingWaitView => ({
+  listId: 'principal',
   waitIds: ['w'],
   targetId: 't',
   phase: 'count',
@@ -12,7 +13,7 @@ const counting = (fireAt: number): PendingWaitView => ({
   seconds: 5,
   aboveName: 'Hino',
 })
-const ending: PendingWaitView = { waitIds: ['w'], targetId: 't', phase: 'end', fireAt: null, seconds: 5, aboveName: 'Hino' }
+const ending: PendingWaitView = { listId: 'principal', waitIds: ['w'], targetId: 't', phase: 'end', fireAt: null, seconds: 5, aboveName: 'Hino' }
 
 describe('textos da espera pendente', () => {
   it('waitTargetText: contando com 2,1 s faltando = "Toca sozinha em 3 s"; fase end = "Toca 5 s depois que «Hino» acabar"', () => {

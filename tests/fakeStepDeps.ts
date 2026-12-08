@@ -2,9 +2,14 @@ import type { StepDeps } from '../src/app/stepRunner'
 import type { PendingWaitView } from '../src/store/stepStore'
 import type { ChannelInfo, ChannelStatus } from '../src/audio/types'
 import { createCue } from '../src/domain/defaults'
+import { DEFAULT_LIST_ID } from '../src/domain/lists'
 import type { Cue, CueStep } from '../src/domain/types'
 
 // Dublês do runner (tests/stepRunner*.test.ts): sem motor nem stores; gravam as chamadas e o relógio é manual.
+// Uma lista só (a `L`): `list` são as linhas dela e `selected`, a próxima dela.
+
+/** A lista das linhas dos dublês. */
+export const L = DEFAULT_LIST_ID
 
 export const step = (id: string, s: CueStep): Cue => createCue({ id, name: id, step: s, assetId: null })
 export const music = (id: string, name: string, extra: Partial<Cue> = {}): Cue => createCue({ id, name, assetId: 'x', ...extra })
@@ -44,9 +49,10 @@ export function fake(): Fake {
     autoFired: 0,
     autoFireOk: true,
     view: null,
-    cues: () => f.list,
+    cues: (listId) => f.list.filter((c) => c.listId === listId),
+    findCue: (id) => f.list.find((c) => c.id === id),
     selectedId: () => f.selected,
-    select: (id) => {
+    select: (_listId, id) => {
       f.selected = id
     },
     playMusic: (cue, overlap) => {

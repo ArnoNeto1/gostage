@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StepRunner } from '../src/app/stepRunner'
 import { createCue } from '../src/domain/defaults'
 import type { Cue } from '../src/domain/types'
-import { channel, fake, music, step, type Fake } from './fakeStepDeps'
+import { channel, fake, L, music, step, type Fake } from './fakeStepDeps'
 
 // O runner sem motor nem stores: a Esperar (contagem, cadeia, cancelamentos).
 
@@ -13,9 +13,9 @@ beforeEach(() => {
   f = fake()
   runner = new StepRunner(f)
   // Como no app: a troca de seleção chega ao runner (pelo store) na hora.
-  f.select = (id) => {
+  f.select = (listId, id) => {
     f.selected = id
-    runner.selectionChanged(id)
+    runner.selectionChanged(listId, id)
   }
 })
 
@@ -46,7 +46,7 @@ describe('Esperar', () => {
   it('Esperar do fim: conta quando o disparo de cima acaba sozinho; toca a de baixo em 5 s', () => {
     f.list = [music('a', 'A'), wait('w', 5), music('b', 'B')]
     f.selected = 'a'
-    expect(runner.fireLine(0)).toBe(true)
+    expect(runner.fireLine(L, 0)).toBe(true)
     vi.advanceTimersByTime(60_000) // a de cima ainda toca: nada conta
     expect(f.autoFired).toBe(0)
     ended('ch-a')
@@ -60,17 +60,17 @@ describe('Esperar', () => {
 
   it('seleção pula a Esperar; o painel mostra a fase end e depois count, com fireAt', () => {
     f.list = [music('a', 'A'), wait('w', 5), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.selected).toBe('b')
-    expect(f.view).toEqual({ waitIds: ['w'], targetId: 'b', phase: 'end', fireAt: null, seconds: 5, aboveName: 'A' })
+    expect(f.view).toEqual({ listId: L, waitIds: ['w'], targetId: 'b', phase: 'end', fireAt: null, seconds: 5, aboveName: 'A' })
     vi.advanceTimersByTime(1000)
     ended('ch-a')
-    expect(f.view).toEqual({ waitIds: ['w'], targetId: 'b', phase: 'count', fireAt: performance.now() + 5000, seconds: 5, aboveName: 'A' })
+    expect(f.view).toEqual({ listId: L, waitIds: ['w'], targetId: 'b', phase: 'count', fireAt: performance.now() + 5000, seconds: 5, aboveName: 'A' })
   })
 
   it('parar na mão (cut) cancela: nada toca e a seleção fica no alvo', () => {
     f.list = [music('a', 'A'), wait('w', 5), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     runner.channelEnded('outro', true) // um corte de quem a espera não depende não muda nada
     expect(f.view).not.toBeNull()
     ended('ch-a', true)
@@ -82,7 +82,7 @@ describe('Esperar', () => {
 
   it('Esperar do começo: cortar a de cima durante a contagem cancela; nada toca e a seleção fica', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     vi.advanceTimersByTime(2000)
     expect(f.view).toMatchObject({ phase: 'count' })
     ended('ch-a', true)
@@ -96,7 +96,7 @@ describe('Esperar', () => {
   it('a de baixo não tocou (trava): as Esperar não ficam Feitas', () => {
     f.list = [music('a', 'A'), wait('w1', 5, 'start'), wait('w2', 2), music('b', 'B')]
     f.autoFireOk = false
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     vi.advanceTimersByTime(7000)
     expect(f.autoFired).toBe(1)
     expect(f.done).not.toContain('w1')
@@ -106,7 +106,7 @@ describe('Esperar', () => {
 
   it('Esperar do começo: conta do disparo, mesmo com a de cima tocando', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.view).toMatchObject({ phase: 'count', fireAt: performance.now() + 5000 })
     vi.advanceTimersByTime(5000)
     expect(f.autoFired).toBe(1)
@@ -115,7 +115,7 @@ describe('Esperar', () => {
 
   it('linha de cima sem áudio (ou grupo sem nada que tocou): conta na hora', () => {
     f.list = [createCue({ id: 's', name: 'Sem', assetId: null }), wait('w', 5), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.view).toMatchObject({ phase: 'count', targetId: 'b' })
     vi.advanceTimersByTime(5000)
     expect(f.autoFired).toBe(1)
@@ -127,7 +127,7 @@ describe('Esperar', () => {
       wait('w2', 3),
       music('c', 'C'),
     ]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.selected).toBe('c')
     expect(f.view).toMatchObject({ phase: 'count', targetId: 'c' })
     vi.advanceTimersByTime(3000)
@@ -136,7 +136,7 @@ describe('Esperar', () => {
 
   it('Volume em cima: conta depois do tempo do Volume (3 s + 5 s)', () => {
     f.list = [step('v', { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true }), wait('w', 5), music('m', 'M')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     vi.advanceTimersByTime(2999)
     expect(f.view).toMatchObject({ phase: 'end', fireAt: null })
     vi.advanceTimersByTime(1)
@@ -156,7 +156,7 @@ describe('Esperar', () => {
       wait('w', 5),
       music('z', 'Z'),
     ]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.selected).toBe('z')
     expect(f.view).toMatchObject({ phase: 'end', aboveName: 'g' })
     vi.advanceTimersByTime(1000)
@@ -179,7 +179,7 @@ describe('Esperar', () => {
       wait('w', 5),
       music('z', 'Z'),
     ]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     vi.advanceTimersByTime(1000)
     ended('ch-a')
     expect(f.view).toMatchObject({ phase: 'end' })
@@ -191,7 +191,7 @@ describe('Esperar', () => {
 
   it('Esperas seguidas somam (5 s + 2 s = 7 s) e a seleção pula as duas', () => {
     f.list = [music('a', 'A'), wait('w1', 5, 'start'), wait('w2', 2), music('b', 'B')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.selected).toBe('b')
     expect(f.view).toMatchObject({ waitIds: ['w1', 'w2'], targetId: 'b', seconds: 7, phase: 'count' })
     vi.advanceTimersByTime(6999)
@@ -203,7 +203,7 @@ describe('Esperar', () => {
 
   it('Esperar na última linha: a seleção vai a null e nada fica pendente', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.selected).toBeNull()
     expect(f.view).toBeNull()
     vi.advanceTimersByTime(60_000)
@@ -213,7 +213,7 @@ describe('Esperar', () => {
   it('TOCAR na própria Esperar: conta já e toca a de baixo no fim', () => {
     f.list = [music('a', 'A'), wait('w', 5), music('b', 'B')]
     f.selected = 'w'
-    runner.fireLine(1)
+    runner.fireLine(L, 1)
     expect(f.selected).toBe('b')
     expect(f.view).toMatchObject({ waitIds: ['w'], targetId: 'b', phase: 'count', aboveName: 'A' })
     vi.advanceTimersByTime(5000)
@@ -223,7 +223,7 @@ describe('Esperar', () => {
   it('TOCAR na própria Esperar da última linha: não faz nada (a seleção fica, nada pendente)', () => {
     f.list = [music('a', 'A'), wait('w', 5)]
     f.selected = 'w'
-    expect(runner.fireLine(1)).toBe(false)
+    expect(runner.fireLine(L, 1)).toBe(false)
     expect(f.selected).toBe('w')
     expect(f.view).toBeNull()
     vi.advanceTimersByTime(60_000)
@@ -232,14 +232,14 @@ describe('Esperar', () => {
 
   it('outra seleção, cancel() e troca de evento cancelam; o timer não dispara depois', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B'), music('c', 'C')]
-    runner.fireLine(0)
-    f.select('b') // a mesma: segue
+    runner.fireLine(L, 0)
+    f.select(L, 'b') // a mesma: segue
     expect(f.view).not.toBeNull()
-    f.select('c')
+    f.select(L, 'c')
     expect(f.view).toBeNull()
     expect(f.selected).toBe('c')
 
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     expect(f.view).not.toBeNull()
     runner.cancel() // o Cancelar, e a troca de evento (o controlador chama o mesmo)
     expect(f.view).toBeNull()
@@ -250,9 +250,9 @@ describe('Esperar', () => {
 
   it('TOCAR adianta: tocar o alvo durante a espera acaba com ela', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B'), music('c', 'C')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     vi.advanceTimersByTime(2000)
-    runner.fireLine(2)
+    runner.fireLine(L, 2)
     expect(f.view).toBeNull()
     expect(f.selected).toBe('c')
     vi.advanceTimersByTime(60_000)
@@ -261,7 +261,7 @@ describe('Esperar', () => {
 
   it('alvo movido com a espera contando: no fim não toca nada', () => {
     f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B'), music('c', 'C')]
-    runner.fireLine(0)
+    runner.fireLine(L, 0)
     f.list = [f.list[0], f.list[1], f.list[3], f.list[2]] // a seleção segue em B, mas B saiu de baixo da Esperar
     vi.advanceTimersByTime(5000)
     expect(f.autoFired).toBe(0)
@@ -273,7 +273,7 @@ describe('Esperar', () => {
     const NOTICE: [string, string, string | undefined] = ['info', 'A espera foi cancelada: o roteiro mudou', undefined]
     const arm = (): void => {
       f.list = [music('a', 'A'), wait('w1', 5, 'start'), wait('w2', 2), music('b', 'B'), music('c', 'C')]
-      runner.fireLine(0)
+      runner.fireLine(L, 0)
       expect(f.view).not.toBeNull()
     }
     const expectCancelled = (): void => {

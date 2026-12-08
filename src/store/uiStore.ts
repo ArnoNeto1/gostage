@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { DEFAULT_LIST_ID } from '../domain/lists'
 import type { PadBank } from '../domain/types'
 import type { StorageStatus } from '../persistence/storage'
 
@@ -28,8 +29,15 @@ let toastSequence = 0
 
 /** Estado de interface (sem áudio e fora do arquivo do evento). */
 interface UiState {
-  /** Alvo do próximo GO; `null` = fim do roteiro. */
+  /** Alvo do próximo GO na aba aberta; `null` = fim da lista. Espelha `listSelection[activeListId]`. */
   selectedCueId: string | null
+  /** A lista da aba aberta (do momento: não vai para o arquivo). */
+  activeListId: string
+  /**
+   * A próxima de cada lista (`null` = fim da lista). Para a aba aberta, quem vale é `selectedCueId`
+   * (ver `selectedIn`).
+   */
+  listSelection: Readonly<Record<string, string | null>>
   editingCueId: string | null
   editingPadId: string | null
   dialog: DialogId | null
@@ -53,7 +61,14 @@ interface UiState {
   /** Abre uma janela de apoio (os editores e a biblioteca fecham). */
   openDialog(dialog: DialogId): void
   closeDialog(): void
-  selectCue(id: string | null): void
+  /** A próxima de uma lista (da aba aberta, sem `listId`). */
+  selectCue(id: string | null, listId?: string): void
+  /** Abre a aba da lista. As marcas do "Tocar juntas" são da aba: limpam. */
+  setActiveList(id: string): void
+  /** Evento novo: abre a aba `activeListId` e esquece a próxima de todas as listas. */
+  resetLists(activeListId: string): void
+  /** A lista saiu do evento: esquece a próxima dela. */
+  forgetList(id: string): void
   openEditor(cueId: string): void
   closeEditor(): void
   openPadEditor(padId: string): void
@@ -76,6 +91,8 @@ interface UiState {
 
 export const useUiStore = create<UiState>()((set, get) => ({
   selectedCueId: null,
+  activeListId: DEFAULT_LIST_ID,
+  listSelection: {},
   editingCueId: null,
   editingPadId: null,
   dialog: null,
@@ -91,8 +108,35 @@ export const useUiStore = create<UiState>()((set, get) => ({
   openDialog: (dialog) => set({ dialog, inputDialog: null, editingCueId: null, editingPadId: null, library: null }),
   openInputDialog: (inputDialog) => set({ dialog: 'input', inputDialog, editingCueId: null, editingPadId: null, library: null }),
   closeDialog: () => set({ dialog: null, inputDialog: null }),
-  selectCue: (selectedCueId) => {
-    if (get().selectedCueId !== selectedCueId) set({ selectedCueId })
+  selectCue: (id, listId) => {
+    const s = get()
+    const target = listId ?? s.activeListId
+    if (target === s.activeListId) {
+      if (s.selectedCueId !== id || s.listSelection[target] !== id) {
+        set({ selectedCueId: id, listSelection: { ...s.listSelection, [target]: id } })
+      }
+    } else if (s.listSelection[target] !== id) {
+      set({ listSelection: { ...s.listSelection, [target]: id } })
+    }
+  },
+  setActiveList: (id) => {
+    const s = get()
+    if (s.activeListId === id) return
+    set({
+      // A próxima da aba que fecha fica guardada (`selectedCueId` é quem vale para ela).
+      listSelection: { ...s.listSelection, [s.activeListId]: s.selectedCueId },
+      activeListId: id,
+      selectedCueId: s.listSelection[id] ?? null,
+      markedCueIds: s.markedCueIds.length > 0 ? [] : s.markedCueIds,
+    })
+  },
+  resetLists: (activeListId) => set({ activeListId, listSelection: {}, selectedCueId: null }),
+  forgetList: (id) => {
+    const s = get()
+    if (!(id in s.listSelection)) return
+    const listSelection = { ...s.listSelection }
+    delete listSelection[id]
+    set({ listSelection })
   },
   openEditor: (cueId) => set({ editingCueId: cueId, editingPadId: null, library: null }),
   closeEditor: () => set({ editingCueId: null }),
@@ -120,3 +164,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
     }),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }))
+
+/** A próxima de uma lista: a da aba aberta é `selectedCueId`; a das outras, a guardada (`null` = fim). */
+export function selectedIn(state: Pick<UiState, 'selectedCueId' | 'activeListId' | 'listSelection'>, listId: string): string | null {
+  return listId === state.activeListId ? state.selectedCueId : (state.listSelection[listId] ?? null)
+}
