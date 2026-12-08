@@ -5,6 +5,7 @@ import { ActivationOverlay } from './ActivationOverlay'
 import { ChecklistDialog } from './checklist/ChecklistDialog'
 import { TextButton } from './common/buttons'
 import { CueEditor } from './cues/CueEditor'
+import { StepEditor } from './cues/StepEditor'
 import { CueListPanel } from './cues/CueListPanel'
 import { SequenceDialog } from './cues/SequenceDialog'
 import { EcadDialog } from './ecad/EcadDialog'
@@ -52,6 +53,7 @@ export function AppShell() {
         </div>
       </main>
       <CueEditor />
+      <StepEditor />
       <PadEditor />
       {/* Depois do editor do efeito: a biblioteca abre por cima dele. */}
       <LibraryDialog />

@@ -119,3 +119,16 @@ export function stepLineText(cue: Cue & { step: CueStep }, cues: readonly Cue[])
   const when = step.seconds === 0 ? 'na hora' : `em ${secondsText(step.seconds)} s`
   return `Volume: ${who} → ${level} ${when}${stop}`
 }
+
+/** Aviso do Tocar juntas com menos linhas de baixo que o pedido. */
+export const groupShortfallText = (lines: number): string =>
+  `Só ${lines}: uma Esperar, outro Tocar juntas ou o fim do roteiro encerra o grupo.`
+
+/** Alvos do Volume: todas as músicas tocando (`id: null`) e cada música do roteiro ("05 Hino Nacional"). */
+export function volumeTargetOptions(cues: readonly Cue[]): Array<{ id: string | null; label: string }> {
+  const options: Array<{ id: string | null; label: string }> = [{ id: null, label: 'Todas as músicas tocando' }]
+  cues.forEach((cue, index) => {
+    if (!isStep(cue)) options.push({ id: cue.id, label: `${lineNumber(index)} ${cue.name}` })
+  })
+  return options
+}

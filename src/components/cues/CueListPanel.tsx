@@ -19,6 +19,7 @@ import { LibraryButton } from '../library/LibraryButton'
 import { EcadButton } from '../ecad/EcadButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
+import { StepAddMenu } from './StepAddMenu'
 import { StepRow } from './StepRow'
 
 const EMPTY_CUES: Cue[] = []
@@ -116,6 +117,7 @@ export function CueListPanel() {
           <PrintButton />
           <EcadButton compactBelow="2xl" />
           <LibraryButton target={CUE_TARGET} compactBelow="wide" />
+          <StepAddMenu />
           <AddAudioButton progress={progress} onFiles={importFiles} />
         </div>
       </div>

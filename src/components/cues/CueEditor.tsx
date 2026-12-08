@@ -70,7 +70,7 @@ export function CueEditor() {
     if (editingId && !cue) close()
   }, [editingId, cue, close])
 
-  if (!cue) return null
+  if (!cue || cue.step) return null // passo: quem abre é o StepEditor
   const update: Update = (patch) => useProjectStore.getState().updateCue(cue.id, patch)
 
   return (

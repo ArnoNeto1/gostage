@@ -6,11 +6,13 @@ import {
   createStepCue,
   groupMembers,
   groupOwners,
+  groupShortfallText,
   isStep,
   lineNumber,
   normalizeStep,
   sanitizeStep,
   stepLineText,
+  volumeTargetOptions,
 } from '../src/domain/steps'
 
 type StepCue = Cue & { step: CueStep }
@@ -110,5 +112,22 @@ describe('passos: texto', () => {
     expect(stepLineText(one[0] as StepCue, one)).toBe('Tocar juntas: só 1 de baixo')
     const none = [group('g', 2), wait('w')]
     expect(stepLineText(none[0] as StepCue, none)).toBe('Tocar juntas: nenhuma linha abaixo')
+  })
+})
+
+describe('passos: editor', () => {
+  it('aviso do grupo curto', () => {
+    expect(groupShortfallText(1)).toBe('Só 1: uma Esperar, outro Tocar juntas ou o fim do roteiro encerra o grupo.')
+    expect(groupShortfallText(0)).toBe('Só 0: uma Esperar, outro Tocar juntas ou o fim do roteiro encerra o grupo.')
+  })
+
+  it('opções do alvo: "Todas as músicas tocando" e só as músicas, no formato "05 Hino Nacional"', () => {
+    const cues: Cue[] = [song('a', 'Entrada'), wait('w'), song('c'), vol('v'), song('h', 'Hino Nacional')]
+    expect(volumeTargetOptions(cues)).toEqual([
+      { id: null, label: 'Todas as músicas tocando' },
+      { id: 'a', label: '01 Entrada' },
+      { id: 'c', label: '03 c' },
+      { id: 'h', label: '05 Hino Nacional' },
+    ])
   })
 })
