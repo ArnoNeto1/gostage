@@ -227,4 +227,22 @@ describe('Esperar no controlador', () => {
     vi.advanceTimersByTime(60_000)
     expect(played).toEqual(['A', 'A', 'A', 'A'])
   })
+
+  it('roteiro mudou e a espera saiu do lugar: cancela na hora pelo startSteps, com aviso', () => {
+    load([music('a'), wait('w', 5, 'start'), music('b'), music('c')], 'a')
+    controller.go()
+    expect(pending()).toMatchObject({ phase: 'count', targetId: 'b' })
+    const setCues = (cues: Cue[]): void => {
+      const project = useProjectStore.getState().project
+      if (project) useProjectStore.setState({ project: { ...project, cues } })
+    }
+    const [a, w, b, c] = useProjectStore.getState().project?.cues ?? []
+    setCues([a, w, b, { ...c, name: 'C2' }]) // mudou outra linha: segue
+    expect(pending()).not.toBeNull()
+    setCues([a, w, music('n'), b, { ...c, name: 'C2' }]) // linha nova entre a Esperar e o alvo
+    expect(pending()).toBeNull()
+    expect(engine.notice).toHaveBeenCalledWith('info', 'cue', 'A espera foi cancelada: o roteiro mudou', undefined)
+    vi.advanceTimersByTime(60_000)
+    expect(played).toEqual(['A'])
+  })
 })

@@ -167,6 +167,7 @@ export function startSteps(): () => void {
   })
   const offProject = useProjectStore.subscribe((state, prev) => {
     if (state.project?.id !== prev.project?.id) steps.cancel()
+    else if (state.project?.cues !== prev.project?.cues) steps.cuesChanged()
   })
   return () => {
     engine().setChannelEndHandler(null)

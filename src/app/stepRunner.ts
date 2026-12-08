@@ -117,6 +117,16 @@ export class StepRunner {
     if (this.wait && id !== this.wait.view.targetId) this.clearWait()
   }
 
+  /**
+   * O roteiro mudou: se a cadeia de Esperar ou o alvo saíram do lugar, a espera cancela na hora, com
+   * aviso. Assim a tela nunca mostra "Toca sozinha" para uma espera que não vai tocar.
+   */
+  cuesChanged(): void {
+    if (!this.wait || this.inPlace(this.wait.view)) return
+    this.clearWait()
+    this.deps.notice('info', 'A espera foi cancelada: o roteiro mudou')
+  }
+
   /** O Cancelar, Parar tudo, Abaixar e parar tudo, troca de evento: nada toca sozinho. */
   cancel(): void {
     this.clearWait()
@@ -147,6 +157,8 @@ export class StepRunner {
       waits.push({ id: cues[i].id, step: cues[i].step as WaitStep })
     }
     const target = cues[start + waits.length]
+    // TOCAR na própria Esperar da última linha: não faz nada (a seleção fica onde está).
+    if (countNow && !target) return
     this.deps.select(target?.id ?? null)
     if (waits.length === 0 || !target) return
     // Só os disparos que ainda vão acabar: nenhum = a linha de cima já acabou (ou não tocou).
@@ -232,17 +244,24 @@ export class StepRunner {
     return { channels: [], busyUntil: this.deps.now(), name: cue.name }
   }
 
-  /** Volume: muda os disparos vivos do alvo (ou todos) e fica ocupado pelo tempo do passo. */
-  private runVolume(cue: Cue, step: VolumeStep): Fired {
+  /**
+   * Volume: muda os disparos vivos do alvo (ou todos) e fica ocupado pelo tempo do passo.
+   * `own` = os disparos do próprio Tocar juntas: o grupo é um instante só, então o Volume "todas" não
+   * pega eles (o Volume numa música do grupo, sim).
+   */
+  private runVolume(cue: Cue, step: VolumeStep, own: readonly string[] = []): Fired {
     const fired: Fired = { channels: [], busyUntil: this.deps.now() + step.seconds * 1000, name: cue.name }
+    const target = step.target === null ? null : this.deps.cues().find((c) => c.id === step.target)
+    if (target !== null && (!target || isStep(target))) {
+      // Não fez nada: avisa e não fica Feito.
+      this.deps.notice('warning', 'O passo Volume não tem música: ela foi apagada do roteiro', cue.id)
+      return fired
+    }
     this.deps.markDone([cue.id])
     let live = this.deps.liveChannels().filter((ch) => LIVE.has(ch.status))
-    if (step.target !== null) {
-      const target = this.deps.cues().find((c) => c.id === step.target)
-      if (!target || isStep(target)) {
-        this.deps.notice('warning', 'O passo Volume não tem música: ela foi apagada do roteiro', cue.id)
-        return fired
-      }
+    if (target === null) {
+      live = live.filter((ch) => !own.includes(ch.id))
+    } else {
       live = live.filter((ch) => ch.cueId === target.id)
       if (live.length === 0) {
         this.deps.notice('info', `"${target.name}" não está tocando`, cue.id)
@@ -272,7 +291,7 @@ export class StepRunner {
       if (!cue) continue
       if (cue.step?.kind === 'volume') {
         ranVolume = true
-        fired.busyUntil = Math.max(fired.busyUntil, this.runVolume(cue, cue.step).busyUntil)
+        fired.busyUntil = Math.max(fired.busyUntil, this.runVolume(cue, cue.step, fired.channels).busyUntil)
       } else if (isStep(cue)) {
         continue
       } else if (!cue.assetId) {
