@@ -97,6 +97,8 @@ describe('passos: texto', () => {
     expect(text(volume({ level: 0, stopAtZero: true }))).toBe('Volume: todas as músicas → 0% em 3 s e parar')
     expect(text(volume({ level: 0, stopAtZero: false }))).toBe('Volume: todas as músicas → 0% em 3 s, sem parar')
     expect(text(volume({ seconds: 0, stopAtZero: false }))).toBe('Volume: todas as músicas → 30% na hora')
+    expect(text(volume({ level: 0, seconds: 0, stopAtZero: true }))).toBe('Volume: todas as músicas → 0% na hora e parar')
+    expect(text(volume({ level: 0, seconds: 0, stopAtZero: false }))).toBe('Volume: todas as músicas → 0% na hora, sem parar')
     expect(text(waitOf({ seconds: 5 }))).toBe('Esperar 5 s depois que a de cima acabar')
     expect(text(waitOf({ seconds: 2.5, from: 'start' }))).toBe('Esperar 2,5 s depois que a de cima começar')
   })

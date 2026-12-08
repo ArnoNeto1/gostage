@@ -115,7 +115,7 @@ export function stepLineText(cue: Cue & { step: CueStep }, cues: readonly Cue[])
         ? 'música apagada'
         : `${lineNumber(targetIndex)} ${cues[targetIndex].name}`
   const level = `${Math.round(step.level * 100)}%`
-  if (step.seconds === 0) return `Volume: ${who} → ${level} na hora`
   const stop = step.level === 0 ? (step.stopAtZero ? ' e parar' : ', sem parar') : ''
-  return `Volume: ${who} → ${level} em ${secondsText(step.seconds)} s${stop}`
+  const when = step.seconds === 0 ? 'na hora' : `em ${secondsText(step.seconds)} s`
+  return `Volume: ${who} → ${level} ${when}${stop}`
 }

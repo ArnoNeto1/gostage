@@ -361,6 +361,12 @@ describe('passos no roteiro', () => {
     expect('step' in sanitizeCue(rawOld)!).toBe(false)
   })
 
+  it('passo tem os mesmos limites de texto da música', () => {
+    const long = 'x'.repeat(2100)
+    const cue = normalizeCue(createCue({ step: { kind: 'group', count: 2 }, note: long, songTitle: long, songAuthors: long }))
+    expect([cue.note.length, cue.songTitle.length, cue.songAuthors.length]).toEqual([2000, 200, 200])
+  })
+
   it('passo é lido e a linha fica sem áudio', () => {
     const cue = sanitizeCue({ ...rawOld, assetId: 'x', autoFollow: true, step: { kind: 'wait', seconds: 7 } })!
     expect(cue.step).toEqual({ kind: 'wait', seconds: 7, from: 'end' })

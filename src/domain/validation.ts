@@ -202,7 +202,17 @@ const STEP_CUE_FIELDS = {
 
 export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
   // Passo: linha sem áudio nem emenda (steps.ts). `step` ausente = música, sem a chave.
-  if (cue.step) return { ...cue, ...STEP_CUE_FIELDS, step: normalizeStep(cue.step), name: cue.name.slice(0, 200) }
+  if (cue.step) {
+    return {
+      ...cue,
+      ...STEP_CUE_FIELDS,
+      step: normalizeStep(cue.step),
+      name: cue.name.slice(0, 200),
+      note: cue.note.slice(0, 2000),
+      songTitle: cue.songTitle.slice(0, SONG_TEXT_MAX),
+      songAuthors: cue.songAuthors.slice(0, SONG_TEXT_MAX),
+    }
+  }
   const trim = normalizeTrim(cue.trimIn, cue.trimOut)
   return {
     ...cue,
