@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from 'react'
 import { duckPress, duckRelease, duckToggle, fadeAll, lowerOrRaiseAll, panic } from '../../app/controller'
 import { keyLabel, type KeyBinding } from '../../app/keyRules'
 import { lowerModeHint, topLowerButton } from '../../app/lowerText'
+import { AUTO_DUCK_CAPTION } from '../../app/voiceText'
 import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -33,6 +34,7 @@ function Hint({ children }: { children: ReactNode }) {
 export function TransportControls() {
   const ready = usePlaybackStore((s) => s.engine.ready)
   const ducked = usePlaybackStore((s) => s.engine.duckActive)
+  const auto = usePlaybackStore((s) => s.engine.duckAuto)
   const channels = usePlaybackStore((s) => s.engine.channels)
   const lower = topLowerButton(channels)
   const raising = lower.action === 'raise'
@@ -74,6 +76,7 @@ export function TransportControls() {
         <span className="flex flex-col leading-tight">
           <span className="font-display text-lg font-bold tracking-wide">MICROFONE</span>
           <span className="flex items-center gap-1.5 text-xs">
+            {auto && <span className="font-semibold">{AUTO_DUCK_CAPTION}</span>}
             <Hint>
               {push ? 'Segure para abaixar a' : ducked ? 'Trilhas em' : 'Abaixa as trilhas para'} {Math.round(duckLevel * 100)}%
             </Hint>

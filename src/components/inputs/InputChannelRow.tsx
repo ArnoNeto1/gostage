@@ -8,6 +8,7 @@ import { setInputCut, setInputVolume, swapInputDevice } from '../../app/inputAct
 import { useFrame } from '../../hooks/useFrame'
 import { useUiStore } from '../../store/uiStore'
 import { TONE, type Tone } from '../common/buttons'
+import { VoiceBadge } from './VoiceDuckSection'
 
 const METER_FLOOR_DB = -60
 const METER_YELLOW_DB = -18
@@ -72,6 +73,7 @@ export function InputChannelRow({ channel }: { channel: InputChannelState }) {
         >
           {channel.name}
         </span>
+        <VoiceBadge id={channel.id} />
         <InputMeter id={channel.id} active={channel.connection === 'ok'} />
         <input
           type="range"

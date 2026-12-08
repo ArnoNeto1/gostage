@@ -12,6 +12,7 @@ import { ConfirmButton, TextButton } from '../common/buttons'
 import { Field, textInputClass } from '../common/fields'
 import { Modal } from '../common/Modal'
 import { deviceListNote, deviceOptions, pickDevice, type DeviceListNote } from './deviceChoice'
+import { VoiceDuckSection } from './VoiceDuckSection'
 
 const LATENCY_HINT = 'O som passa pelo computador e chega às caixas uns 20 a 50 ms depois.'
 
@@ -80,6 +81,7 @@ function EditForm({ channel }: { channel: InputChannelState }) {
       }
     >
       <form
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault()
           save()
@@ -95,6 +97,7 @@ function EditForm({ channel }: { channel: InputChannelState }) {
             onChange={(event) => setName(event.target.value)}
           />
         </Field>
+        <VoiceDuckSection id={channel.id} active={channel.connection === 'ok'} />
       </form>
     </Modal>
   )
