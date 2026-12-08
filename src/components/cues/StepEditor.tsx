@@ -81,8 +81,9 @@ export function StepEditor() {
 function VolumeFields({ step, setStep }: { step: VolumeStep; setStep: SetStep }) {
   const cues = useProjectStore((s) => s.project?.cues ?? EMPTY)
   const options = useMemo(() => volumeTargetOptions(cues), [cues])
-  // Alvo apagado: o select mostra "Todas" até escolher outro (a linha do roteiro diz "música apagada").
-  const value = options.some((o) => o.id === step.target) ? (step.target ?? '') : ''
+  // Alvo apagado: o passo guarda o id e não age; o select diz a verdade, com uma opção desabilitada.
+  const value = step.target ?? ''
+  const deleted = step.target !== null && !options.some((o) => o.id === step.target)
   return (
     <>
       <Field label="Alvo">
@@ -96,6 +97,11 @@ function VolumeFields({ step, setStep }: { step: VolumeStep; setStep: SetStep })
               {o.label}
             </option>
           ))}
+          {deleted && (
+            <option value={value} disabled>
+              Música apagada
+            </option>
+          )}
         </select>
       </Field>
       <SliderField label="Volume" value={step.level} min={0} max={1} step={0.05} format={percent} onChange={(level) => setStep({ level })} />
@@ -124,6 +130,10 @@ function WaitFields({ step, setStep }: { step: WaitStep; setStep: SetStep }) {
 /** Campo numérico de 0,5 a 600 s: guarda o que se digita, grava só valor válido e, ao sair, mostra o gravado. */
 function SecondsInput({ value, onChange }: { value: number; onChange: (seconds: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
+  // Valor mudou por fora (Desfazer/Refazer) e não é o que se digita: o campo volta a mostrar o gravado.
+  useEffect(() => {
+    setDraft((d) => (d !== null && Number(d.replace(',', '.')) !== value ? null : d))
+  }, [value])
   return (
     <Field label="Segundos">
       <input

@@ -34,13 +34,17 @@ export function StepAddMenu() {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.shiftKey) setOpen(false)
+      if (event.key !== 'Escape' || event.shiftKey) return
+      // Só fecha o menu: o Esc não chega aos atalhos nem à janela por baixo.
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
     }
     document.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
