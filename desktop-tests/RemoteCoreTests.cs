@@ -121,13 +121,66 @@ public class RemoteCoreTests
         Assert.Equal("websocket", r.Headers["upgrade"]);
     }
 
-    [Fact]
-    public void Parse_CabecalhoGrandeOuInvalido_Nulo()
+    private static byte[] RequestWithSize(int total)
     {
-        var big = new byte[9000];
-        Array.Fill(big, (byte)'a');
-        Assert.Null(HttpRequest.Parse(big));
+        const string head = "GET / HTTP/1.1\r\nX: ";
+        const string tail = "\r\n\r\n";
+        return System.Text.Encoding.ASCII.GetBytes(head + new string('a', total - head.Length - tail.Length) + tail);
+    }
+
+    [Fact]
+    public void Parse_Cabecalho8KiB_AceitoEMaiorRecusado()
+    {
+        Assert.Equal(8192, RequestWithSize(8192).Length);
+        Assert.NotNull(HttpRequest.Parse(RequestWithSize(8192)));
+        Assert.Null(HttpRequest.Parse(RequestWithSize(8193)));
+    }
+
+    [Fact]
+    public void Parse_LinhaInicialInvalida_Nulo()
+    {
         Assert.Null(HttpRequest.Parse(System.Text.Encoding.ASCII.GetBytes("lixo\r\n\r\n")));
+    }
+
+    [Fact]
+    public void SafeAssetPath_RecusaEscapesEPontoFinal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "web");
+        Assert.Null(HttpRequest.SafeAssetPath(root, "/assets/a%2fb.js"));
+        Assert.Null(HttpRequest.SafeAssetPath(root, "/assets/%252e%252e/x.js"));
+        Assert.Null(HttpRequest.SafeAssetPath(root, "/assets/x.js."));
+        Assert.Null(HttpRequest.SafeAssetPath(root, "/assets/x.js "));
+    }
+
+    [Fact]
+    public void Decode_Payload4096Aceito_OutrosCasosInvalidos()
+    {
+        var ok = new byte[2 + 2 + 4 + 4096];
+        ok[0] = 0x81; ok[1] = 0x80 | 126; ok[2] = 4096 >> 8; ok[3] = 4096 & 0xff;
+        Array.Fill(ok, (byte)'a', 8, 4096);
+        Assert.Equal(FrameKind.Text, WebSocketFrames.TryDecode(ok, out int c).Kind);
+        Assert.Equal(ok.Length, c);
+
+        // 5000 bytes com só o cabeçalho: recusado sem esperar o corpo.
+        byte[] head = { 0x81, 0x80 | 126, 5000 >> 8, 5000 & 0xff };
+        Assert.Equal(FrameKind.Invalid, WebSocketFrames.TryDecode(head, out _).Kind);
+
+        Assert.Equal(FrameKind.Invalid, WebSocketFrames.TryDecode(new byte[] { 0x82, 0x80, 1, 2, 3, 4 }, out _).Kind);
+        Assert.Equal(FrameKind.Invalid, WebSocketFrames.TryDecode(new byte[] { 0xC1, 0x80, 1, 2, 3, 4 }, out _).Kind);
+        Assert.Equal(FrameKind.Invalid, WebSocketFrames.TryDecode(new byte[] { 0x81, 0x80 | 127, 0, 0, 0, 0, 0, 0, 0, 1 }, out _).Kind);
+        Assert.Equal(FrameKind.Invalid, WebSocketFrames.TryDecode(new byte[] { 0x81, 0x81, 0, 0, 0, 0, 0xFF }, out _).Kind);
+    }
+
+    [Fact]
+    public void Limiter_IpsIndependentes()
+    {
+        var now = DateTime.UtcNow;
+        var lim = new AttemptLimiter(() => now);
+        var a = IPAddress.Parse("10.0.0.1");
+        var b = IPAddress.Parse("10.0.0.2");
+        for (int i = 0; i < 5; i++) lim.Fail(a);
+        Assert.True(lim.IsBlocked(a));
+        Assert.False(lim.IsBlocked(b));
     }
 
     // ---------- AttemptLimiter ----------
