@@ -28,8 +28,8 @@ export interface StepDeps {
   markDone(ids: readonly string[]): void
   /** ms, performance.now */
   now(): number
-  /** O TOCAR automático no fim da Esperar (com a trava de toque duplo; nunca o `go()`). */
-  autoFire(): void
+  /** O TOCAR automático no fim da Esperar (com a trava; nunca o `go()`). `false` = a de baixo não tocou. */
+  autoFire(): boolean
   /** A espera pendente mudou (`null` = nenhuma). */
   publish(view: PendingWaitView | null): void
 }
@@ -197,8 +197,8 @@ export class StepRunner {
     const ok = this.deps.selectedId() === wait.view.targetId && this.inPlace(wait.view)
     this.clearWait()
     if (!ok) return
-    this.deps.markDone(wait.view.waitIds)
-    this.deps.autoFire()
+    // As Esperar só ficam Feitas se a de baixo tocou de fato.
+    if (this.deps.autoFire()) this.deps.markDone(wait.view.waitIds)
   }
 
   /** As Esperar da cadeia ainda em sequência no roteiro, com o alvo logo abaixo delas. */

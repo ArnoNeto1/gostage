@@ -25,6 +25,8 @@ interface Fake extends StepDeps {
   done: string[]
   log: string[]
   autoFired: number
+  /** O que o `autoFire` responde: `false` = a de baixo não tocou (trava). */
+  autoFireOk: boolean
   view: PendingWaitView | null
 }
 
@@ -41,6 +43,7 @@ function fake(): Fake {
     done: [],
     log: [],
     autoFired: 0,
+    autoFireOk: true,
     view: null,
     cues: () => f.list,
     selectedId: () => f.selected,
@@ -68,6 +71,7 @@ function fake(): Fake {
     autoFire: () => {
       f.autoFired++
       f.log.push('autoFire')
+      return f.autoFireOk
     },
     publish: (view) => {
       f.view = view
@@ -316,6 +320,30 @@ describe('Esperar', () => {
     vi.advanceTimersByTime(60_000)
     expect(f.autoFired).toBe(0)
     expect(f.selected).toBe('b')
+  })
+
+  it('Esperar do começo: cortar a de cima durante a contagem cancela; nada toca e a seleção fica', () => {
+    f.list = [music('a', 'A'), wait('w', 5, 'start'), music('b', 'B')]
+    runner.fireLine(0)
+    vi.advanceTimersByTime(2000)
+    expect(f.view).toMatchObject({ phase: 'count' })
+    ended('ch-a', true)
+    expect(f.view).toBeNull()
+    vi.advanceTimersByTime(60_000)
+    expect(f.autoFired).toBe(0)
+    expect(f.selected).toBe('b')
+    expect(f.done).not.toContain('w')
+  })
+
+  it('a de baixo não tocou (trava): as Esperar não ficam Feitas', () => {
+    f.list = [music('a', 'A'), wait('w1', 5, 'start'), wait('w2', 2), music('b', 'B')]
+    f.autoFireOk = false
+    runner.fireLine(0)
+    vi.advanceTimersByTime(7000)
+    expect(f.autoFired).toBe(1)
+    expect(f.done).not.toContain('w1')
+    expect(f.done).not.toContain('w2')
+    expect(f.view).toBeNull()
   })
 
   it('Esperar do começo: conta do disparo, mesmo com a de cima tocando', () => {

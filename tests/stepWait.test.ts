@@ -4,6 +4,7 @@ import { AudioEngine } from '../src/audio/AudioEngine'
 import type { ChannelInfo, EngineSnapshot } from '../src/audio/types'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { Cue } from '../src/domain/types'
+import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
 import { useStepStore } from '../src/store/stepStore'
 import { useUiStore } from '../src/store/uiStore'
@@ -13,6 +14,7 @@ import { useUiStore } from '../src/store/uiStore'
 const engine = AudioEngine.get()
 const selected = () => useUiStore.getState().selectedCueId
 const pending = () => useStepStore.getState().pending
+const done = (id: string): boolean => usePlaybackStore.getState().played[id] !== undefined
 
 const music = (id: string): Cue => createCue({ id, name: id.toUpperCase(), assetId: 'x' })
 const wait = (id: string, seconds: number, from: 'end' | 'start'): Cue =>
@@ -53,6 +55,7 @@ beforeEach(() => {
   played = []
   live = []
   sounding = []
+  usePlaybackStore.getState().resetPlayed()
   vi.spyOn(engine, 'playCue').mockImplementation((cue: Cue) => {
     played.push(cue.name)
     const id = `ch-${cue.id}-${played.length}`
@@ -99,6 +102,7 @@ describe('Esperar no controlador', () => {
     vi.advanceTimersByTime(5000)
     expect(played).toEqual(['A', 'B'])
     expect(selected()).toBe('c')
+    expect(done('w')).toBe(true)
     vi.advanceTimersByTime(100)
     expect(controller.go()).toBe(false)
     expect(played).toEqual(['A', 'B'])
@@ -197,6 +201,7 @@ describe('Esperar no controlador', () => {
     expect(pending()).toBeNull()
     expect(selected()).toBe('b')
     expect(engine.notice).toHaveBeenCalledWith('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
+    expect(done('w')).toBe(false)
   })
 
   it('o Cancelar, outra seleção, troca de evento e parar na mão cancelam pelo startSteps', () => {

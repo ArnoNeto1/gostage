@@ -142,18 +142,18 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
 
 /** Fim da Esperar: TOCAR automático no alvo, com a trava (a saída da repetição passa, como na emenda; outro
  * disparo no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho em vez de tocar. */
-function autoFire(): void {
+function autoFire(): boolean {
   if (!goGuard('go')) {
     if (!guardSpentByExit) {
-      steps.cancel()
+      // A espera já acabou no runner: só avisa que a de baixo não tocou.
       engine().notice('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
-      return
+      return false
     }
     goGuard.mark('go')
   }
   guardSpentByExit = false
   const index = currentCues().findIndex((c) => c.id === useUiStore.getState().selectedCueId)
-  if (index >= 0) steps.fireLine(index)
+  return index >= 0 && steps.fireLine(index)
 }
 
 /** O Cancelar da Esperar pendente: nada toca sozinho e a seleção fica onde está. */
