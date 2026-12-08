@@ -1,11 +1,12 @@
 import { groupMembers, isStep, lineNumber, STEP_NAMES } from '../domain/steps'
-import type { Cue } from '../domain/types'
+import { listOf } from '../domain/lists'
+import type { Cue, Project } from '../domain/types'
 import type { CheckItem } from './checklist'
 
 // Checagem dos passos programados (Volume, Esperar, Tocar juntas), função pura testada em
 // tests/checklist.test.ts. Cada passo com problema vira um item da checagem antes do evento.
 
-export type StepIssue =
+export type StepIssue = (
   /** Volume apontando para uma música que não está mais no roteiro. */
   | { kind: 'missingTarget'; id: string; number: string }
   /** Tocar juntas sem nenhuma linha abaixo. */
@@ -16,20 +17,38 @@ export type StepIssue =
   | { kind: 'lastWait'; id: string; number: string }
   /** Esperar o fim de uma faixa que repete (só conta se o Repetir for desligado ao vivo). */
   | { kind: 'loopWait'; id: string; number: string; name: string }
+) & {
+  /** Nome da lista, só com mais de uma lista no evento: o texto cita de onde é o passo. */
+  list?: string
+}
 
 const shortName = (name: string): string => {
   const chars = Array.from(name.trim() || 'sem nome')
   return chars.length > 40 ? `${chars.slice(0, 39).join('')}…` : chars.join('')
 }
 
-/** Os passos do roteiro que merecem aviso, na ordem das linhas. */
-export function findStepIssues(cues: readonly Cue[]): StepIssue[] {
+/**
+ * Os passos do evento que merecem aviso, lista por lista (a posição de um passo conta dentro da lista dele).
+ * Com mais de uma lista, cada aviso leva o nome da lista.
+ */
+export function findProjectStepIssues(project: Pick<Project, 'cues' | 'lists'>): StepIssue[] {
+  if (project.lists.length <= 1) return findStepIssues(project.cues)
+  return project.lists.flatMap((list) =>
+    findStepIssues(
+      project.cues.filter((cue) => listOf(project, cue)?.id === list.id),
+      list.name.trim() || 'Sem nome',
+    ),
+  )
+}
+
+/** Os passos do roteiro que merecem aviso, na ordem das linhas. `list`: nome da lista, para citar no texto. */
+export function findStepIssues(cues: readonly Cue[], list?: string): StepIssue[] {
   const issues: StepIssue[] = []
   const musicIds = new Set(cues.filter((cue) => !isStep(cue)).map((cue) => cue.id))
   cues.forEach((cue, index) => {
     const step = cue.step
     if (!step) return
-    const at = { id: cue.id, number: lineNumber(index) }
+    const at = { id: cue.id, number: lineNumber(index), ...(list === undefined ? {} : { list }) }
     if (step.kind === 'volume') {
       if (step.target !== null && !musicIds.has(step.target)) issues.push({ kind: 'missingTarget', ...at })
     } else if (step.kind === 'group') {
@@ -49,7 +68,7 @@ export function findStepIssues(cues: readonly Cue[]): StepIssue[] {
 }
 
 function stepText(issue: StepIssue): string {
-  const head = `O passo ${issue.number}`
+  const head = `${issue.list === undefined ? '' : `${issue.list}: `}${issue.list === undefined ? 'O' : 'o'} passo ${issue.number}`
   switch (issue.kind) {
     case 'missingTarget':
       return `${head} aponta para uma música que foi apagada do roteiro.`

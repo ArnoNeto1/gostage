@@ -195,4 +195,30 @@ describe('folha com várias listas', () => {
     expect(rows[0].exits).toBe('Até o fim')
     expect(rows[1].exits).toBe('Emendar na próxima (4,5 s)')
   })
+
+  it('folha com 2 listas: duas seções com título, na ordem; com 1 lista, igual a hoje', () => {
+    const project = createProject('Evento')
+    const festa = createList('Festa')
+    project.lists.push(festa)
+    project.cues.push(
+      createCue({ name: 'Festa 1', assetId: 'a1', listId: festa.id }),
+      createCue({ name: 'Entrada 1', assetId: 'a1', listId: project.lists[0].id }),
+      createCue({ name: 'Festa 2', assetId: 'a1', listId: festa.id }),
+    )
+    const sheet = buildPrintSheet(project, { a1: asset('a1', 60) }, new Date(2026, 5, 1))
+    expect(sheet.sections?.map((section) => section.title)).toEqual(['Roteiro', 'Festa'])
+    expect(sheet.sections?.map((section) => section.cues.map((row) => `${row.number} ${row.name}`))).toEqual([
+      ['01 Entrada 1'],
+      ['01 Festa 1', '02 Festa 2'],
+    ])
+    expect(sheet.cueCount).toBe('3 faixas')
+    expect(sheet.totalDuration).toBe('3:00')
+    expect(sheet.cues.map((row) => row.name)).toEqual(['Entrada 1', 'Festa 1', 'Festa 2'])
+
+    project.lists.pop()
+    project.cues = project.cues.filter((cue) => cue.listId !== festa.id)
+    const one = buildPrintSheet(project, { a1: asset('a1', 60) }, new Date(2026, 5, 1))
+    expect(one.sections).toBeUndefined()
+    expect(one.cues.map((row) => row.name)).toEqual(['Entrada 1'])
+  })
 })

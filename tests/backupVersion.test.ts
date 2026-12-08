@@ -5,6 +5,7 @@ import { exportProjectZip } from '../src/backup/exportZip'
 import { BACKUP_VERSION, MANIFEST_PATH, buildManifest, parseManifest } from '../src/backup/format'
 import { importProjectZip } from '../src/backup/importZip'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { createList } from '../src/domain/lists'
 import { createStepCue } from '../src/domain/steps'
 import type { AssetRecord, Project } from '../src/domain/types'
 import { putAsset, toAssetMeta } from '../src/persistence/assetRepo'
@@ -136,7 +137,7 @@ describe('versão da cópia de segurança', () => {
   })
 
   it('cópia de evento com o roteiro em sequência sai com a versão 4; sem ele, continua 3 (abre na 0.7.x)', () => {
-    expect(BACKUP_VERSION).toBe(6)
+    expect(BACKUP_VERSION).toBe(7)
     expect(buildManifest(event(), []).version).toBe(3)
     const on = event()
     on.settings.sequenceFollow = true
@@ -179,9 +180,9 @@ describe('versão da cópia de segurança', () => {
     expect(result.project.cues.at(-1)?.step?.kind).toBe('volume')
   })
 
-  it('recusa a versão 7 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 7))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 7)))).rejects.toThrow(TOO_NEW)
+  it('recusa a versão 8 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 8))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 8)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 
@@ -192,5 +193,24 @@ describe('versão da cópia de segurança', () => {
         error: expect.stringContaining('não é uma cópia de segurança'),
       })
     }
+  })
+
+  it('cópia: 2 listas ou loop → versão 7; 1 lista sem loop segue a regra de hoje; importar mantém listas e listId', async () => {
+    expect(buildManifest(event(), []).version).toBe(3)
+    const looped = event()
+    looped.lists[0] = { ...looped.lists[0], loop: true }
+    expect(buildManifest(looped, []).version).toBe(7)
+    const two = event()
+    const festa = createList('Festa', { sequenceFollow: true })
+    two.lists.push(festa)
+    two.cues.push(createCue({ name: 'Festa 1', assetId: 'a1', listId: festa.id }))
+    expect(buildManifest(two, []).version).toBe(7)
+    // O passo (6) perde para as listas (7).
+    two.cues.push(createCue({ name: 'Volume', ...createStepCue('volume'), listId: festa.id }))
+    expect(buildManifest(two, []).version).toBe(7)
+
+    const result = await importProjectZip(await zipOf(manifestJson(two, 7)))
+    expect(result.project.lists.map((list) => [list.id, list.name])).toEqual(two.lists.map((list) => [list.id, list.name]))
+    expect(result.project.cues.map((cue) => cue.listId)).toEqual(two.cues.map((cue) => cue.listId))
   })
 })

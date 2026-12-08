@@ -17,10 +17,11 @@ export const BACKUP_FORMAT = 'stagecue-backup'
  * nas faixas e no Geral. 4: roteiro em sequência ligado; só grava 4 quem tem a chave ligada,
  * as demais cópias continuam 3 e abrem na 0.7.x. 5: alguma faixa repete um trecho (vamp); só grava 5
  * quem usa, com ou sem a sequência. 6: o roteiro tem algum passo programado (Volume, Esperar, Tocar juntas);
- * só grava 6 quem usa, com ou sem vamp e sequência. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
+ * só grava 6 quem usa, com ou sem vamp e sequência. 7: o evento tem mais de uma lista ou alguma lista recomeça
+ * do início (loop); só grava 7 quem usa. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
  * nova"): com 2, a v0.3.0 importaria esta cópia calada e perderia o equalizador.
  */
-export const BACKUP_VERSION = 6
+export const BACKUP_VERSION = 7
 /**
  * A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). Cópia 1 ou 2
  * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
@@ -78,8 +79,9 @@ export function assetPath(asset: { id: string; name: string }): string {
   return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
 }
 
-/** A versão mínima que entende o evento: 6 com passos, 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
+/** A versão mínima que entende o evento: 7 com mais de uma lista ou com recomeçar, 6 com passos, 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
 function manifestVersion(project: Project): number {
+  if (project.lists.length > 1 || project.lists.some((list) => list.loop)) return 7
   if (project.cues.some(isStep)) return 6
   if (project.cues.some((cue) => cue.vamp === true)) return 5
   return project.settings.sequenceFollow === true ? 4 : 3

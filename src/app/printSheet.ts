@@ -1,5 +1,6 @@
 import { autoEndFade, playRegion } from '../audio/decisions'
 import { PAD_MODE_LABEL, TAGS } from '../domain/defaults'
+import { listOf } from '../domain/lists'
 import { effectiveFollow, type SequenceSource } from '../domain/sequence'
 import { isStep, lineNumber, STEP_NAMES, stepLineText } from '../domain/steps'
 import type { AssetMeta, Cue, Pad, PadBank, Project } from '../domain/types'
@@ -43,6 +44,12 @@ export interface PrintPad {
   duration: string
 }
 
+/** Uma lista na folha, com o nome dela de título. */
+export interface PrintSection {
+  title: string
+  cues: PrintCue[]
+}
+
 export interface PrintSheet {
   eventName: string
   /** "3 de dezembro de 2026, 14:32". */
@@ -51,7 +58,10 @@ export interface PrintSheet {
   cueCount: string
   /** Soma dos trechos (a mesma conta do cabeçalho do roteiro). */
   totalDuration: string
+  /** Todas as linhas, lista por lista, na ordem das abas. */
   cues: PrintCue[]
+  /** Uma seção por lista, na ordem das abas; só com mais de uma lista (com uma, a folha não tem seção nem título). */
+  sections?: PrintSection[]
   /** Efeitos por banco e tecla. */
   pads: PrintPad[]
 }
@@ -162,6 +172,12 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date, key
     return Number.isFinite(length) ? sum + length : sum
   }, 0)
   const songs = project.cues.filter((cue) => !isStep(cue)).length
+  // Faixa de lista desconhecida vai para a primeira, como na tela.
+  const groups = project.lists.length > 0 ? project.lists.map((list) => project.cues.filter((cue) => listOf(project, cue)?.id === list.id)) : [project.cues]
+  const sections: PrintSection[] = groups.map((rows, i) => ({
+    title: project.lists[i]?.name.trim() || 'Sem nome',
+    cues: rows.map((cue, index) => printCue(cue, index, rows, assets, project.lists)),
+  }))
   const pads = project.pads
     .slice()
     .sort((a, b) => a.bank.localeCompare(b.bank) || a.slot - b.slot)
@@ -173,7 +189,8 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date, key
     printedAt: `${date}, ${time}`,
     cueCount: songs === 1 ? '1 faixa' : `${songs} faixas`,
     totalDuration: formatDuration(total),
-    cues: project.cues.map((cue, index) => printCue(cue, index, project.cues, assets, project.lists)),
+    cues: sections.flatMap((section) => section.cues),
+    ...(project.lists.length > 1 ? { sections } : {}),
     pads,
   }
 }

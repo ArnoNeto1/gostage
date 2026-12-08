@@ -16,6 +16,8 @@ function Th({ className = '', children }: { className?: string; children: ReactN
  * (A4 em pé, 186 mm úteis com margens de 12 mm). A mesma folha aparece na prévia e na impressão.
  */
 export function PrintSheetView({ sheet }: { sheet: PrintSheet }) {
+  // Com uma lista só, uma seção sem título: a folha sai como sempre.
+  const sections = sheet.sections ?? [{ title: '', cues: sheet.cues }]
   return (
     <article className="bg-white font-sans text-[10pt] leading-snug text-black">
       <header className="border-b-[1.5pt] border-black pb-[3mm]">
@@ -26,65 +28,74 @@ export function PrintSheetView({ sheet }: { sheet: PrintSheet }) {
         </p>
       </header>
 
-      {sheet.cues.length === 0 ? (
+      {sheet.cues.length === 0 && sections.length <= 1 ? (
         <p className="mt-[5mm]">O roteiro está vazio.</p>
       ) : (
-        <table className="mt-[4mm] w-full border-collapse">
-          <thead className="[display:table-header-group]">
-            <tr className={HEAD_ROW}>
-              <Th className="w-[9mm]">Nº</Th>
-              <Th>Faixa e nota de deixa</Th>
-              <Th className="w-[23mm]">Etiqueta</Th>
-              <Th className="w-[16mm] text-right">Duração</Th>
-              <Th className="w-[52mm] pl-[3mm]">Como entra e sai</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {sheet.cues.map((cue) => (
-              <tr key={cue.number} className={BODY_ROW}>
-                <td className={`${CELL} font-mono text-[11pt] font-bold tabular-nums`}>{cue.number}</td>
-                {cue.step !== undefined ? (
-                  // Passo: o texto ocupa o lugar da etiqueta, da duração e do entra e sai.
-                  <td colSpan={4} className={CELL}>
-                    <p className="font-display text-[11pt] leading-tight font-semibold">
-                      <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Passo</span>
-                      {cue.step}
-                    </p>
-                    {cue.note && (
-                      <p className="mt-[1.5mm] border-l-[2.5pt] border-black pl-[2mm] text-[10.5pt] leading-snug font-semibold">
-                        <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Deixa</span>
-                        {cue.note}
-                      </p>
-                    )}
-                  </td>
-                ) : (
-                  <>
-                    <td className={`${CELL} pr-[3mm]`}>
-                      <p className="font-display text-[13pt] leading-tight font-semibold">{cue.name}</p>
-                      {!cue.hasAudio && <p className="text-[8pt] font-bold uppercase">Sem áudio</p>}
-                      {cue.note && (
-                        <p className="mt-[1.5mm] border-l-[2.5pt] border-black pl-[2mm] text-[10.5pt] leading-snug font-semibold">
-                          <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Deixa</span>
-                          {cue.note}
+        sections.map((section, sectionIndex) => (
+          <section key={sectionIndex} className={section.title ? 'mt-[6mm]' : undefined}>
+            {section.title && <h2 className="font-display text-[14pt] font-bold [break-after:avoid]">{section.title}</h2>}
+            {section.cues.length === 0 ? (
+              <p className="mt-[3mm]">Lista vazia.</p>
+            ) : (
+              <table className="mt-[4mm] w-full border-collapse">
+              <thead className="[display:table-header-group]">
+                <tr className={HEAD_ROW}>
+                  <Th className="w-[9mm]">Nº</Th>
+                  <Th>Faixa e nota de deixa</Th>
+                  <Th className="w-[23mm]">Etiqueta</Th>
+                  <Th className="w-[16mm] text-right">Duração</Th>
+                  <Th className="w-[52mm] pl-[3mm]">Como entra e sai</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {section.cues.map((cue) => (
+                  <tr key={cue.number} className={BODY_ROW}>
+                    <td className={`${CELL} font-mono text-[11pt] font-bold tabular-nums`}>{cue.number}</td>
+                    {cue.step !== undefined ? (
+                      // Passo: o texto ocupa o lugar da etiqueta, da duração e do entra e sai.
+                      <td colSpan={4} className={CELL}>
+                        <p className="font-display text-[11pt] leading-tight font-semibold">
+                          <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Passo</span>
+                          {cue.step}
                         </p>
-                      )}
-                    </td>
-                    <td className={CELL}>{cue.tag}</td>
-                    <td className={`${CELL} text-right font-mono tabular-nums`}>{cue.duration}</td>
-                    <td className="py-[2mm] pl-[3mm] text-[9pt]">
-                      <p>
-                        <span className="font-semibold">Entra:</span> {cue.enters}
-                      </p>
-                      <p>
-                        <span className="font-semibold">Sai:</span> {cue.exits}
-                      </p>
-                    </td>
-                  </>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                        {cue.note && (
+                          <p className="mt-[1.5mm] border-l-[2.5pt] border-black pl-[2mm] text-[10.5pt] leading-snug font-semibold">
+                            <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Deixa</span>
+                            {cue.note}
+                          </p>
+                        )}
+                      </td>
+                    ) : (
+                      <>
+                        <td className={`${CELL} pr-[3mm]`}>
+                          <p className="font-display text-[13pt] leading-tight font-semibold">{cue.name}</p>
+                          {!cue.hasAudio && <p className="text-[8pt] font-bold uppercase">Sem áudio</p>}
+                          {cue.note && (
+                            <p className="mt-[1.5mm] border-l-[2.5pt] border-black pl-[2mm] text-[10.5pt] leading-snug font-semibold">
+                              <span className="mr-[1.5mm] text-[7.5pt] tracking-[0.08em] uppercase">Deixa</span>
+                              {cue.note}
+                            </p>
+                          )}
+                        </td>
+                        <td className={CELL}>{cue.tag}</td>
+                        <td className={`${CELL} text-right font-mono tabular-nums`}>{cue.duration}</td>
+                        <td className="py-[2mm] pl-[3mm] text-[9pt]">
+                          <p>
+                            <span className="font-semibold">Entra:</span> {cue.enters}
+                          </p>
+                          <p>
+                            <span className="font-semibold">Sai:</span> {cue.exits}
+                          </p>
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            )}
+          </section>
+        ))
       )}
 
       {sheet.pads.length > 0 && (

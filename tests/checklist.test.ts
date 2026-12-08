@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
+import { DEFAULT_SETTINGS, createCue, createProject } from '../src/domain/defaults'
 import { buildChecklist, checklistSummary, listNames, smartFollowApplies, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
 import { PANIC_WITHOUT_KEY } from '../src/app/keymapText'
-import { findStepIssues } from '../src/app/stepChecks'
+import { findProjectStepIssues, findStepIssues } from '../src/app/stepChecks'
+import { createList } from '../src/domain/lists'
 import { createStepCue } from '../src/domain/steps'
 
 const NOW = new Date(2026, 11, 3, 18, 0).getTime()
@@ -394,5 +395,47 @@ describe('checagem: passos', () => {
     const onlySteps = buildChecklist({ ...ready(), cues: [], steps: findStepIssues([volume('v', null)]) })
     expect(onlySteps.find((entry) => entry.id === 'script')).toMatchObject({ tone: 'bad', text: 'O roteiro está vazio.' })
     expect(buildChecklist(ready()).some((entry) => entry.id.startsWith('step-'))).toBe(false)
+  })
+})
+
+describe('checagem: várias listas', () => {
+  it('checagem cita a lista com mais de uma; aviso de recomeçar sem sequência', () => {
+    const missing = [
+      { id: 'c1', name: 'Entrada', hasAudio: false, seconds: 0, measured: false, smartFollow: false, smartPending: false, list: 'Roteiro' },
+      { id: 'c2', name: 'Hino', hasAudio: true, seconds: 10, measured: true, smartFollow: false, smartPending: false, list: 'Festa' },
+      { id: 'c3', name: 'Valsa', hasAudio: false, seconds: 0, measured: false, smartFollow: false, smartPending: false, list: 'Festa' },
+      { id: 'c4', name: 'Baile', hasAudio: false, seconds: 0, measured: false, smartFollow: false, smartPending: false, list: 'Festa' },
+    ]
+    expect(item(with_('cues', missing), 'script').text).toBe('Roteiro: 1 faixa sem áudio: "Entrada". Festa: 2 faixas sem áudio: "Valsa" e "Baile".')
+    // Uma lista só: o texto de hoje, sem nome.
+    expect(item(with_('cues', [{ ...missing[0], list: undefined }]), 'script').text).toBe('1 faixa sem áudio: "Entrada".')
+
+    const pausa = createList('Pausa', { loop: true })
+    const loop = item({ ...ready(), idleLoops: [{ id: pausa.id, name: pausa.name }] }, `loop-${pausa.id}`)
+    expect(loop).toMatchObject({
+      tone: 'info',
+      text: '«Pausa» tem "Recomeçar do início" ligado, mas a sequência está desligada: a chave não faz nada.',
+    })
+    expect(buildChecklist(ready()).some((entry) => entry.id.startsWith('loop-'))).toBe(false)
+  })
+
+  it('passos: a posição conta dentro da lista e o texto cita a lista só com mais de uma', () => {
+    const project = createProject('Evento')
+    const festa = createList('Festa')
+    project.lists.push(festa)
+    const wait = createCue({ id: 'w', ...createStepCue('wait'), listId: festa.id })
+    project.cues.push(
+      createCue({ id: 'm1', assetId: 'a', listId: project.lists[0].id }),
+      createCue({ id: 'm2', assetId: 'a', listId: festa.id }),
+      wait,
+    )
+    const issues = findProjectStepIssues(project)
+    expect(issues).toEqual([{ kind: 'lastWait', id: 'w', number: '02', list: 'Festa' }])
+    expect(buildChecklist({ ...ready(), steps: issues }).find((entry) => entry.id === 'step-w')?.text).toBe(
+      'Festa: o passo 02 é a última linha: não há o que tocar depois da espera.',
+    )
+    project.lists.pop()
+    project.cues = project.cues.slice(0, 1)
+    expect(findProjectStepIssues(project)).toEqual([])
   })
 })

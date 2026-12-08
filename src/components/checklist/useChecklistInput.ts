@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { smartFollowApplies, type ChecklistInput, type PadReadiness } from '../../app/checklist'
-import { findStepIssues } from '../../app/stepChecks'
+import { findProjectStepIssues } from '../../app/stepChecks'
+import { listOf } from '../../domain/lists'
 import { isStep } from '../../domain/steps'
 import type { AssetMeta } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
@@ -159,12 +160,15 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         seconds: Number.isFinite(length) ? length : 0,
         measured: meta?.loudness != null,
         smartFollow,
+        // O nome da lista só aparece nos avisos com mais de uma lista.
+        ...(project && project.lists.length > 1 ? { list: listOf(project, cue)?.name.trim() || 'Sem nome' } : {}),
         vamp: cue.vamp,
         noAuthors: cue.assetId !== null && !cue.songAuthors.trim(),
         smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),
       }]
     }),
-    steps: findStepIssues(project?.cues ?? []),
+    steps: project ? findProjectStepIssues(project) : [],
+    idleLoops: (project?.lists ?? []).filter((list) => list.loop && !list.sequenceFollow).map((list) => ({ id: list.id, name: list.name })),
     pads: (project?.pads ?? []).map((pad) => ({ id: pad.id, name: pad.name, state: padState(pad.assetId) })),
     levelMusic: project?.settings.levelMusic ?? true,
     storage: {

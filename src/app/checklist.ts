@@ -25,6 +25,7 @@ export type CheckId =
   | 'ecad'
   | `vamp-${string}`
   | `step-${string}`
+  | `loop-${string}`
   | 'storage'
   | 'backup'
   | 'battery'
@@ -81,8 +82,8 @@ export interface ChecklistInput {
     label: string | null
   }
   /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
-   * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean }[]
+   * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. `list`: o nome da lista, só com mais de uma lista no evento. */
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean; list?: string }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -100,6 +101,8 @@ export interface ChecklistInput {
   masterVolume: number
   /** Passos do roteiro com problema (`findStepIssues`); `cues` traz só as músicas. */
   steps: readonly StepIssue[]
+  /** Listas com "Recomeçar" ligado e sequência desligada. */
+  idleLoops?: readonly { id: string; name: string }[]
   /** O nome da tecla do Parar tudo; `null` = sem tecla (aviso: é o botão de emergência). */
   panicKey: string | null
 }
@@ -202,10 +205,17 @@ function scriptItem({ cues }: ChecklistInput): CheckItem {
   const summary = `${count(cues.length, 'faixa', 'faixas')}, ${formatDuration(total)} no total.`
   const missing = cues.filter((cue) => !cue.hasAudio)
   if (missing.length > 0) {
+    const lists = [...new Set(missing.map((cue) => cue.list))] // uma frase por lista (com mais de uma)
+    const text = lists
+      .map((list) => {
+        const rows = missing.filter((cue) => cue.list === list)
+        return `${list === undefined ? '' : `${list}: `}${count(rows.length, 'faixa', 'faixas')} sem áudio: ${listNames(rows.map((cue) => cue.name))}.`
+      })
+      .join(' ')
     return {
       ...base,
       tone: 'bad',
-      text: `${count(missing.length, 'faixa', 'faixas')} sem áudio: ${listNames(missing.map((cue) => cue.name))}.`,
+      text,
       detail: `${summary} Abra a faixa e escolha o arquivo de novo.`,
       action: { label: 'Abrir a faixa', run: { kind: 'openCue', cueId: missing[0].id } },
     }
@@ -292,6 +302,16 @@ function vampItems({ cues }: ChecklistInput): CheckItem[] {
       title: 'Repetir trecho',
       text: `«${shorten(cue.name)}» repete um trecho: o TOCAR seguinte sai da repetição.`,
     }))
+}
+
+/** "Recomeçar do início" numa lista sem sequência: só informa. */
+function idleLoopItems({ idleLoops = [] }: ChecklistInput): CheckItem[] {
+  return idleLoops.map((list) => ({
+    id: `loop-${list.id}` as const,
+    tone: 'info' as const,
+    title: 'Recomeçar do início',
+    text: `«${shorten(list.name)}» tem "Recomeçar do início" ligado, mas a sequência está desligada: a chave não faz nada.`,
+  }))
 }
 
 /** Faixas com áudio sem autor: o relatório do ECAD sairia com a coluna em branco (só informa). */
@@ -431,6 +451,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     smartFollowItem(input),
     ...vampItems(input),
     ...stepItems(input.steps),
+    ...idleLoopItems(input),
     ecadItem(input),
     storageItem(input),
     backupItem(input),
