@@ -107,6 +107,19 @@ describe('troca alinhada pendente da Festa: gestos na Entrada não a desfazem', 
     expect([scope('e2'), scope('f1')]).toEqual([true, false])
   })
 
+  it('a próxima da troca pendente foi apagada do evento: o re-arme a alcança (desfaz, como antes)', () => {
+    load([list('festa')], [music('f1', 'festa'), music('f2', 'festa'), music('f3', 'festa')])
+    controller.setActiveList('festa')
+    controller.selectCue('f2', 'festa')
+    useProjectStore.getState().removeCue('f2')
+    // O listSelection re-armou a aba com a linha que ocupou o lugar; o alcance pega a faixa que saiu do evento.
+    expect(vi.mocked(engine.armCue).mock.calls.at(-1)?.[0]).toMatchObject({ id: 'f3' })
+    const scope = lastArmScope()
+    expect([scope('f2'), scope('f3')]).toEqual([true, true])
+    controller.go()
+    expect(lastPlayScope()('f2')).toBe(true)
+  })
+
   it('na mesma lista, como antes: o TOCAR da Festa alcança as pendentes da Festa', () => {
     twoLists()
     controller.setActiveList('festa')

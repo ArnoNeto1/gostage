@@ -29,12 +29,15 @@ const activeListId = (): string => useUiStore.getState().activeListId
 const selectedOf = (listId: string): string | null => selectedIn(useUiStore.getState(), listId)
 /**
  * O alcance de um gesto numa lista no motor: as trocas alinhadas pendentes que ele pode desfazer são só as da
- * mesma lista (trocar de aba ou tocar na Entrada não mexe na troca da Festa).
+ * mesma lista (trocar de aba ou tocar na Entrada não mexe na troca da Festa). Faixa que saiu do evento (apagada,
+ * Desfazer, lista excluída) fica no alcance: a troca para ela se desfaz, como antes.
  */
 const sameList =
   (listId: string) =>
-  (cueId: string): boolean =>
-    project()?.cues.find((c) => c.id === cueId)?.listId === listId
+  (cueId: string): boolean => {
+    const cue = project()?.cues.find((c) => c.id === cueId)
+    return cue === undefined || cue.listId === listId
+  }
 
 /** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave da lista está ligada. */
 function effective(cue: Cue): Cue {

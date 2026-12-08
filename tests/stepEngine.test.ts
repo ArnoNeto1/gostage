@@ -215,6 +215,15 @@ describe('troca na batida (A sai em 80 s, B prepara muda desde 78 s) e o aviso d
     expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
   })
 
+  it('B saiu do evento (alcance aceita faixa desconhecida): o arm de outra desfaz a troca, cut true', async () => {
+    const rig = await pending()
+    const events = new Set(['a', 'c']) // B foi apagada do roteiro
+    rig.player.arm(trackC, (cueId) => !events.has(cueId) || cueId === 'c')
+    await rig.run(1.2)
+    expect(rig.player.get(rig.idB)).toBeUndefined()
+    expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
+  })
+
   it('a entrada falha no vigia: a escondida para com cut true', async () => {
     const rig = await pending()
     vi.spyOn(AlignedEntry.prototype, 'tick').mockImplementationOnce(() => {
