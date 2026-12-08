@@ -42,6 +42,11 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
     private readonly RemoteSettings _settings;
     private readonly object _gate = new();
     private bool _pageReady;
+    /// <summary>
+    /// Depois de PageReloading: a página velha ainda vive até descarregar e manda batimentos. Só o "hello" da página
+    /// nova libera o próximo estado a marcar a página como pronta.
+    /// </summary>
+    private bool _awaitingHello;
     private string? _state;
     private string? _error;
     private bool _disposed;
@@ -98,6 +103,7 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         switch (type)
         {
             case Prefix + "hello":
+                lock (_gate) _awaitingHello = false;
                 PostStatus();
                 break;
             case Prefix + "state":
@@ -122,6 +128,7 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         lock (_gate)
         {
             _pageReady = false;
+            _awaitingHello = true;
             UpdateGreeting();
         }
         _server.Broadcast(PageJson(false));
@@ -171,6 +178,8 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         bool becameReady;
         lock (_gate)
         {
+            // Estado da página que está saindo: ignorado até a nova dizer "hello".
+            if (_awaitingHello) return;
             becameReady = !_pageReady;
             _pageReady = true;
             _state = message;

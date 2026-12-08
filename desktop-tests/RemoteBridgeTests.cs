@@ -152,6 +152,16 @@ public sealed class RemoteBridgeTests : IDisposable
         await RemoteKit.Send(ws, Cmd("a1", RemoteKit.NowMs));
         Assert.Equal("{\"t\":\"ack\",\"id\":\"a1\",\"result\":\"unavailable\"}", await RemoteKit.Receive(ws));
 
+        // Batimento da página velha, ainda viva até descarregar: não pode marcar a página como pronta.
+        FromPage(State);
+        await RemoteKit.Send(ws, Cmd("a2", RemoteKit.NowMs));
+        Assert.Equal("{\"t\":\"ack\",\"id\":\"a2\",\"result\":\"unavailable\"}", await RemoteKit.Receive(ws));
+        Assert.DoesNotContain(_page.Posts, p => p.Contains("stagecue:remote:command", StringComparison.Ordinal));
+
+        // A página nova se apresenta (hello, respondido com status) e manda o estado: pronta de novo.
+        int statuses = _page.Posts.Count(p => p.Contains("stagecue:remote:status", StringComparison.Ordinal));
+        FromPage("{\"type\":\"stagecue:remote:hello\"}");
+        Assert.Equal(statuses + 1, _page.Posts.Count(p => p.Contains("stagecue:remote:status", StringComparison.Ordinal)));
         FromPage(State);
         Assert.Equal("{\"t\":\"page\",\"ok\":true}", await RemoteKit.Receive(ws));
         Assert.Equal("{\"t\":\"state\",\"s\":{\"v\":1,\"ready\":true}}", await RemoteKit.Receive(ws));
