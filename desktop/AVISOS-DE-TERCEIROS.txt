@@ -267,7 +267,7 @@ SOFTWARE.
 
 Biblioteca qrcode-generator, de Kazuhiko Arase, licença MIT.
 https://github.com/kazuhikoarase/qrcode-generator
-O código da biblioteca vai junto da página do GoStage (arquivo web\ do app).
+O código da biblioteca vai embutido na página do GoStage.
 
 The MIT License (MIT)
 
