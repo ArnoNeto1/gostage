@@ -2,6 +2,7 @@ import './remote.css'
 import { createClock } from './clock'
 import { createHold } from './hold'
 import { keepAwake } from './keepAwake'
+import { linkCheckResult, needsLinkCheck } from './linkCheck'
 import type { RemoteCommand, RemoteState } from './protocol'
 import { isStale } from './watchdog'
 import { type LastStatus, type RemoteViewInput, remoteView } from './view'
@@ -35,6 +36,16 @@ const FORGET_MS = 30_000
 let lastHeard = 0
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let pingTimer: ReturnType<typeof setInterval> | undefined
+/** Quedas seguidas sem o WebSocket abrir (linkCheck.ts). */
+let failedOpens = 0
+/** Conferindo o link agora: ninguém reconecta enquanto isso. */
+let checking = false
+/** Código trocado: não tenta mais (só lendo o QR de novo). */
+let halted = false
+/** Bloqueado pelo notebook: não reconecta antes disto (Date.now()). */
+let holdUntil = 0
+/** Aviso do link no lugar do "Sem conexão". */
+let linkBanner: string | null = null
 
 /** Id aleatório do toque. O notebook guarda as respostas por id, então não pode repetir entre celulares. */
 function newId(): string {
@@ -83,14 +94,19 @@ function onMessage(raw: unknown): void {
 
 function connect(): void {
   clearTimeout(retryTimer)
+  if (halted) return
   conn = 'connecting'
+  linkBanner = null
+  let opened = false
   const ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(key)}`)
   socket = ws
   ws.onopen = () => {
     if (socket !== ws) return
+    opened = true
     lastHeard = Date.now()
     conn = 'open'
     attempt = 0
+    failedOpens = 0
     sendPing()
     clearInterval(pingTimer)
     pingTimer = setInterval(sendPing, PING_MS)
@@ -101,19 +117,52 @@ function connect(): void {
     lastHeard = Date.now()
     onMessage(e.data)
   }
-  ws.onclose = () => drop(ws)
+  ws.onclose = () => drop(ws, opened)
   ws.onerror = () => ws.close()
 }
 
-/** A conexão acabou (fechou ou ficou muda): mostra "Sem conexão" e tenta de novo com espera crescente. */
-function drop(ws: WebSocket): void {
+/**
+ * A conexão acabou (fechou ou ficou muda): mostra "Sem conexão" e tenta de novo com espera crescente. Se caiu sem
+ * nunca abrir, antes confere se o link ainda vale (código trocado ou celular bloqueado).
+ */
+function drop(ws: WebSocket, opened = true): void {
   if (socket !== ws) return
   socket = null
   clearInterval(pingTimer)
   conn = 'closed'
   page = false
   render()
-  retryTimer = setTimeout(connect, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)])
+  if (!opened && needsLinkCheck(++failedOpens)) void checkLink()
+  else retry()
+}
+
+function retry(ms: number = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)]): void {
+  clearTimeout(retryTimer)
+  retryTimer = setTimeout(connect, ms)
+}
+
+/** Pede a própria página de novo: 403 = código trocado (para de vez), 429 = bloqueado (espera 30 s). */
+async function checkLink(): Promise<void> {
+  checking = true
+  let status: number | null = null
+  try {
+    status = (await fetch(location.href, { cache: 'no-store' })).status
+  } catch {
+    // Sem rede ou notebook fora do ar: segue tentando como antes.
+  }
+  checking = false
+  const result = linkCheckResult(status)
+  if (result.kind === 'stop') {
+    halted = true
+    linkBanner = result.banner
+  } else if (result.kind === 'wait') {
+    linkBanner = result.banner
+    holdUntil = Date.now() + result.ms
+    retry(result.ms)
+  } else {
+    retry()
+  }
+  render()
 }
 
 /** Socket "aberto" mas sem ouvir o notebook há 3 s: considera morto, fecha e reconecta. */
@@ -173,7 +222,7 @@ function setText(el: HTMLElement, text: string | null): void {
 function render(): void {
   if (last && last.status !== 'sent' && Date.now() - lastAt > NOTICE_MS) last = null
   const v = remoteView({ conn, page, state, offset: clock.offset(), now: Date.now(), last })
-  setText(els.banner, key ? v.banner : 'Link inválido: leia o QR de novo')
+  setText(els.banner, key ? (linkBanner ?? v.banner) : 'Link inválido: leia o QR de novo')
   setText(els.playing, v.playing ?? 'Nada tocando')
   els.playing.hidden = false
   setText(els.remaining, v.remaining)
@@ -232,7 +281,7 @@ keepAwake()
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !key) return
   checkAlive()
-  if (!socket) connect()
+  if (!socket && !checking && !halted && Date.now() >= holdUntil) connect()
 })
 render()
 setInterval(render, RENDER_MS)
