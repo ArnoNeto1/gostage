@@ -52,4 +52,30 @@ describe('loadMachinePreferences', () => {
     expect(useVoiceStore.getState().configs).toEqual({})
     expect(error).toHaveBeenCalled()
   })
+
+  it('abaixar com a voz: a mesa de entradas falha e a voz ainda carrega', async () => {
+    useVoiceStore.setState({ configs: {}, loaded: false })
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const real = db.getKv
+    vi.spyOn(db, 'getKv').mockImplementation(async (key: Parameters<typeof real>[0]) => {
+      if (key === 'inputChannels') throw new Error('banco fora')
+      if (key === 'voiceDuck') return { mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } }
+      return real(key)
+    })
+    await loadMachinePreferences().catch(() => undefined)
+    expect(useVoiceStore.getState().configs).toEqual({ mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } })
+  })
+
+  it('abaixar com a voz: a primeira preferência falha e a voz ainda carrega', async () => {
+    useVoiceStore.setState({ configs: {}, loaded: false })
+    const real = db.getKv
+    vi.spyOn(db, 'getKv').mockImplementation(async (key: Parameters<typeof real>[0]) => {
+      if (key === 'presenterRemote') throw new Error('banco fora')
+      if (key === 'voiceDuck') return { mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } }
+      return real(key)
+    })
+    await expect(loadMachinePreferences()).rejects.toThrow('banco fora')
+    expect(useVoiceStore.getState().configs).toEqual({ mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } })
+  })
 })

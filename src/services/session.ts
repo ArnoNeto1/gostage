@@ -1,14 +1,13 @@
 import { isDesktopApp } from '../app/desktopBridge'
+import { loadVoiceDuckConfigs } from '../app/voiceDuck'
 import { AudioEngine } from '../audio/AudioEngine'
 import { sanitizePreviewDevice, sanitizePreviewVolume } from '../audio/decisions'
 import { listOutputDevices, requestDeviceLabels } from '../audio/outputDevices'
 import { getKv, setKv } from '../persistence/db'
 import { requestPersistentStorage } from '../persistence/storage'
 import { useUiStore } from '../store/uiStore'
-import { useVoiceStore } from '../store/voiceStore'
 import { loadInputChannels } from './inputPreferences'
 import { loadKeymap } from './keymapPreferences'
-import { loadVoiceDuck } from './voiceDuckPreferences'
 import { wakeLock } from './wakeLock'
 
 /**
@@ -16,26 +15,25 @@ import { wakeLock } from './wakeLock'
  * entradas, abaixar com a voz), carregadas antes da ativação do motor.
  */
 export async function loadMachinePreferences(): Promise<void> {
-  // Só `true` liga: valor ausente ou estranho no banco = desligado.
-  useUiStore.getState().setPresenterRemote((await getKv('presenterRemote')) === true)
-  await loadKeymap()
-  const engine = AudioEngine.get()
-  const outputId = await getKv('outputDeviceId')
-  const outputLabel = await getKv('outputDeviceLabel')
-  if (typeof outputId === 'string' && outputId) await engine.outputs.select(outputId, typeof outputLabel === 'string' ? outputLabel : '')
-  // Fone da prévia: dado antigo ou estranho volta ao padrão (mesmas caixas do evento, volume 100%).
-  engine.preview.setVolume(sanitizePreviewVolume(await getKv('previewVolume')))
-  const previewLabel = await getKv('previewDeviceLabel')
-  engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')), typeof previewLabel === 'string' ? previewLabel : '')
-  // Mesa de entradas: só guarda a configuração; os aparelhos abrem na ativação do áudio.
-  await loadInputChannels()
-  // Abaixar com a voz: falha na leitura não atrapalha o resto (fica tudo desligado).
+  // Abaixar com a voz: lido à parte, logo no começo. Nunca lança e não depende das outras leituras
+  // (uma falha nelas não deixa o automático desligado sem aviso).
+  const voice = loadVoiceDuckConfigs()
   try {
-    const loaded = await loadVoiceDuck()
-    // O que a tela já mudou antes da leitura terminar vale mais que o guardado.
-    useVoiceStore.setState((s) => ({ configs: { ...loaded, ...s.configs } }))
-  } catch (err) {
-    console.error('[GoStage] falha ao ler o abaixar com a voz', err)
+    // Só `true` liga: valor ausente ou estranho no banco = desligado.
+    useUiStore.getState().setPresenterRemote((await getKv('presenterRemote')) === true)
+    await loadKeymap()
+    const engine = AudioEngine.get()
+    const outputId = await getKv('outputDeviceId')
+    const outputLabel = await getKv('outputDeviceLabel')
+    if (typeof outputId === 'string' && outputId) await engine.outputs.select(outputId, typeof outputLabel === 'string' ? outputLabel : '')
+    // Fone da prévia: dado antigo ou estranho volta ao padrão (mesmas caixas do evento, volume 100%).
+    engine.preview.setVolume(sanitizePreviewVolume(await getKv('previewVolume')))
+    const previewLabel = await getKv('previewDeviceLabel')
+    engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')), typeof previewLabel === 'string' ? previewLabel : '')
+    // Mesa de entradas: só guarda a configuração; os aparelhos abrem na ativação do áudio.
+    await loadInputChannels()
+  } finally {
+    await voice
   }
 }
 

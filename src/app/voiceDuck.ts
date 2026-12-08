@@ -2,7 +2,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { DB_FLOOR, linToDb } from '../audio/metering'
 import type { InputChannelState, InputMeterReading } from '../audio/types'
 import { DEFAULT_VOICE_DUCK, normalizeVoiceDuck, VoiceGate, type VoiceDuckConfig } from '../audio/voiceGate'
-import { saveVoiceDuck } from '../services/voiceDuckPreferences'
+import { loadVoiceDuck, saveVoiceDuck } from '../services/voiceDuckPreferences'
 import { useVoiceStore } from '../store/voiceStore'
 
 /** Intervalo do laço que escuta as entradas (ms). */
@@ -87,26 +87,76 @@ export function startVoiceDuck(deps: Partial<VoiceDuckDeps> = {}): () => void {
     }
     if (!sameVoiced(voiced, useVoiceStore.getState().voiced)) useVoiceStore.setState({ voiced })
     if (any !== ducking) {
-      ducking = any
+      // Só grava depois que o motor aceitou: se lançar, tenta de novo no próximo tick.
       d.setAutoDuck(any)
+      ducking = any
     }
   }
 
-  const timer = setInterval(tick, TICK_MS)
-  return () => {
+  /** Um erro no tick foi registrado e ainda não houve tick limpo (evita uma linha a cada 50 ms). */
+  let tickFailing = false
+  const safeTick = (): void => {
+    try {
+      tick()
+      tickFailing = false
+    } catch (error) {
+      if (!tickFailing) {
+        tickFailing = true
+        console.error('[voiceDuck] falha no laço da voz', error)
+      }
+    }
+  }
+
+  // Um laço só: ligar de novo desliga o anterior.
+  running?.()
+  const timer = setInterval(safeTick, TICK_MS)
+  let stopped = false
+  const stop = (): void => {
+    if (stopped) return
+    stopped = true
     clearInterval(timer)
+    if (running === stop) running = null
     if (ducking) {
       ducking = false
-      d.setAutoDuck(false)
+      try {
+        d.setAutoDuck(false)
+      } catch (error) {
+        console.error('[voiceDuck] falha ao soltar o automático', error)
+      }
     }
     if (Object.keys(useVoiceStore.getState().voiced).length > 0) useVoiceStore.setState({ voiced: {} })
   }
+  running = stop
+  return stop
 }
 
-/** Muda a configuração de uma entrada (a tela chama); valida e grava todas, agrupado. */
+/** O laço ligado agora (`null` = nenhum). */
+let running: (() => void) | null = null
+
+/**
+ * Lê a configuração guardada para a store. Nunca lança: falha só registra. O que a tela mudou antes da
+ * leitura terminar vale mais que o guardado e, nesse caso, o conjunto é gravado de uma vez.
+ */
+export async function loadVoiceDuckConfigs(load: () => Promise<Record<string, VoiceDuckConfig>> = loadVoiceDuck): Promise<void> {
+  let stored: Record<string, VoiceDuckConfig> = {}
+  try {
+    stored = await load()
+  } catch (error) {
+    console.error('[GoStage] falha ao ler o abaixar com a voz', error)
+  }
+  const edited = useVoiceStore.getState().configs
+  const configs = { ...stored, ...edited }
+  useVoiceStore.setState({ configs, loaded: true })
+  if (Object.keys(edited).length > 0) saveVoiceDuck(configs)
+}
+
+/**
+ * Muda a configuração de uma entrada (a tela chama); valida e grava todas, agrupado. Antes da leitura
+ * da configuração guardada só muda a store (gravar o mapa parcial apagaria as outras entradas no disco).
+ */
 export function setVoiceDuck(id: string, patch: Partial<VoiceDuckConfig>): void {
-  const configs = useVoiceStore.getState().configs
+  const { configs, loaded } = useVoiceStore.getState()
   const next = { ...configs, [id]: normalizeVoiceDuck({ ...(configs[id] ?? DEFAULT_VOICE_DUCK), ...patch }) }
   useVoiceStore.setState({ configs: next })
-  saveVoiceDuck(next)
+  if (loaded) saveVoiceDuck(next)
 }

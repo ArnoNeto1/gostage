@@ -8,6 +8,8 @@ import type { VoiceDuckConfig } from '../audio/voiceGate'
 interface VoiceState {
   configs: Record<string, VoiceDuckConfig>
   voiced: Record<string, boolean>
+  /** A configuração guardada já foi lida (antes disso, mudanças da tela não vão para o disco). */
+  loaded: boolean
 }
 
-export const useVoiceStore = create<VoiceState>()(() => ({ configs: {}, voiced: {} }))
+export const useVoiceStore = create<VoiceState>()(() => ({ configs: {}, voiced: {}, loaded: false }))
