@@ -3,6 +3,7 @@ import { createClock } from './clock'
 import { createHold } from './hold'
 import { keepAwake } from './keepAwake'
 import type { RemoteCommand, RemoteState } from './protocol'
+import { isStale } from './watchdog'
 import { type LastStatus, type RemoteViewInput, remoteView } from './view'
 
 // Página do celular: liga ao notebook por WebSocket e manda os toques. Mensagens (RemoteBridge.cs / RemoteConnection.cs):
@@ -31,6 +32,7 @@ let attempt = 0
 /** Toques mandados e se já passaram de 2 s sem resposta; uma resposta tardia ainda corrige o aviso. */
 const pending = new Map<string, 'waiting' | 'unconfirmed'>()
 const FORGET_MS = 30_000
+let lastHeard = 0
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let pingTimer: ReturnType<typeof setInterval> | undefined
 
@@ -86,6 +88,7 @@ function connect(): void {
   socket = ws
   ws.onopen = () => {
     if (socket !== ws) return
+    lastHeard = Date.now()
     conn = 'open'
     attempt = 0
     sendPing()
@@ -94,21 +97,36 @@ function connect(): void {
     render()
   }
   ws.onmessage = (e) => {
-    if (socket === ws) onMessage(e.data)
-  }
-  ws.onclose = () => {
     if (socket !== ws) return
-    socket = null
-    clearInterval(pingTimer)
-    conn = 'closed'
-    page = false
-    render()
-    retryTimer = setTimeout(connect, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)])
+    lastHeard = Date.now()
+    onMessage(e.data)
   }
+  ws.onclose = () => drop(ws)
   ws.onerror = () => ws.close()
 }
 
+/** A conexão acabou (fechou ou ficou muda): mostra "Sem conexão" e tenta de novo com espera crescente. */
+function drop(ws: WebSocket): void {
+  if (socket !== ws) return
+  socket = null
+  clearInterval(pingTimer)
+  conn = 'closed'
+  page = false
+  render()
+  retryTimer = setTimeout(connect, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)])
+}
+
+/** Socket "aberto" mas sem ouvir o notebook há 3 s: considera morto, fecha e reconecta. */
+function checkAlive(): boolean {
+  const ws = socket
+  if (!ws || conn !== 'open' || !isStale(lastHeard, Date.now())) return true
+  ws.close()
+  drop(ws)
+  return false
+}
+
 function sendPing(): void {
+  if (!checkAlive()) return
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ t: 'ping', c: Date.now() }))
 }
 
@@ -212,7 +230,9 @@ document.addEventListener('contextmenu', (e) => e.preventDefault())
 keepAwake()
 // Ao voltar para a página (tela acesa de novo), não espera a próxima tentativa: reconecta já.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && key && !socket) connect()
+  if (document.visibilityState !== 'visible' || !key) return
+  checkAlive()
+  if (!socket) connect()
 })
 render()
 setInterval(render, RENDER_MS)
