@@ -82,8 +82,9 @@ export function currentRemoteState(): RemoteState {
   const list = project ? cuesOf(project, activeListId) : []
   const index = selectedCueId ? list.findIndex((c) => c.id === selectedCueId) : -1
   const cue = index >= 0 ? list[index] : undefined
-  const listName =
-    project && project.lists.length > 1 ? project.lists.find((l) => l.id === activeListId)?.name.trim() || 'Lista' : undefined
+  const activeList = project?.lists.find((l) => l.id === activeListId)
+  // Só com mais de uma lista, como no GoButton.
+  const listName = project && project.lists.length > 1 ? activeList?.name.trim() || 'Lista' : undefined
   const vamp = liveVampState(channelsOfList(engine.channels, project?.cues ?? [], activeListId))
 
   const cueNumbers: Record<string, string> = {}

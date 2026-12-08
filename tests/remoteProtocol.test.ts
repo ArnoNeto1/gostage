@@ -63,6 +63,13 @@ describe('stateChanged', () => {
     expect(stateChanged(withRemaining(null), withRemaining(null))).toBe(false)
   })
 
+  it('wait.until com jitter de poucos ms: não mudou; diferença grande: mudou', () => {
+    const w = (until: number): RemoteState => ({ ...base, wait: { until } })
+    expect(stateChanged(w(50000), w(50002))).toBe(false)
+    expect(stateChanged(w(50000), w(50999))).toBe(false)
+    expect(stateChanged(w(50000), w(51500))).toBe(true)
+  })
+
   it('faixa, botão, microfone e espera diferentes: mudou', () => {
     expect(stateChanged(base, { ...base, playing: null })).toBe(true)
     expect(stateChanged(base, { ...base, go: { ...base.go, enabled: false } })).toBe(true)

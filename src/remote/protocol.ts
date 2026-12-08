@@ -45,7 +45,8 @@ export function stateChanged(a: RemoteState | null, b: RemoteState): boolean {
   if (!a) return true
   if (a.ready !== b.ready || a.lower !== b.lower || a.lowerEnabled !== b.lowerEnabled || a.mic !== b.mic) return true
   if (a.go.action !== b.go.action || a.go.caption !== b.go.caption || a.go.enabled !== b.go.enabled) return true
-  if (a.wait?.until !== b.wait?.until) return true
+  // `until` vem de performance.now() fracionário: o mesmo Esperar varia ~1 ms a cada montagem.
+  if (!a.wait || !b.wait ? a.wait !== b.wait : Math.abs(a.wait.until - b.wait.until) >= 1000) return true
   if (!a.playing || !b.playing) return a.playing !== b.playing
   return (
     a.playing.name !== b.playing.name ||
