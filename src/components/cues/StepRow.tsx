@@ -3,6 +3,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { Check, Copy, GripVertical, Layers, Pencil, Play, Timer, Trash, Volume1, type LucideIcon } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
 import { cancelWait, playStepNow, selectCue } from '../../app/controller'
+import { cuesOf } from '../../domain/lists'
 import { lineNumber, stepLineText } from '../../domain/steps'
 import type { Cue, CueStep, StepKind } from '../../domain/types'
 import { usePlaybackStore } from '../../store/playbackStore'
@@ -10,6 +11,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useStepStore, waitWith } from '../../store/stepStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
+import { MoveToListMenu } from './MoveToListMenu'
 import { WaitLine, WaitTarget } from './WaitText'
 
 const KIND_LOOK: Record<StepKind, { Icon: LucideIcon; text: string; bg: string }> = {
@@ -34,7 +36,7 @@ export const StepRow = memo(function StepRow({ cue, index, selected, inGroup }: 
   const sortable = useSortable({ id: cue.id })
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
   // O texto é uma string no store: a linha só re-renderiza quando ele muda.
-  const text = useProjectStore((s) => stepLineText(cue, s.project?.cues ?? []))
+  const text = useProjectStore((s) => stepLineText(cue, s.project ? cuesOf(s.project, cue.listId) : []))
   const waiting = useStepStore((s) => waitWith(s.waits, cue.id) !== null)
   const look = KIND_LOOK[cue.step.kind]
   const runnable = cue.step.kind !== 'wait'
@@ -118,6 +120,7 @@ function StepActions({ cue, runnable, waiting, selected }: { cue: Cue; runnable:
       <IconButton label="Duplicar passo" onClick={() => store().duplicateCue(cue.id)}>
         <Copy size={16} aria-hidden />
       </IconButton>
+      <MoveToListMenu cue={cue} />
       <ConfirmButton
         iconOnly
         icon={<Trash size={15} aria-hidden />}

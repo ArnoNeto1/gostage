@@ -1,5 +1,6 @@
 import { Trash } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { cuesOf } from '../../domain/lists'
 import { groupMembers, groupShortfallText, lineNumber, volumeTargetOptions } from '../../domain/steps'
 import type { Cue, CueStep, GroupStep, VolumeStep, WaitStep } from '../../domain/types'
 import { useProjectStore } from '../../store/projectStore'
@@ -62,7 +63,7 @@ export function StepEditor() {
       }
     >
       <div className="flex flex-col gap-4">
-        {step.kind === 'volume' && <VolumeFields step={step} setStep={setStep} />}
+        {step.kind === 'volume' && <VolumeFields cue={cue} step={step} setStep={setStep} />}
         {step.kind === 'wait' && <WaitFields step={step} setStep={setStep} />}
         {step.kind === 'group' && <GroupFields cue={cue} step={step} setStep={setStep} />}
         <Field label="Nota de deixa" hint="Aparece em destaque na linha durante o evento.">
@@ -78,8 +79,10 @@ export function StepEditor() {
   )
 }
 
-function VolumeFields({ step, setStep }: { step: VolumeStep; setStep: SetStep }) {
-  const cues = useProjectStore((s) => s.project?.cues ?? EMPTY)
+function VolumeFields({ cue, step, setStep }: { cue: Cue; step: VolumeStep; setStep: SetStep }) {
+  const all = useProjectStore((s) => s.project?.cues ?? EMPTY)
+  // As músicas da lista do próprio passo.
+  const cues = useMemo(() => cuesOf({ cues: all as Cue[] }, cue.listId), [all, cue.listId])
   const options = useMemo(() => volumeTargetOptions(cues), [cues])
   // Alvo apagado: o passo guarda o id e não age; o select diz a verdade, com uma opção desabilitada.
   const value = step.target ?? ''
@@ -155,7 +158,8 @@ function SecondsInput({ value, onChange }: { value: number; onChange: (seconds: 
 }
 
 function GroupFields({ cue, step, setStep }: { cue: Cue; step: GroupStep; setStep: SetStep }) {
-  const cues = useProjectStore((s) => s.project?.cues ?? EMPTY)
+  const all = useProjectStore((s) => s.project?.cues ?? EMPTY)
+  const cues = useMemo(() => cuesOf({ cues: all as Cue[] }, cue.listId), [all, cue.listId])
   const members = groupMembers(cues, cues.findIndex((c) => c.id === cue.id))
   return (
     <>

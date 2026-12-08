@@ -12,13 +12,14 @@ const ITEMS: ReadonlyArray<{ kind: StepKind; description: string }> = [
   { kind: 'group', description: 'Disparar as linhas de baixo no mesmo instante' },
 ]
 
-/** O passo entra logo abaixo da linha selecionada (ou no fim do roteiro); a seleção não muda e o editor abre. */
+/** O passo entra logo abaixo da linha selecionada (ou no fim da lista aberta); a seleção não muda e o editor abre. */
 function addStep(kind: StepKind): void {
   const { project } = useProjectStore.getState()
   if (!project) return
   const selectedId = useUiStore.getState().selectedCueId
   const selected = selectedId === null ? -1 : project.cues.findIndex((c) => c.id === selectedId)
-  const cue = useProjectStore.getState().addCue(createStepCue(kind), selected < 0 ? undefined : selected + 1)
+  const listId = useUiStore.getState().activeListId
+  const cue = useProjectStore.getState().addCue({ ...createStepCue(kind), listId }, selected < 0 ? undefined : selected + 1)
   if (cue) useUiStore.getState().openEditor(cue.id)
 }
 

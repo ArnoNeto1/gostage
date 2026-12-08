@@ -23,8 +23,9 @@ export function SequenceDialog() {
 
 function SequenceBody() {
   const close = useUiStore((s) => s.closeDialog)
-  // Até haver aba aberta (Tarefa 3), os ajustes são os da primeira lista.
-  const list = useProjectStore((s) => s.project?.lists[0])
+  // Os ajustes são os da lista da aba aberta.
+  const activeListId = useUiStore((s) => s.activeListId)
+  const list = useProjectStore((s) => s.project?.lists.find((l) => l.id === activeListId))
   const unavailable = useRhythmQueue((s) => s.unavailable)
   if (!list) return null
 

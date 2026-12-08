@@ -6,6 +6,7 @@ import { redoEdit, undoEdit } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
 import { addCuesFromFiles } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
+import { cuesOf } from '../../domain/lists'
 import type { Cue } from '../../domain/types'
 import { groupOwners, isStep } from '../../domain/steps'
 import { sequenceToggleLabel } from '../../domain/sequence'
@@ -20,6 +21,7 @@ import { EcadButton } from '../ecad/EcadButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
 import { StepAddMenu } from './StepAddMenu'
+import { ListTabs } from './ListTabs'
 import { StepRow } from './StepRow'
 
 const EMPTY_CUES: Cue[] = []
@@ -28,7 +30,12 @@ const CUE_TARGET: LibraryTarget = { kind: 'cue' }
 
 /** Painel esquerdo: roteiro em sequência (arrastável e aceitando arquivos do PC). O TOCAR fica no topo. */
 export function CueListPanel() {
-  const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
+  const allCues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
+  const activeListId = useUiStore((s) => s.activeListId)
+  const listName = useProjectStore((s) => s.project?.lists.find((l) => l.id === activeListId)?.name ?? '')
+  const manyLists = useProjectStore((s) => (s.project?.lists.length ?? 1) > 1)
+  // Só as linhas da aba aberta; a ordem de cada lista é a ordem das faixas dela no evento.
+  const cues = useMemo(() => cuesOf({ cues: allCues }, activeListId), [allCues, activeListId])
   const assets = useProjectStore((s) => s.assets)
   const selectedId = useUiStore((s) => s.selectedCueId)
   const listRef = useRef<HTMLOListElement>(null)
@@ -63,13 +70,14 @@ export function CueListPanel() {
 
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
     if (!over || active.id === over.id) return
-    const from = ids.indexOf(String(active.id))
-    const to = ids.indexOf(String(over.id))
+    // Os índices do `moveCue` são os do evento inteiro; as duas linhas são da mesma lista (só ela está à vista).
+    const from = allCues.findIndex((c) => c.id === active.id)
+    const to = allCues.findIndex((c) => c.id === over.id)
     if (from >= 0 && to >= 0) useProjectStore.getState().moveCue(from, to)
   }
 
   const importFiles = (files: File[]): void => {
-    if (files.length > 0 && progress === null) void addCuesFromFiles(files, setProgress)
+    if (files.length > 0 && progress === null) void addCuesFromFiles(files, setProgress, activeListId)
   }
 
   // Arquivos do PC soltos no roteiro viram cues no fim da lista.
@@ -104,6 +112,7 @@ export function CueListPanel() {
       className="relative flex min-h-0 flex-col rounded-xl border border-line bg-panel"
       {...fileDrop}
     >
+      <ListTabs />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
         <h2 className="font-display text-2xl font-semibold" title={summary}>
           Roteiro do evento
@@ -122,7 +131,7 @@ export function CueListPanel() {
         </div>
       </div>
       {cues.length === 0 ? (
-        <EmptyState progress={progress} onFiles={importFiles} />
+        <EmptyState progress={progress} onFiles={importFiles} manyLists={manyLists} />
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -150,7 +159,9 @@ export function CueListPanel() {
       )}
       {dropping && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-go bg-base/85">
-          <p className="font-display text-2xl font-semibold text-go">Solte para adicionar ao fim do roteiro</p>
+          <p className="font-display text-2xl font-semibold text-go">
+            {manyLists ? `Solte para adicionar ao fim da lista «${listName}»` : 'Solte para adicionar ao fim do roteiro'}
+          </p>
         </div>
       )}
     </section>
@@ -227,12 +238,12 @@ function ResetPlayedButton() {
   )
 }
 
-function EmptyState({ progress, onFiles }: { progress: string | null; onFiles: (files: File[]) => void }) {
+function EmptyState({ progress, onFiles, manyLists }: { progress: string | null; onFiles: (files: File[]) => void; manyLists: boolean }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
       <ListMusic size={40} className="text-faint" aria-hidden />
       <p className="max-w-sm text-dim">
-        O roteiro está vazio. Adicione os áudios na ordem em que vão tocar, ou arraste os arquivos do computador para cá.
+        {manyLists ? 'Esta lista está vazia.' : 'O roteiro está vazio.'} Adicione os áudios na ordem em que vão tocar, ou arraste os arquivos do computador para cá.
       </p>
       <AddAudioButton progress={progress} onFiles={onFiles} />
     </div>
@@ -247,14 +258,15 @@ function EmptyState({ progress, onFiles }: { progress: string | null; onFiles: (
  * ao emendar).
  */
 function SequenceControls() {
-  // Até haver aba aberta (Tarefa 3), a sequência é a da primeira lista.
-  const on = useProjectStore((s) => s.project?.lists[0]?.sequenceFollow ?? false)
+  // A sequência é da lista da aba aberta.
+  const activeListId = useUiStore((s) => s.activeListId)
+  const on = useProjectStore((s) => s.project?.lists.find((l) => l.id === activeListId)?.sequenceFollow ?? false)
   const label = useProjectStore((s) => {
-    const list = s.project?.lists[0]
+    const list = s.project?.lists.find((l) => l.id === activeListId)
     return list ? sequenceToggleLabel(list) : 'Tocar em sequência'
   })
   const toggle = (): void => {
-    const list = useProjectStore.getState().project?.lists[0]
+    const list = useProjectStore.getState().project?.lists.find((l) => l.id === activeListId)
     if (list) useProjectStore.getState().updateList(list.id, { sequenceFollow: !list.sequenceFollow })
   }
   return (

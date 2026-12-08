@@ -1,5 +1,7 @@
 import { Play, X } from 'lucide-react'
+import { useMemo } from 'react'
 import { playMarked } from '../../app/controller'
+import { cuesOf } from '../../domain/lists'
 import { isStep } from '../../domain/steps'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
@@ -20,8 +22,10 @@ function markedStatus(count: number): string {
  */
 export function MarkedBar() {
   const marked = useUiStore((s) => s.markedCueIds)
-  const cues = useProjectStore((s) => s.project?.cues)
-  // Passos não contam: a barra só aparece com duas ou mais músicas.
+  const activeListId = useUiStore((s) => s.activeListId)
+  const all = useProjectStore((s) => s.project?.cues)
+  // Só as faixas da aba aberta. Passos não contam: a barra só aparece com duas ou mais músicas.
+  const cues = useMemo(() => (all ? cuesOf({ cues: all }, activeListId) : undefined), [all, activeListId])
   if (!cues || cues.filter((cue) => !isStep(cue)).length < 2) return null
   const count = cues.filter((cue) => !isStep(cue) && marked.includes(cue.id)).length
   const ready = count >= 2

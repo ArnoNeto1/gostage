@@ -8,7 +8,7 @@ import { AssetImportError, importGeneratedAudio } from '../services/assetService
 import { songFieldsOnReplace } from '../services/songTags'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
-import type { LibraryTarget } from '../store/uiStore'
+import { useUiStore, type LibraryTarget } from '../store/uiStore'
 
 // Ações da biblioteca de efeitos: a prévia (pela PreviewOutput, que respeita o fone da prévia) e o
 // "Usar", que grava o som no evento como qualquer áudio importado (vai nas cópias de segurança) e
@@ -112,7 +112,7 @@ export async function assignLibrarySound(sound: LibrarySound, target: LibraryTar
   ensureStillWanted(sound, projectId, signal)
   const store = useProjectStore.getState()
   if (target.kind === 'cue') {
-    const cue = store.addCue({ assetId: asset.id, name: sound.name })
+    const cue = store.addCue({ assetId: asset.id, name: sound.name, listId: useUiStore.getState().activeListId })
     if (!cue) throw new AssetImportError('Nenhum evento aberto')
     return { asset, kind: 'cue', cue }
   }

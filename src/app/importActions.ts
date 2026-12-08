@@ -12,10 +12,14 @@ const stripExtension = (name: string): string => name.replace(/\.[^.]+$/, '')
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /**
- * Importa arquivos como cues no fim do roteiro, na ordem recebida. Um arquivo ruim
- * vira aviso e não interrompe os outros. `onProgress(null)` ao terminar.
+ * Importa arquivos como cues no fim de uma lista (`listId`; sem ela, a da aba aberta de agora), na ordem
+ * recebida. Um arquivo ruim vira aviso e não interrompe os outros. `onProgress(null)` ao terminar.
  */
-export async function addCuesFromFiles(files: readonly File[], onProgress?: (text: string | null) => void): Promise<number> {
+export async function addCuesFromFiles(
+  files: readonly File[],
+  onProgress?: (text: string | null) => void,
+  listId: string = useUiStore.getState().activeListId,
+): Promise<number> {
   const projectId = useProjectStore.getState().project?.id
   let added = 0
   for (const [i, file] of files.entries()) {
@@ -35,7 +39,7 @@ export async function addCuesFromFiles(files: readonly File[], onProgress?: (tex
       const tags = readSongTags(file)
       const meta = await importAudioFile(file, { onProgress: (text) => onProgress?.(counted(text)) })
       const song = songFieldsFromTags(await tags)
-      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name), ...song })
+      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name), listId, ...song })
       added++
     } catch (err) {
       useUiStore.getState().pushToast('error', errorText(err))

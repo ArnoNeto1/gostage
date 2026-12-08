@@ -5,6 +5,7 @@ import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { cuesOf } from '../../domain/lists'
 import { isStep, stepLineText } from '../../domain/steps'
 import { useStepStore } from '../../store/stepStore'
 import { goButtonText } from './liveText'
@@ -20,22 +21,29 @@ export function GoButton() {
   const ready = usePlaybackStore((s) => s.engine.ready)
   const vamp = usePlaybackStore((s) => liveVampState(s.engine.channels))
   const selectedId = useUiStore((s) => s.selectedCueId)
-  const index = useProjectStore((s) => (selectedId ? (s.project?.cues.findIndex((c) => c.id === selectedId) ?? -1) : -1))
+  const activeListId = useUiStore((s) => s.activeListId)
+  // A posição e o total são os da lista da aba aberta.
+  const index = useProjectStore((s) =>
+    selectedId && s.project ? cuesOf(s.project, activeListId).findIndex((c) => c.id === selectedId) : -1,
+  )
+  const listName = useProjectStore((s) =>
+    s.project && s.project.lists.length > 1 ? (s.project.lists.find((l) => l.id === activeListId)?.name.trim() || 'Lista') : undefined,
+  )
   // Passo selecionado: o texto do passo no lugar do nome (string no store, sem re-render por frame).
   const name = useProjectStore((s) => {
-    const cue = index >= 0 ? s.project?.cues[index] : undefined
-    return cue && isStep(cue) ? stepLineText(cue, s.project?.cues ?? []) : cue?.name
+    const list = s.project ? cuesOf(s.project, activeListId) : []
+    const cue = index >= 0 ? list[index] : undefined
+    return cue && isStep(cue) ? stepLineText(cue, list) : cue?.name
   })
   const isStepSelected = useProjectStore((s) => {
-    const cue = index >= 0 ? s.project?.cues[index] : undefined
+    const cue = index >= 0 && s.project ? cuesOf(s.project, activeListId)[index] : undefined
     return cue !== undefined && isStep(cue)
   })
   // A espera da aba aberta (a de outra lista aparece na linha e na aba dela).
-  const activeListId = useUiStore((s) => s.activeListId)
   const waiting = useStepStore((s) => s.waits[activeListId] !== undefined)
-  const total = useProjectStore((s) => s.project?.cues.length ?? 0)
+  const total = useProjectStore((s) => (s.project ? cuesOf(s.project, activeListId).length : 0))
   const hasCue = index >= 0 && name !== undefined
-  const text = goButtonText({ ready, hasCue, index, total, vamp, kind: isStepSelected ? 'step' : 'music' })
+  const text = goButtonText({ ready, hasCue, index, total, vamp, listName, kind: isStepSelected ? 'step' : 'music' })
   const goKey = useKeymapStore((s) => s.map.go)
 
   return (

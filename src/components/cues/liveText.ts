@@ -16,6 +16,8 @@ export interface GoButtonState {
   kind?: 'music' | 'step'
   /** Repetir trecho nas faixas que tocam (`liveVampState`). */
   vamp: VampState
+  /** Com mais de uma lista, o nome da lista da aba aberta: a legenda começa por ele. */
+  listName?: string
 }
 
 export interface GoButtonText {
@@ -26,10 +28,11 @@ export interface GoButtonText {
   enabled: boolean
 }
 
-function nextCaption({ ready, hasCue, index, total, kind }: GoButtonState): string {
+function nextCaption({ ready, hasCue, index, total, kind, listName }: GoButtonState): string {
   if (!ready) return 'Ative o áudio para começar'
-  if (hasCue) return `Próxima: ${kind === 'step' ? 'passo' : 'faixa'} ${String(index + 1).padStart(2, '0')} de ${total}`
-  return total > 0 ? 'Fim do roteiro' : 'Roteiro vazio'
+  const from = listName ? `${listName} · ` : ''
+  if (hasCue) return `${from}Próxima: ${kind === 'step' ? 'passo' : 'faixa'} ${String(index + 1).padStart(2, '0')} de ${total}`
+  return `${from}${total > 0 ? 'Fim do roteiro' : 'Roteiro vazio'}`
 }
 
 /**

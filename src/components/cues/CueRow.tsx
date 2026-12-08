@@ -34,6 +34,7 @@ import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { FollowMarker } from './FollowMarker'
+import { MoveToListMenu } from './MoveToListMenu'
 import { countdownSlot, vampBadge } from './liveText'
 import { WaitTarget } from './WaitText'
 import { useSeekDrag } from './useSeekDrag'
@@ -278,6 +279,7 @@ function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
       <IconButton label="Duplicar faixa" onClick={() => store().duplicateCue(cue.id)}>
         <Copy size={16} aria-hidden />
       </IconButton>
+      <MoveToListMenu cue={cue} />
       <ConfirmButton
         iconOnly
         icon={<Trash size={15} aria-hidden />}
