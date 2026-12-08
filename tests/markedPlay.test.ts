@@ -40,6 +40,19 @@ describe('tocar juntas: quem toca, em que ordem e com que transição', () => {
     expect(planMarkedPlay(roteiro(), new Set(['a']), null).play).toEqual([])
     expect(planMarkedPlay(roteiro(), new Set(['a', 'de-outro-evento']), null).play).toEqual([])
   })
+
+  it('passos marcados não tocam nem contam', () => {
+    const cues = [
+      ...roteiro(),
+      createCue({ id: 'v', name: 'Volume', step: { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true } }),
+      createCue({ id: 'g', name: 'Tocar juntas', step: { kind: 'group', count: 2 } }),
+    ]
+    const alone = planMarkedPlay(cues, new Set(['a', 'v', 'g']), 'a')
+    expect(alone).toEqual({ play: [], skipped: [], nextSelectedId: undefined })
+    const plan = planMarkedPlay(cues, new Set(['a', 'b', 'v']), null)
+    expect(plan.play.map((c) => c.id)).toEqual(['a', 'b'])
+    expect(plan.skipped).toEqual([])
+  })
 })
 
 describe('tocar juntas: a próxima do TOCAR', () => {

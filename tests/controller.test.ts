@@ -380,6 +380,77 @@ describe('roteiro que emenda (chave do evento)', () => {
   })
 })
 
+describe('passos no TOCAR', () => {
+  const volume = (id: string): Cue =>
+    createCue({ id, name: 'Volume', step: { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true } })
+  const lastArmed = (): Cue | null => vi.mocked(engine.armCue).mock.calls.at(-1)![0]
+
+  it('emenda não entra num passo: followNext devolve false com um Volume logo abaixo', () => {
+    loadCues([createCue({ id: 'a', name: 'A', assetId: 'x', autoFollow: true }), volume('v'), createCue({ id: 'b', name: 'B', assetId: 'x' })])
+    useUiStore.setState({ selectedCueId: 'v' })
+    expect(controller.followNext('a', 'ch-a', { crossfade: 5, plan: null })).toBe(false)
+    expect(played).toEqual([])
+    expect(selected()).toBe('v')
+  })
+
+  it('selecionar um Tocar juntas pré-arma a 1ª música do grupo; Volume e Esperar desarmam', () => {
+    loadCues([
+      createCue({ id: 'g', name: 'Tocar juntas', step: { kind: 'group', count: 3 } }),
+      volume('v'),
+      createCue({ id: 's', name: 'Sem áudio' }),
+      createCue({ id: 'm', name: 'M', assetId: 'x' }),
+      createCue({ id: 'w', name: 'Esperar', step: { kind: 'wait', seconds: 5, from: 'end' } }),
+    ])
+    controller.selectCue('g')
+    expect(lastArmed()).toMatchObject({ id: 'm' })
+    controller.selectCue('v')
+    expect(lastArmed()).toBeNull()
+    controller.selectCue('w')
+    expect(lastArmed()).toBeNull()
+    controller.selectCue('m')
+    expect(lastArmed()).toMatchObject({ id: 'm' })
+  })
+
+  it('TOCAR num Volume executa e a seleção anda; toque duplo em 400 ms não executa a linha seguinte', () => {
+    const level = vi.spyOn(engine, 'levelChannel').mockImplementation(() => undefined)
+    vi.spyOn(engine, 'liveChannels').mockReturnValue([
+      { id: 'ch-a', cueId: 'a', name: 'A', status: 'playing', loop: false, volume: 1, startedAt: 0, vamp: 'off', lowered: null },
+    ])
+    loadCues([createCue({ id: 'a', name: 'A', assetId: 'x' }), volume('v'), createCue({ id: 'b', name: 'B', assetId: 'x' })])
+    useUiStore.setState({ selectedCueId: 'v' })
+    expect(controller.go()).toBe(true)
+    expect(level).toHaveBeenCalledWith('ch-a', 0.3, 3, true)
+    expect(selected()).toBe('b')
+    expect(usePlaybackStore.getState().played.v).toBeTypeOf('number')
+    vi.advanceTimersByTime(120)
+    expect(controller.go()).toBe(false)
+    expect(played).toEqual([])
+    expect(selected()).toBe('b')
+  })
+
+  it('▶ de um Tocar juntas toca o grupo sem mexer na seleção', () => {
+    loadCues([
+      createCue({ id: 'g', name: 'Tocar juntas', step: { kind: 'group', count: 2 } }),
+      createCue({ id: 'a', name: 'A', assetId: 'x', transition: 'fadeOutOthers' }),
+      createCue({ id: 'b', name: 'B', assetId: 'x', transition: 'fadeOutOthers' }),
+    ])
+    useUiStore.setState({ selectedCueId: 'b' })
+    controller.playStepNow('g')
+    expect(played).toEqual(['A', 'B'])
+    expect(vi.mocked(engine.playCue).mock.calls.map((c) => c[0].transition)).toEqual(['fadeOutOthers', 'overlap'])
+    expect(selected()).toBe('b')
+  })
+
+  it('followCommitted anda com o canal da cue já confirmado', () => {
+    vi.spyOn(engine, 'liveChannels').mockReturnValue([
+      { id: 'ch-b', cueId: 'b', name: 'B', status: 'playing', loop: false, volume: 1, startedAt: 0, vamp: 'off', lowered: null },
+    ])
+    useUiStore.setState({ selectedCueId: 'b' })
+    controller.followCommitted('b')
+    expect(selected()).toBe('c')
+  })
+})
+
 describe('lowerOrRaiseAll: Abaixar tudo sempre baixa a sala primeiro', () => {
   const setChannels = (list: Array<[string, 'playing' | 'fading', 'fundo' | null]>): void => {
     const channels = list.map(([cueId, status, lowered]) => ({

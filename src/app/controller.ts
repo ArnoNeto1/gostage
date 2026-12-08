@@ -3,6 +3,7 @@ import { CUE_DEBOUNCE_MS } from '../audio/constants'
 import { createTriggerGuard } from '../audio/decisions'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
 import { effectiveFollow, withEffectiveFollow } from '../domain/sequence'
+import { isStep } from '../domain/steps'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
@@ -11,6 +12,7 @@ import { padSlotOf, type KeyAction } from './hotkeys'
 import { topLowerButton } from './lowerText'
 import { planMarkedPlay } from './markedPlay'
 import { recordPadPlay } from './playLog'
+import { firstMusicOf, StepRunner, type Fired } from './stepRunner'
 import { latestRepeating } from './vampLive'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
@@ -24,16 +26,42 @@ function effective(cue: Cue): Cue {
   return settings ? withEffectiveFollow(cue, settings) : cue
 }
 
+/** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas). */
+const steps = new StepRunner({
+  cues: currentCues,
+  selectedId: () => useUiStore.getState().selectedCueId,
+  select: (id) => selectCue(id),
+  // Quem entra por cima no Tocar juntas não usa a transição dela (não derruba o próprio grupo).
+  playMusic: (cue, overlap) => engine().playCue(effective(overlap ? { ...cue, transition: 'overlap' } : cue)),
+  liveChannels: () => engine().liveChannels(),
+  levelChannel: (id, level, seconds, stopAtZero) => engine().levelChannel(id, level, seconds, stopAtZero),
+  notice: (level, message, refId) => engine().notice(level, 'cue', message, refId),
+  markDone: (ids) => usePlaybackStore.getState().markPlayed(ids),
+  now: () => performance.now(),
+})
+
+/** O que um disparo da sequência deixou soando (para quem vem depois dele). */
+const firedNow = (name: string, channelId: string | null): Fired => ({
+  channels: channelId === null ? [] : [channelId],
+  busyUntil: performance.now(),
+  name,
+})
+
 /** GO tem trava própria: dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
 const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
 /** Quem gastou a trava por último foi um TOCAR que só saiu da repetição do trecho (não tocou nada). */
 let guardSpentByExit = false
 
-/** Seleciona o alvo do próximo GO e já pré-carrega o áudio dele no motor. */
+/**
+ * Seleciona o alvo do próximo GO e já pré-carrega o áudio dele no motor. Num Tocar juntas, a 1ª música
+ * com áudio do grupo; Volume e Esperar não têm o que pré-carregar.
+ */
 export function selectCue(id: string | null): void {
-  const cue = id === null ? null : (currentCues().find((c) => c.id === id) ?? null)
-  useUiStore.getState().selectCue(cue ? cue.id : null)
-  engine().armCue(cue ? effective(cue) : null)
+  const list = currentCues()
+  const index = id === null ? -1 : list.findIndex((c) => c.id === id)
+  const music = firstMusicOf(list, index)
+  useUiStore.getState().selectCue(index >= 0 ? list[index].id : null)
+  engine().armCue(music ? effective(music) : null)
 }
 
 export function selectRelative(delta: 1 | -1): void {
@@ -60,19 +88,9 @@ export function go(): boolean {
     engine().exitVamp(repeating.id)
     return true
   }
-  const list = currentCues()
-  const index = list.findIndex((c) => c.id === useUiStore.getState().selectedCueId)
+  const index = currentCues().findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   if (index < 0) return false
-  const cue = list[index]
-  const nextId = index + 1 < list.length ? list[index + 1].id : null
-  if (!cue.assetId) {
-    engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
-    selectCue(nextId)
-    return false
-  }
-  if (engine().playCue(effective(cue)) === null) return false
-  selectCue(nextId)
-  return true
+  return steps.fireLine(index)
 }
 
 /**
@@ -93,6 +111,8 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   const index = list.findIndex((c) => c.id === fromCueId)
   const next = index >= 0 ? list[index + 1] : undefined
   if (!next || useUiStore.getState().selectedCueId !== next.id) return false
+  // Um passo logo abaixo não entra pela emenda: ele espera o TOCAR.
+  if (isStep(next)) return false
   // A emenda vale pelo ajuste de agora: "Desligar sequência" (ou desligar a emenda da faixa) com ela
   // tocando cancela a emenda dela, embora o motor tenha guardado o ajuste de quando ela começou.
   const settings = useProjectStore.getState().project?.settings
@@ -106,14 +126,14 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
     goGuard.mark('go')
   }
   guardSpentByExit = false
-  const afterNext = index + 2 < list.length ? list[index + 2].id : null
   if (!next.assetId) {
     engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
-    selectCue(afterNext)
+    steps.advanceAfter(index + 1, firedNow(next.name, null))
     return false
   }
-  if (engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) === null) return false
-  selectCue(afterNext)
+  const channel = engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan })
+  if (channel === null) return false
+  steps.advanceAfter(index + 1, firedNow(next.name, channel))
   return true
 }
 
@@ -130,7 +150,9 @@ export function followCommitted(cueId: string): void {
   const list = currentCues()
   const index = list.findIndex((c) => c.id === cueId)
   if (index < 0) return
-  selectCue(index + 1 < list.length ? list[index + 1].id : null)
+  // O canal confirmado: o último desta cue entre os vivos (a próxima escondida já apareceu).
+  const channel = engine().liveChannels().filter((ch) => ch.cueId === cueId).at(-1)
+  steps.advanceAfter(index, firedNow(list[index].name, channel?.id ?? null))
 }
 
 /** Liga a emenda automática do motor ao roteiro. Retorna a função que desliga. */
@@ -148,6 +170,11 @@ export function startAutoFollow(): () => void {
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
 export function playNow(cue: Cue): void {
   engine().playCue(effective(cue))
+}
+
+/** ▶ de um Volume ou de um Tocar juntas: executa o passo fora da sequência, sem mexer na seleção. */
+export function playStepNow(cueId: string): void {
+  steps.runNow(cueId)
 }
 
 /**

@@ -1,3 +1,4 @@
+import { isStep } from '../domain/steps'
 import type { Cue } from '../domain/types'
 
 export interface MarkedPlan {
@@ -15,9 +16,10 @@ export interface MarkedPlan {
  * a locução com "Abaixar as anteriores" derrubaria a música do próprio grupo. Com menos de duas
  * marcadas no roteiro, nada toca. Se a próxima do TOCAR era uma das marcadas, ela pula para a faixa
  * depois da última marcada: o TOCAR seguinte não repete a música da entrada.
+ * Linhas de passo (Volume, Esperar, Tocar juntas) marcadas não tocam nem contam.
  */
 export function planMarkedPlay(cues: readonly Cue[], marked: ReadonlySet<string>, selectedId: string | null): MarkedPlan {
-  const inList = cues.filter((cue) => marked.has(cue.id))
+  const inList = cues.filter((cue) => marked.has(cue.id) && !isStep(cue))
   if (inList.length < 2) return { play: [], skipped: [], nextSelectedId: undefined }
   const withAudio = inList.filter((cue) => cue.assetId !== null)
   const play = withAudio.map((cue, i) => (i === 0 ? cue : { ...cue, transition: 'overlap' as const }))

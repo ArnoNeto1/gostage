@@ -27,6 +27,8 @@ interface PlaybackState {
   /** cueId → instante do último disparo (status "Já Tocada"). */
   played: Record<string, number>
   applySnapshot(snapshot: EngineSnapshot, startedCueIds: readonly string[]): void
+  /** Marca linhas como "Feito" agora (os passos, que não passam pelo motor como disparo). */
+  markPlayed(ids: readonly string[]): void
   resetPlayed(): void
   /** Esquece as marcas de cues que não existem mais (excluídas ou de outro evento). */
   retainPlayed(cueIds: ReadonlySet<string>): void
@@ -43,6 +45,14 @@ export const usePlaybackStore = create<PlaybackState>()((set) => ({
       const now = Date.now()
       for (const cueId of startedCueIds) played[cueId] = now
       return { engine, played }
+    }),
+  markPlayed: (ids) =>
+    set((s) => {
+      if (ids.length === 0) return s
+      const played = { ...s.played }
+      const now = Date.now()
+      for (const id of ids) played[id] = now
+      return { played }
     }),
   resetPlayed: () => set({ played: {} }),
   retainPlayed: (cueIds) =>
