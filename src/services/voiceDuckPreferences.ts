@@ -32,9 +32,13 @@ const onPageHide = (): void => {
 /** Configuração por id de entrada. Id com config inválida vira o padrão; kv inválido vira vazio. */
 export async function loadVoiceDuck(): Promise<Record<string, VoiceDuckConfig>> {
   const raw = await getKv('voiceDuck')
-  const out: Record<string, VoiceDuckConfig> = {}
+  // Sem protótipo: uma chave como "__proto__" vinda do kv não mexe no objeto.
+  const out: Record<string, VoiceDuckConfig> = Object.create(null) as Record<string, VoiceDuckConfig>
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
-    for (const [id, cfg] of Object.entries(raw)) out[id] = normalizeVoiceDuck(cfg)
+    for (const [id, cfg] of Object.entries(raw)) {
+      if (id === '__proto__') continue
+      out[id] = normalizeVoiceDuck(cfg)
+    }
   }
   return out
 }

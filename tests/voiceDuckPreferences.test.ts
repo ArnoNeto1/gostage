@@ -28,4 +28,20 @@ describe('voiceDuckPreferences', () => {
     await flushVoiceDuck()
     expect(await getKv('voiceDuck')).toBeDefined()
   })
+
+  it('duas gravações seguidas: vale a última', async () => {
+    saveVoiceDuck({ a: { ...DEFAULT_VOICE_DUCK, thresholdDb: -30 } })
+    saveVoiceDuck({ a: { ...DEFAULT_VOICE_DUCK, thresholdDb: -20 } })
+    await flushVoiceDuck()
+    expect((await loadVoiceDuck()).a?.thresholdDb).toBe(-20)
+  })
+
+  it('kv com lista vira vazio; chave __proto__ é ignorada', async () => {
+    await setKv('voiceDuck', [1, 2])
+    expect(Object.keys(await loadVoiceDuck())).toEqual([])
+    await setKv('voiceDuck', JSON.parse('{"__proto__":{"enabled":true},"ok":{"enabled":true}}'))
+    const r = await loadVoiceDuck()
+    expect(Object.keys(r)).toEqual(['ok'])
+    expect(({} as Record<string, unknown>).enabled).toBeUndefined()
+  })
 })

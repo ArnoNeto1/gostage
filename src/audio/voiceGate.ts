@@ -23,15 +23,15 @@ const HOLD_MAX = 5
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v))
 
-/** Valida o que veio do kv: campo inválido volta ao padrão, número fora da faixa é limitado. */
+/** Valida o que veio do kv: campo inválido volta ao padrão, número fora da faixa é limitado e arredondado (1 dB; 0,5 s). */
 export function normalizeVoiceDuck(raw: unknown): VoiceDuckConfig {
   const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
-  const num = (v: unknown, fallback: number, lo: number, hi: number): number =>
-    typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fallback
+  const num = (v: unknown, fallback: number, lo: number, hi: number, step: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.round(clamp(v, lo, hi) / step) * step : fallback
   return {
     enabled: typeof r.enabled === 'boolean' ? r.enabled : DEFAULT_VOICE_DUCK.enabled,
-    thresholdDb: num(r.thresholdDb, DEFAULT_VOICE_DUCK.thresholdDb, THRESHOLD_MIN, THRESHOLD_MAX),
-    holdSeconds: num(r.holdSeconds, DEFAULT_VOICE_DUCK.holdSeconds, HOLD_MIN, HOLD_MAX),
+    thresholdDb: num(r.thresholdDb, DEFAULT_VOICE_DUCK.thresholdDb, THRESHOLD_MIN, THRESHOLD_MAX, 1),
+    holdSeconds: num(r.holdSeconds, DEFAULT_VOICE_DUCK.holdSeconds, HOLD_MIN, HOLD_MAX, 0.5),
   }
 }
 
