@@ -61,6 +61,14 @@ describe('AudioEngine: ducking pela voz', () => {
     expect(snapshot()).toMatchObject({ duckActive: true, duckAuto: false })
   })
 
+  it('segurar com a voz abaixando: apertar e soltar não geram rampa; fica abaixado pela voz', () => {
+    engine.setAutoDuck(true)
+    engine.setDuck(true)
+    engine.setDuck(false)
+    expect(duck.ramps).toEqual([{ value: 0.25, time: 10.4 }])
+    expect(snapshot()).toMatchObject({ duckActive: true, duckAuto: true })
+  })
+
   it('mudar o duckLevel com a música abaixada pela voz acompanha o nível novo', () => {
     engine.setAutoDuck(true)
     engine.applySettings({ ...DEFAULT_SETTINGS, duckLevel: 0.5, duckAttack: 0.4, duckRelease: 1.2 })
