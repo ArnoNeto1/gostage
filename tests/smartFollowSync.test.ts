@@ -212,7 +212,16 @@ describe('smartFollowSync', () => {
   describe('chave do roteiro ligada', () => {
     const sequence = (patch: Partial<ProjectSettings>): void => {
       const project = useProjectStore.getState().project!
-      useProjectStore.setState({ project: { ...project, settings: { ...project.settings, ...patch } } })
+      useProjectStore.setState({
+        project: {
+          ...project,
+          settings: { ...project.settings, ...patch },
+          // As chaves da sequência vivem na lista; o resto (fader mestre) deixa as listas como estão.
+          lists: Object.keys(patch).some((k) => k.startsWith('sequence'))
+            ? project.lists.map((l, i) => (i === 0 ? { ...l, ...patch } : l))
+            : project.lists,
+        },
+      })
     }
 
     it('faixa sem troca inteligente própria recebe o plano', () => {

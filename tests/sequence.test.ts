@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createCue, createProject } from '../src/domain/defaults'
-import { applyFollowMessage, effectiveFollow, withEffectiveFollow } from '../src/domain/sequence'
+import { createList, listOf } from '../src/domain/lists'
+import { applyFollowMessage, effectiveFollow, sequenceLockText, withEffectiveFollow } from '../src/domain/sequence'
 import type { Project, ProjectSettings } from '../src/domain/types'
 import { sanitizeProject } from '../src/domain/validation'
 import { settingsEdit } from '../src/store/editLabels'
@@ -132,5 +133,33 @@ describe('nome do passo dos ajustes do roteiro em sequência', () => {
     expect(label('sequenceFollow', false)).toBe('Desligar o roteiro em sequência')
     expect(label('sequenceSmartFollow', true)).toBe('Ligar a troca inteligente do roteiro')
     expect(label('sequenceSmartFollow', false)).toBe('Desligar a troca inteligente do roteiro')
+  })
+})
+
+describe('sequência por lista', () => {
+  function twoLists() {
+    const p = createProject('Formatura')
+    const entrada = p.lists[0]
+    const festa = createList('Festa', { sequenceFollow: true, sequenceFollowSeconds: 4, sequenceSmartFollow: false })
+    const a = createCue({ name: 'Hino', listId: entrada.id, autoFollow: false })
+    const b = createCue({ name: 'Samba', listId: festa.id, autoFollow: false })
+    return { lists: [entrada, festa], a, b, festa }
+  }
+
+  it('duas listas: a faixa da Festa (sequência ligada) emenda; a da Entrada (desligada) não', () => {
+    const { lists, a, b } = twoLists()
+    expect(effectiveFollow(a, listOf({ lists }, a)!).autoFollow).toBe(false)
+    expect(effectiveFollow(b, listOf({ lists }, b)!)).toEqual({ autoFollow: true, autoFollowSeconds: 4, smartFollow: false })
+    // a lista inteira vale como origem: cada faixa acha a sua
+    expect(effectiveFollow(b, lists)).toEqual({ autoFollow: true, autoFollowSeconds: 4, smartFollow: false })
+    expect(effectiveFollow(a, lists).autoFollow).toBe(false)
+    expect(withEffectiveFollow(b, lists)).toMatchObject({ autoFollow: true, autoFollowSeconds: 4 })
+    expect(withEffectiveFollow(a, lists)).toBe(a)
+  })
+
+  it('selo e trava de texto seguem a lista', () => {
+    const { lists, festa } = twoLists()
+    expect(sequenceLockText(festa)).toBe('Pelo roteiro em sequência (4 s)')
+    expect(sequenceLockText(lists[0])).toBeNull()
   })
 })

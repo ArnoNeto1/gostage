@@ -149,7 +149,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
     cues: (project?.cues ?? []).flatMap((cue, index, all) => {
       if (isStep(cue)) return []
       const meta = cue.assetId ? assets[cue.assetId] : undefined
-      const smartFollow = project ? smartFollowApplies(cue, project.settings) : false
+      const smartFollow = project ? smartFollowApplies(cue, project.lists) : false
       const nextAssetId = all[index + 1]?.assetId
       const { length } = playRegion(meta?.duration ?? 0, cue.trimIn, cue.trimOut)
       return [{

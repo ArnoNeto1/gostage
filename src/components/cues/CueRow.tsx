@@ -220,8 +220,8 @@ function Badge({ icon, title, children }: { icon?: ReactNode; title?: string; ch
 
 function CueBadges({ cue, tagLabel, tagColor, nextIsStep }: { cue: Cue; tagLabel: string; tagColor: string; nextIsStep: boolean }) {
   const trimmed = cue.trimIn > 0 || cue.trimOut !== null
-  const settings = useProjectStore((s) => s.project?.settings)
-  const follow = settings ? effectiveFollow(cue, settings) : cue
+  const lists = useProjectStore((s) => s.project?.lists)
+  const follow = lists ? effectiveFollow(cue, lists) : cue
   const vamp = vampBadge(cue)
   return (
     <span className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-hidden text-xs font-medium">

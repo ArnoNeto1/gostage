@@ -247,11 +247,15 @@ function EmptyState({ progress, onFiles }: { progress: string | null; onFiles: (
  * ao emendar).
  */
 function SequenceControls() {
-  const on = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
-  const label = useProjectStore((s) => (s.project ? sequenceToggleLabel(s.project.settings) : 'Tocar em sequência'))
+  // Até haver aba aberta (Tarefa 3), a sequência é a da primeira lista.
+  const on = useProjectStore((s) => s.project?.lists[0]?.sequenceFollow ?? false)
+  const label = useProjectStore((s) => {
+    const list = s.project?.lists[0]
+    return list ? sequenceToggleLabel(list) : 'Tocar em sequência'
+  })
   const toggle = (): void => {
-    const settings = useProjectStore.getState().project?.settings
-    if (settings) useProjectStore.getState().updateSettings({ sequenceFollow: !settings.sequenceFollow })
+    const list = useProjectStore.getState().project?.lists[0]
+    if (list) useProjectStore.getState().updateList(list.id, { sequenceFollow: !list.sequenceFollow })
   }
   return (
     <div className="flex items-center gap-1">

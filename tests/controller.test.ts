@@ -332,8 +332,9 @@ describe('roteiro que emenda (chave do evento)', () => {
   const calls = (): Cue[] => vi.mocked(engine.playCue).mock.calls.map((call) => call[0])
   const sequenceOn = (): void => {
     const project = useProjectStore.getState().project!
+    const on = { sequenceFollow: true, sequenceFollowSeconds: 9, sequenceSmartFollow: false }
     useProjectStore.setState({
-      project: { ...project, settings: { ...project.settings, sequenceFollow: true, sequenceFollowSeconds: 9, sequenceSmartFollow: false } },
+      project: { ...project, settings: { ...project.settings, ...on }, lists: project.lists.map((l, i) => (i === 0 ? { ...l, ...on } : l)) },
     })
   }
 

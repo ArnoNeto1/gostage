@@ -1,6 +1,8 @@
 import { Minus, Plus } from 'lucide-react'
 import { SMART_FOLLOW_DESCRIPTION, smartFollowBlock } from '../../audio/transition/smartFollowText'
 import { applyFollowMessage } from '../../domain/sequence'
+import { cuesOf } from '../../domain/lists'
+import type { CueList } from '../../domain/types'
 import { isStep } from '../../domain/steps'
 import { LIMITS } from '../../domain/validation'
 import { useRhythmQueue } from '../../services/rhythmQueue'
@@ -21,20 +23,23 @@ export function SequenceDialog() {
 
 function SequenceBody() {
   const close = useUiStore((s) => s.closeDialog)
-  const settings = useProjectStore((s) => s.project?.settings)
+  // Até haver aba aberta (Tarefa 3), os ajustes são os da primeira lista.
+  const list = useProjectStore((s) => s.project?.lists[0])
   const unavailable = useRhythmQueue((s) => s.unavailable)
-  if (!settings) return null
+  if (!list) return null
 
   // O hino é por faixa; a janela só precisa saber se a troca inteligente roda neste computador.
   const block = smartFollowBlock({ desktop: insideDesktopApp(), sharedBuffers: desktopSeparationHost() !== null, unavailable, tag: 'outro' })
-  const seconds = settings.sequenceFollowSeconds
-  const update = useProjectStore.getState().updateSettings
+  const seconds = list.sequenceFollowSeconds
+  const update = (patch: Partial<CueList>): void =>
+    useProjectStore.getState().updateList(list.id, patch)
   const setSeconds = (value: number): void => update({ sequenceFollowSeconds: Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, value)) })
 
   const apply = (): void => {
-    const count = useProjectStore.getState().applyFollowToAll()
-    const ui = useUiStore.getState()
-    ui.pushToast('info', applyFollowMessage(count, useProjectStore.getState().project?.cues.filter((cue) => !isStep(cue)).length ?? 0))
+    const count = useProjectStore.getState().applyFollowToAll(list.id)
+    const project = useProjectStore.getState().project
+    const total = project ? cuesOf(project, list.id).filter((cue) => !isStep(cue)).length : 0
+    useUiStore.getState().pushToast('info', applyFollowMessage(count, total))
   }
 
   return (
@@ -57,7 +62,7 @@ function SequenceBody() {
             <SwitchField
               label="Troca inteligente"
               description={SMART_FOLLOW_DESCRIPTION}
-              checked={settings.sequenceSmartFollow}
+              checked={list.sequenceSmartFollow}
               disabled={block !== null}
               onChange={(sequenceSmartFollow) => update({ sequenceSmartFollow })}
             />
@@ -67,8 +72,15 @@ function SequenceBody() {
         <SwitchField
           label="Tocar o roteiro em sequência"
           description="Toda faixa emenda na próxima com estes ajustes, inclusive as que você adicionar depois. Os ajustes de cada faixa ficam guardados, mas não valem enquanto isto estiver ligado."
-          checked={settings.sequenceFollow}
+          checked={list.sequenceFollow}
           onChange={(sequenceFollow) => update({ sequenceFollow })}
+        />
+        <SwitchField
+          label="Recomeçar do início ao terminar"
+          description="Quando a última faixa da lista termina, a primeira volta a tocar. Só vale com a sequência ligada."
+          checked={list.loop}
+          disabled={!list.sequenceFollow}
+          onChange={(loop) => update({ loop })}
         />
         <div className="flex flex-col items-start gap-1.5">
           <TextButton onClick={apply}>Aplicar a todas as faixas</TextButton>

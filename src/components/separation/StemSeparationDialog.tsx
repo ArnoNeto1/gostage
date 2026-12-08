@@ -37,7 +37,7 @@ export function StemSeparationDialog() {
 function Decision({ state }: { state: SeparationState }) {
   const emends = useProjectStore((s) => {
     const cue = s.project?.cues.find((item) => item.id === state.cueId)
-    return cue && s.project ? emendsNext(cue, s.project.settings) : false
+    return cue && s.project ? emendsNext(cue, s.project.lists) : false
   })
   return (
     <Modal

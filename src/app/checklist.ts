@@ -1,6 +1,6 @@
 import type { EngineContextState } from '../audio/types'
-import { effectiveFollow } from '../domain/sequence'
-import type { Cue, ProjectSettings } from '../domain/types'
+import { effectiveFollow, type SequenceSource } from '../domain/sequence'
+import type { Cue } from '../domain/types'
 import { formatCopyTime, isStale, type BackupRecord, type FolderAccess } from '../backup/autoCopyRules'
 import { formatDuration } from '../lib/time'
 import { stepItems, type StepIssue } from './stepChecks'
@@ -253,8 +253,8 @@ function levelingItem({ levelMusic, cues }: ChecklistInput): CheckItem {
 }
 
 /** A troca inteligente vale nesta faixa: pela emenda efetiva (a dela ou a do roteiro) e sem "Repetir". */
-export function smartFollowApplies(cue: Cue, settings: ProjectSettings): boolean {
-  const follow = effectiveFollow(cue, settings)
+export function smartFollowApplies(cue: Cue, sequence: SequenceSource): boolean {
+  const follow = effectiveFollow(cue, sequence)
   return follow.autoFollow && follow.smartFollow && !cue.loop
 }
 

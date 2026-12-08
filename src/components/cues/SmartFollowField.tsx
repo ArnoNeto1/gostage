@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { transitionSide } from '../../app/smartFollowSync'
 import { planTransition } from '../../audio/transition/planTransition'
 import { BEATS_CREDIT, SMART_FOLLOW_DESCRIPTION, describePlan, describeRhythm, smartFollowBlock } from '../../audio/transition/smartFollowText'
-import { sequenceLockText, withEffectiveFollow } from '../../domain/sequence'
+import { sequenceFor, sequenceLockText, withEffectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { prioritizeRhythm, useRhythmQueue } from '../../services/rhythmQueue'
 import { desktopSeparationHost, insideDesktopApp } from '../../services/separationHost'
@@ -16,9 +16,9 @@ import { SwitchField } from '../common/fields'
  */
 export function SmartFollowField({ cue: ownCue, update }: { cue: Cue; update: (patch: Partial<Cue>) => void }) {
   // Com o roteiro em sequência, valem os ajustes do roteiro (os da faixa ficam guardados, travados).
-  const settings = useProjectStore((s) => s.project?.settings)
-  const cue = settings ? withEffectiveFollow(ownCue, settings) : ownCue
-  const locked = settings ? sequenceLockText(settings) : null
+  const lists = useProjectStore((s) => s.project?.lists)
+  const cue = lists ? withEffectiveFollow(ownCue, lists) : ownCue
+  const locked = lists ? sequenceLockText(sequenceFor(ownCue, lists)) : null
   const next = useProjectStore((s) => {
     const cues = s.project?.cues ?? []
     return cues[cues.findIndex((c) => c.id === cue.id) + 1] ?? null

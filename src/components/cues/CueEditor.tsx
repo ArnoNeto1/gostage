@@ -4,7 +4,7 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { levelingGainDb, playRegion } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
 import type { AssetLoudness, AssetRhythm, Cue, TagId, TransitionMode } from '../../domain/types'
-import { sequenceLockText } from '../../domain/sequence'
+import { sequenceFor, sequenceLockText } from '../../domain/sequence'
 import { LIMITS, SONG_TEXT_MAX } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
 import { readSongTags, songFieldsOnReplace } from '../../services/songTags'
@@ -58,8 +58,8 @@ const TRANSITIONS: ReadonlyArray<ChoiceOption<TransitionMode>> = [
 export function CueEditor() {
   const editingId = useUiStore((s) => s.editingCueId)
   const cue = useProjectStore((s) => (editingId ? s.project?.cues.find((c) => c.id === editingId) : undefined))
-  const locked = useProjectStore((s) => (s.project ? sequenceLockText(s.project.settings) : null))
-  const sequence = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
+  const locked = useProjectStore((s) => (s.project && cue ? sequenceLockText(sequenceFor(cue, s.project.lists)) : null))
+  const sequence = useProjectStore((s) => (s.project && cue ? sequenceFor(cue, s.project.lists).sequenceFollow : false))
   const close = useCallback(() => {
     AudioEngine.get().stopPreview()
     useUiStore.getState().closeEditor()
@@ -272,7 +272,7 @@ function CueTrim({ cue, update }: { cue: Cue; update: Update }) {
   const rhythm = useProjectStore((s) => (cue.assetId ? s.assets[cue.assetId]?.rhythm : undefined))
   // Trecho ligado e o ritmo do áudio ainda falta: ele passa na frente da fila de análise (o encaixe e o padrão).
   const rhythmRequest = useProjectStore((s) =>
-    s.project ? vampRhythmRequest(cue, cue.assetId ? s.assets[cue.assetId] : undefined, s.project.settings) : null,
+    s.project ? vampRhythmRequest(cue, cue.assetId ? s.assets[cue.assetId] : undefined, s.project.lists) : null,
   )
   useEffect(() => (rhythmRequest ? prioritizeRhythm([rhythmRequest]) : undefined), [rhythmRequest])
   const analyzing = useRhythmQueue((s) => vampBeatsPending(rhythmRequest, s))

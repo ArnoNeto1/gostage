@@ -23,8 +23,8 @@ const currentCues = (): readonly Cue[] => useProjectStore.getState().project?.cu
 
 /** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave do evento está ligada. */
 function effective(cue: Cue): Cue {
-  const settings = useProjectStore.getState().project?.settings
-  return settings ? withEffectiveFollow(cue, settings) : cue
+  const lists = useProjectStore.getState().project?.lists
+  return lists ? withEffectiveFollow(cue, lists) : cue
 }
 
 /** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas) e as Esperar. */
@@ -118,8 +118,8 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   if (isStep(next)) return false
   // A emenda vale pelo ajuste de agora: "Desligar sequência" (ou desligar a emenda da faixa) com ela
   // tocando cancela a emenda dela, embora o motor tenha guardado o ajuste de quando ela começou.
-  const settings = useProjectStore.getState().project?.settings
-  if (settings && !effectiveFollow(list[index], settings).autoFollow) return false
+  const lists = useProjectStore.getState().project?.lists
+  if (lists && !effectiveFollow(list[index], lists).autoFollow) return false
   const plan = due.plan?.nextCueId === next.id ? due.plan : null
   if (plan && isAlignedPlan(plan) && next.assetId) {
     return engine().playCue(effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null

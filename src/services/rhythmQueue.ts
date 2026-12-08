@@ -3,8 +3,8 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { hasOpenInput, isSoundLive } from '../audio/liveSound'
 import { analyzeRhythm } from '../audio/rhythm/rhythmAnalysis'
 import { RHYTHM_VERSION } from '../domain/rhythm'
-import { effectiveFollow } from '../domain/sequence'
-import type { AssetMeta, AssetRhythm, Cue, ProjectSettings } from '../domain/types'
+import { effectiveFollow, type SequenceSource } from '../domain/sequence'
+import type { AssetMeta, AssetRhythm, Cue } from '../domain/types'
 import { getAsset, saveAssetRhythm, toAssetMeta } from '../persistence/assetRepo'
 import { deleteKv, getKv, setKv } from '../persistence/db'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -57,8 +57,8 @@ export interface RhythmQueueOptions {
 }
 
 /** A troca inteligente vale nesta faixa: "Emendar na próxima" ligado (na faixa ou no roteiro), a opção e sem "Repetir". */
-export function smartFollowing(cue: Cue, settings: ProjectSettings): boolean {
-  const follow = effectiveFollow(cue, settings)
+export function smartFollowing(cue: Cue, sequence: SequenceSource): boolean {
+  const follow = effectiveFollow(cue, sequence)
   return follow.autoFollow && follow.smartFollow && !cue.loop
 }
 
@@ -68,14 +68,14 @@ export function smartFollowing(cue: Cue, settings: ProjectSettings): boolean {
  * dos marcadores e o trecho padrão usam os tempos fortes dela; a próxima não entra por isso).
  * Faixa sem áudio (ou com o áudio fora do evento) fica fora.
  */
-export function rhythmTargets(cues: readonly Cue[], assets: Record<string, AssetMeta>, settings: ProjectSettings): string[] {
+export function rhythmTargets(cues: readonly Cue[], assets: Record<string, AssetMeta>, sequence: SequenceSource): string[] {
   const targets: string[] = []
   const add = (assetId: string | null | undefined): void => {
     if (assetId && assets[assetId] && !targets.includes(assetId)) targets.push(assetId)
   }
   cues.forEach((cue, index) => {
     if (cue.vamp) add(cue.assetId)
-    if (!smartFollowing(cue, settings)) return
+    if (!smartFollowing(cue, sequence)) return
     add(cue.assetId)
     add(cues[index + 1]?.assetId)
   })
@@ -105,8 +105,8 @@ export function prioritizeRhythm(assetIds: readonly string[]): () => void {
  * Com a troca inteligente valendo, o campo dela já pede este áudio (e o da próxima): `null`, para um pedido
  * não tomar o lugar do outro.
  */
-export function vampRhythmRequest(cue: Cue, asset: AssetMeta | undefined, settings: ProjectSettings): string | null {
-  if (!cue.vamp || !cue.assetId || !asset || asset.rhythm || smartFollowing(cue, settings)) return null
+export function vampRhythmRequest(cue: Cue, asset: AssetMeta | undefined, sequence: SequenceSource): string | null {
+  if (!cue.vamp || !cue.assetId || !asset || asset.rhythm || smartFollowing(cue, sequence)) return null
   return cue.assetId
 }
 
@@ -211,7 +211,7 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
   const next = (): AssetMeta | null => {
     const { project, assets } = useProjectStore.getState()
     const { failed, priority } = useRhythmQueue.getState()
-    const targets = project ? rhythmTargets(project.cues, assets, project.settings) : []
+    const targets = project ? rhythmTargets(project.cues, assets, project.lists) : []
     const waiting = (id: string): boolean => needsRhythm(assets[id]) && !failed[id] && !unsaved.has(id)
     const id = priority.find((item) => targets.includes(item) && waiting(item)) ?? targets.find(waiting)
     return id === undefined ? null : assets[id]

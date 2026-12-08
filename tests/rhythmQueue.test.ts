@@ -2,6 +2,7 @@ import { deleteDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
+import { createList } from '../src/domain/lists'
 import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import type { AssetLoudness, AssetRecord, AssetRhythm, AssetWaveform, Cue } from '../src/domain/types'
 import { getAsset, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
@@ -12,6 +13,7 @@ import {
   needsRhythm,
   prioritizeRhythm,
   rhythmTargets,
+  smartFollowing,
   startRhythmQueue,
   useRhythmQueue,
   type RhythmQueueOptions,
@@ -158,6 +160,21 @@ describe('fila de ritmo: o que entra', () => {
     expect(rhythmTargets(cues, assets, { ...on, sequenceSmartFollow: false })).toEqual([])
     // "Repetir" da faixa continua valendo mais que o roteiro.
     expect(rhythmTargets([plain('c1', 'a1', { loop: true }), plain('c2', null)], assets, on)).toEqual([])
+  })
+
+  it('troca inteligente e análise de ritmo seguem a sequência da lista da faixa', () => {
+    const assets = Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((id, i) => [id, toAssetMeta(record(id, i + 1))]))
+    const entrada = createList('Entrada')
+    const festa = createList('Festa', { sequenceFollow: true, sequenceSmartFollow: true })
+    const cues = [
+      plain('c1', 'a1', { listId: entrada.id }),
+      plain('c2', 'a2', { listId: entrada.id }),
+      plain('c3', 'a3', { listId: festa.id }),
+      plain('c4', 'a4', { listId: festa.id }),
+    ]
+    expect(rhythmTargets(cues, assets, [entrada, festa])).toEqual(['a3', 'a4'])
+    expect(smartFollowing(cues[0], entrada)).toBe(false)
+    expect(smartFollowing(cues[2], festa)).toBe(true)
   })
 
   it('faixa sem áudio (ou com o áudio fora do evento) fica fora; a próxima dela, com áudio, entra', () => {

@@ -1,8 +1,8 @@
 import { autoEndFade, playRegion } from '../audio/decisions'
 import { PAD_MODE_LABEL, TAGS } from '../domain/defaults'
-import { effectiveFollow } from '../domain/sequence'
+import { effectiveFollow, type SequenceSource } from '../domain/sequence'
 import { isStep, lineNumber, STEP_NAMES, stepLineText } from '../domain/steps'
-import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings } from '../domain/types'
+import type { AssetMeta, Cue, Pad, PadBank, Project } from '../domain/types'
 import { formatDuration } from '../lib/time'
 import { DEFAULT_KEYMAP, padKeyLabel, type KeyMap } from './keymap'
 
@@ -76,12 +76,12 @@ export function cueEnters(cue: Pick<Cue, 'transition' | 'fadeIn' | 'crossfadeDur
 export function cueExits(
   cue: Cue,
   duration: number,
-  settings: ProjectSettings,
+  sequence: SequenceSource,
   /** A linha logo abaixo é um passo: o passo decide o que vem, então não há emenda para contar. */
   beforeStep = false,
 ): string {
   if (cue.loop) return 'Repetir (até abaixar)'
-  const follow = beforeStep ? { ...effectiveFollow(cue, settings), autoFollow: false } : effectiveFollow(cue, settings)
+  const follow = beforeStep ? { ...effectiveFollow(cue, sequence), autoFollow: false } : effectiveFollow(cue, sequence)
   if (cue.vamp) {
     // Repetindo, só sai no TOCAR; o que vem depois (a emenda ou a saída gradual) fica no roteiro, para o operador saber.
     const then = follow.autoFollow ? `emenda na próxima (${seconds(follow.autoFollowSeconds)})` : afterFade(cue, duration, 'saída gradual')
@@ -112,7 +112,7 @@ const durationOf = (assets: Assets, assetId: string | null): number => (assetId 
 const cueLength = (cue: Cue, assets: Assets): number =>
   playRegion(durationOf(assets, cue.assetId), cue.trimIn, cue.trimOut).length
 
-function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets, settings: ProjectSettings): PrintCue {
+function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets, sequence: SequenceSource): PrintCue {
   if (isStep(cue)) {
     return {
       number: lineNumber(index),
@@ -135,7 +135,7 @@ function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets,
     hasAudio: cue.assetId !== null,
     duration: regionDuration(cueLength(cue, assets)),
     enters: cueEnters(cue),
-    exits: cueExits(cue, durationOf(assets, cue.assetId), settings, next !== undefined && isStep(next)),
+    exits: cueExits(cue, durationOf(assets, cue.assetId), sequence, next !== undefined && isStep(next)),
   }
 }
 
@@ -173,7 +173,7 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date, key
     printedAt: `${date}, ${time}`,
     cueCount: songs === 1 ? '1 faixa' : `${songs} faixas`,
     totalDuration: formatDuration(total),
-    cues: project.cues.map((cue, index) => printCue(cue, index, project.cues, assets, project.settings)),
+    cues: project.cues.map((cue, index) => printCue(cue, index, project.cues, assets, project.lists)),
     pads,
   }
 }

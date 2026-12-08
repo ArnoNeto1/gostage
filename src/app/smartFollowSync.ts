@@ -56,10 +56,10 @@ function planFor(channel: ChannelInfo, timing: ReturnType<typeof createChannelTi
   const cues = project.project?.cues ?? []
   const index = cues.findIndex((c) => c.id === channel.cueId)
   const a = cues[index]
-  const settings = project.project?.settings
+  const lists = project.project?.lists
   const b = index >= 0 ? cues[index + 1] : undefined
-  if (!a || !b || !settings) return null
-  const follow = effectiveFollow(a, settings)
+  if (!a || !b || !lists) return null
+  const follow = effectiveFollow(a, lists)
   // "Repetir" do canal (além do da faixa): em loop o motor não emenda, então não há plano.
   if (channel.loop || !follow.autoFollow || !follow.smartFollow || a.loop || a.tag === 'hino') return null
   if (!b.assetId || useUiStore.getState().selectedCueId !== b.id) return null
@@ -145,10 +145,8 @@ function snapshot(): unknown[] {
     channelsKey(),
     useUiStore.getState().selectedCueId,
     project.project?.cues,
-    // Só o que do evento muda a emenda efetiva (o Geral, como o fader mestre, fica de fora).
-    project.project?.settings.sequenceFollow,
-    project.project?.settings.sequenceFollowSeconds,
-    project.project?.settings.sequenceSmartFollow,
+    // Só o que do evento muda a emenda efetiva: as listas (o Geral, como o fader mestre, fica de fora).
+    project.project?.lists,
     project.assets,
     useRhythmQueue.getState().unavailable,
   ]

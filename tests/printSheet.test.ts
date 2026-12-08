@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_KEYMAP } from '../src/app/keymap'
 import { buildPrintSheet, cueEnters, cueExits, regionDuration, seconds } from '../src/app/printSheet'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
+import { createList } from '../src/domain/lists'
 import { createStepCue } from '../src/domain/steps'
 import type { AssetMeta } from '../src/domain/types'
 
@@ -65,6 +66,7 @@ describe('folha do evento', () => {
     expect(cueExits(createCue({ loop: true }), 120, on)).toBe('Repetir (até abaixar)')
     const project = createProject('Evento')
     project.settings = on
+    project.lists[0] = { ...project.lists[0], sequenceFollow: true, sequenceFollowSeconds: 4.5 }
     project.cues.push(createCue({ name: 'Solta', assetId: 'a1' }))
     expect(buildPrintSheet(project, { a1: asset('a1', 100) }, new Date(2026, 5, 1)).cues[0].exits).toBe('Emendar na próxima (4,5 s)')
   })
@@ -161,6 +163,7 @@ describe('folha com passos', () => {
   it('folha: passo sai como linha com o texto; "2 faixas" conta só músicas; faixa antes de passo não diz emenda', () => {
     const project = createProject('Evento')
     project.settings = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceFollowSeconds: 4 }
+    project.lists[0] = { ...project.lists[0], sequenceFollow: true, sequenceFollowSeconds: 4 }
     project.cues.push(
       createCue({ name: 'Hino', assetId: 'a1' }),
       createCue({ name: 'Espera', ...createStepCue('wait') }),
@@ -176,5 +179,20 @@ describe('folha com passos', () => {
     project.cues.splice(0, 1)
     project.cues.pop()
     expect(buildPrintSheet(project, {}, new Date(2026, 5, 1)).cueCount).toBe('0 faixas')
+  })
+})
+
+describe('folha com várias listas', () => {
+  it('a faixa da Festa (sequência ligada) emenda; a da Entrada (desligada) não', () => {
+    const project = createProject('Evento')
+    const festa = createList('Festa', { sequenceFollow: true, sequenceFollowSeconds: 4.5 })
+    project.lists.push(festa)
+    project.cues.push(
+      createCue({ name: 'Entrada 1', assetId: 'a1', listId: project.lists[0].id }),
+      createCue({ name: 'Festa 1', assetId: 'a1', listId: festa.id }),
+    )
+    const rows = buildPrintSheet(project, { a1: asset('a1', 100) }, new Date(2026, 5, 1)).cues
+    expect(rows[0].exits).toBe('Até o fim')
+    expect(rows[1].exits).toBe('Emendar na próxima (4,5 s)')
   })
 })
