@@ -5,6 +5,8 @@ dist-desktop
 dist-instalador
 desktop/bin
 desktop/obj
+desktop-tests/bin
+desktop-tests/obj
 *.tsbuildinfo
 
 # Logs
