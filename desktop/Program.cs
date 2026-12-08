@@ -51,6 +51,15 @@ internal static class Program
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "WebView2");
 
     /// <summary>
+    /// Configuração do controle pelo celular: %LOCALAPPDATA%\StageCue\remote.json (no teste, dentro da
+    /// pasta de teste).
+    /// </summary>
+    public static string RemoteSettingsPath() =>
+        TestDataFolder() is { } test
+            ? Path.Combine(test, "remote.json")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "remote.json");
+
+    /// <summary>
     /// Pasta de teste em STAGECUE_DATA_DIR (caminho completo), ou <c>null</c>. Caminho inválido impede a
     /// abertura (exceção): um teste nunca cai na pasta real por engano.
     /// </summary>

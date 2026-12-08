@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using GoStage.Desktop.Beats;
+using GoStage.Desktop.Remote;
 using GoStage.Desktop.Separation;
 
 namespace GoStage.Desktop;
@@ -36,6 +37,7 @@ internal sealed class MainForm : Form
 
     private readonly SeparationBridge _separation;
     private readonly BeatBridge _beats;
+    private readonly RemoteBridge _remote;
     private WebView2 _web;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
@@ -53,6 +55,41 @@ internal sealed class MainForm : Form
         _separation = new SeparationBridge(this, () => _web.CoreWebView2);
         // A análise das batidas não começa enquanto a separação de voz estiver ocupada.
         _beats = new BeatBridge(this, () => _web.CoreWebView2, () => _separation.Busy);
+        _remote = new RemoteBridge(new RemotePage(this), Program.RemoteSettingsPath(),
+            Path.Combine(AppContext.BaseDirectory, "web"), () => DateTime.UtcNow);
+    }
+
+    /// <summary>A página vista pelo controle do celular: tudo vai para a thread da janela.</summary>
+    private sealed class RemotePage : IRemotePage
+    {
+        private readonly MainForm _form;
+
+        public RemotePage(MainForm form) => _form = form;
+
+        public void Invoke(Action action)
+        {
+            if (_form.IsDisposed || !_form.IsHandleCreated) return;
+            try
+            {
+                _form.BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+                // Janela fechando: ninguém mais recebe.
+            }
+        }
+
+        public void Post(string json)
+        {
+            try
+            {
+                _form._web.CoreWebView2?.PostWebMessageAsJson(json);
+            }
+            catch (Exception e) when (e is InvalidOperationException or COMException or ObjectDisposedException)
+            {
+                // Página trocando ou motor caindo: o celular recebe "Reconectando…" pelo PageReloading.
+            }
+        }
     }
 
     [DllImport("kernel32.dll")]
@@ -72,11 +109,14 @@ internal sealed class MainForm : Form
         base.OnLoad(e);
         // Tela e computador acordados enquanto o GoStage estiver aberto: nada de descanso de tela no meio do evento.
         SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
+        // O controle pelo celular só sobe sozinho se o operador o deixou ligado.
+        _remote.Open();
         _ = StartAsync();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _remote.Dispose();
         _separation.CancelAll();
         _beats.CancelAll();
         _separation.WaitForStop(TimeSpan.FromSeconds(2));
@@ -138,6 +178,7 @@ internal sealed class MainForm : Form
             // A página vai ser trocada: ninguém espera mais a separação nem a análise das batidas.
             _separation.CancelAll();
             _beats.CancelAll();
+            _remote.PageReloading();
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += OnPermissionRequested;
@@ -190,6 +231,11 @@ internal sealed class MainForm : Form
                 if (sender is CoreWebView2 core) _beats.Handle(core, root, type);
                 return;
             }
+            if (type.StartsWith(RemoteBridge.Prefix, StringComparison.Ordinal))
+            {
+                _remote.HandlePageMessage(type, root);
+                return;
+            }
             // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
             if (type != "stagecue:close-state") return;
             _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "separating")));
@@ -211,6 +257,7 @@ internal sealed class MainForm : Form
             // A página que pediu a separação ou a análise das batidas não existe mais.
             _separation.CancelAll();
             _beats.CancelAll();
+            _remote.PageReloading();
         }
         switch (e.ProcessFailedKind)
         {
