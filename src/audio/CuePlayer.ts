@@ -267,7 +267,10 @@ export class CuePlayer {
         // Pendente que falhou: a próxima não pode ficar escondida e muda para sempre. Para, sem rearmar A
         // (a falha voltaria a cada aviso). Confirmada: B segue, mas sem ficar presa no empurrão (0,9 ou 1,1).
         if (entry.committed) pair.to.setRate(1)
-        else this.stopQuietly(pair.to)
+        else {
+          this.cut.add(pair.to.id)
+          this.stopQuietly(pair.to)
+        }
       }
     }
   }
@@ -371,6 +374,8 @@ export class CuePlayer {
     for (const [entry, pair] of this.entries) {
       if (entry.committed || !match(pair)) continue
       this.entries.delete(entry)
+      // A troca desfeita é corte: a próxima escondida nunca conta como fim sozinha.
+      this.cut.add(pair.to.id)
       try {
         entry.abort()
       } catch (err) {

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { PREVIEW_PREFIX } from '../src/audio/decisions'
+import { AlignedEntry } from '../src/audio/alignedEntry'
 import { DEFAULT_SETTINGS } from '../src/domain/defaults'
-import { FakeAudio, beat, installFakeAudio, removeFakeAudio, trackB, trackC } from './support/cuePlayerRig'
+import { FakeAudio, audios, beat, installFakeAudio, removeFakeAudio, trackB, trackC } from './support/cuePlayerRig'
 import { disposeLowerRigs, lowerRig } from './support/lowerRig'
 
 // O motor dos passos do roteiro: o Volume do passo num disparo (`levelChannel`), o aviso de fim de cada disparo
@@ -163,5 +164,66 @@ describe('liveChannels', () => {
 
   it('sem motor: vazio', () => {
     expect(AudioEngine.get().liveChannels()).toEqual([])
+  })
+})
+
+describe('troca na batida (A sai em 80 s, B prepara muda desde 78 s) e o aviso de fim', () => {
+  /** A troca pendente: B escondida, aberta e já tocando muda. */
+  async function pending() {
+    const rig = await lowerRig()
+    rig.player.setFollowPlan(rig.id, beat)
+    expect(await rig.watchAt(78)).toBe(1)
+    const idB = rig.player.play(trackB, { from: rig.id, crossfade: 3, plan: beat }) ?? ''
+    await rig.watchAt(78.02)
+    expect(rig.player.get(idB)?.status).toBe('playing')
+    return { ...rig, idB, audioB: audios[audios.length - 1] }
+  }
+
+  it.each([
+    ['⏹ na que sai (touch)', (rig: Awaited<ReturnType<typeof pending>>) => engineWith(rig.player).stopChannel(rig.id)],
+    ['troca de seleção (arm)', (rig: Awaited<ReturnType<typeof pending>>) => rig.player.arm(trackC)],
+    ['TOCAR manual de outra', (rig: Awaited<ReturnType<typeof pending>>) => void rig.player.play(trackC)],
+    ['Abaixar e parar tudo', (rig: Awaited<ReturnType<typeof pending>>) => rig.player.fadeAll(1)],
+    ['Parar tudo', (rig: Awaited<ReturnType<typeof pending>>) => rig.player.stopAll()],
+  ])('troca desfeita por %s: a escondida acaba com cut true', async (_name, undo) => {
+    const rig = await pending()
+    undo(rig)
+    await rig.run(1.2)
+    expect(rig.player.get(rig.idB)).toBeUndefined()
+    expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
+  })
+
+  it('a entrada falha no vigia: a escondida para com cut true', async () => {
+    const rig = await pending()
+    vi.spyOn(AlignedEntry.prototype, 'tick').mockImplementationOnce(() => {
+      throw new Error('falhou')
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    await rig.watchAt(78.04)
+    await rig.run(0.2)
+    expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
+  })
+
+  it('confirmada: a que sai (A) acaba sozinha, cut false; B segue', async () => {
+    const rig = await pending()
+    rig.audioB.currentTime = 5.97 // alinhada
+    await rig.watchAt(79.97)
+    expect(rig.committed).toEqual(['b'])
+    await rig.run(4)
+    expect(rig.ended).toEqual([{ cueId: 'a', channelId: rig.id, cut: false }])
+    expect(rig.player.get(rig.idB)?.status).toBe('playing')
+  })
+})
+
+describe('Volume do passo inválido', () => {
+  it.each([Number.NaN, -0.5, Number.POSITIVE_INFINITY])('level %s: não faz nada, nem com stopAtZero', async (level) => {
+    const rig = await lowerRig()
+    const engine = engineWith(rig.player)
+    engine.levelChannel(rig.id, level, 1, true)
+    engine.levelChannel(rig.id, level, 1, false)
+    await rig.run(1.2)
+    expect(rig.info()).toMatchObject({ status: 'playing', lowered: null })
+    expect(rig.level()).toBe(1)
+    expect(rig.ended).toEqual([])
   })
 })

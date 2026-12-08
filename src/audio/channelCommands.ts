@@ -82,8 +82,10 @@ export class ChannelCommands {
   /**
    * Volume do passo, em `duration` e sem desfazer a troca pendente (como o Abaixar): 1 sobe ao normal; entre 0 e 1,
    * vai ao fundo nesse volume; 0 fica muda, ou sai e acaba com `stopAtZero` (o Abaixar e parar, que é corte).
+   * Volume inválido (não finito ou negativo) não faz nada.
    */
   level(id: string, level: number, duration: number, stopAtZero: boolean): void {
+    if (!Number.isFinite(level) || level < 0) return
     if (level >= 1) this.raise(id, duration)
     else if (level > 0) this.channel(id, false)?.lower('fundo', level, duration)
     else if (stopAtZero) this.fadeOut(id, duration)
