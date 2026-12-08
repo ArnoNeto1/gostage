@@ -154,7 +154,10 @@ export interface EngineSnapshot {
   padVoices: Record<string, number>
   /** Canais do roteiro + vozes de pads soando agora. */
   activeCount: number
+  /** Música abaixada (efetivo: botão MICROFONE ou voz). */
   duckActive: boolean
+  /** Abaixada só pela voz numa entrada (ducking automático). */
+  duckAuto: boolean
   armedCueId: string | null
   output: OutputState
   preview: PreviewState

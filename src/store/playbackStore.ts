@@ -11,6 +11,7 @@ const EMPTY_SNAPSHOT: EngineSnapshot = {
   padVoices: {},
   activeCount: 0,
   duckActive: false,
+  duckAuto: false,
   armedCueId: null,
   output: { supported: false, deviceId: '', activeDeviceId: '', devices: [], labelsAvailable: false, missing: false },
   preview: { deviceId: '', volume: 1, missing: false, route: 'main' },

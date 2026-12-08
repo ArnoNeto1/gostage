@@ -5,6 +5,7 @@ import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import { ChannelCommands } from './channelCommands'
 import { CuePlayer, type FollowStart } from './CuePlayer'
 import { isPreviewId, type PadAction } from './decisions'
+import { DuckState } from './duckState'
 import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
@@ -47,7 +48,8 @@ export class AudioEngine {
   private cues: CuePlayer | null = null
   private pads: PadPlayer | null = null
   private settings: ProjectSettings = { ...DEFAULT_SETTINGS }
-  private duckActive = false
+  /** Ducking: botão MICROFONE (manual) e voz nas entradas (automático), juntos. */
+  private readonly duck = new DuckState()
   private watchdog: ReturnType<typeof setInterval> | null = null
   private activating: Promise<void> | null = null
   private readonly listeners = new Set<Listener>()
@@ -118,7 +120,7 @@ export class AudioEngine {
       onChannelEnded: (cueId, channelId, cut) => this.channelEndHandler?.(cueId, channelId, cut),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
-    primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
+    primeParam(chain.duckGain.gain, this.duck.active ? this.settings.duckLevel : 1, ctx.currentTime)
     ctx.addEventListener('statechange', this.onStateChange)
     ctx.addEventListener('error', this.onContextError)
     this.watchdog = setInterval(() => {
@@ -162,7 +164,7 @@ export class AudioEngine {
     }
     // Equalizador do Geral (som da sala): só as faixas que mudaram, em rampa curta.
     chain.eq.set(next.masterEq, now)
-    if (this.duckActive && prev.duckLevel !== next.duckLevel) {
+    if (this.duck.active && prev.duckLevel !== next.duckLevel) {
       rampTo(chain.duckGain.gain, next.duckLevel, FADER_RAMP * 4, now)
     }
   }
@@ -331,24 +333,36 @@ export class AudioEngine {
   // ------------------------------------------------------------------ master
 
   get isDucked(): boolean {
-    return this.duckActive
+    return this.duck.active
   }
 
-  /** Ducking: abaixa só o Bus de trilhas (pads seguem em 100%). */
+  /** Ducking manual (segurar): abaixa só o Bus de trilhas (pads seguem em 100%); soltar devolve ao automático. */
   setDuck(active: boolean): void {
-    if (this.duckActive === active) return
-    this.duckActive = active
-    const ctx = this.ctx
-    const chain = this.chain
-    if (ctx && chain) {
-      const s = this.settings
-      rampTo(chain.duckGain.gain, active ? s.duckLevel : 1, active ? s.duckAttack : s.duckRelease, ctx.currentTime)
-    }
-    this.queueNotify()
+    this.changeDuck((d) => d.setManual(active))
   }
 
   toggleDuck(): void {
-    this.setDuck(!this.duckActive)
+    this.changeDuck((d) => d.toggleManual())
+  }
+
+  /** Ducking automático: alguém falando numa entrada ao vivo. */
+  setAutoDuck(on: boolean): void {
+    this.changeDuck((d) => d.setAuto(on))
+  }
+
+  /** Aplica a mudança e leva o duckGain ao efetivo (em duckAttack ao abaixar, duckRelease ao subir). */
+  private changeDuck(change: (duck: DuckState) => void): void {
+    const was = this.duck.active
+    const wasAuto = this.duck.auto
+    change(this.duck)
+    const active = this.duck.active
+    const ctx = this.ctx
+    const chain = this.chain
+    if (active !== was && ctx && chain) {
+      const s = this.settings
+      rampTo(chain.duckGain.gain, active ? s.duckLevel : 1, active ? s.duckAttack : s.duckRelease, ctx.currentTime)
+    }
+    if (active !== was || this.duck.auto !== wasAuto) this.queueNotify()
   }
 
   /** Abaixar e parar tudo: fade-out suave em tudo que toca (roteiro + pads). Não mexe no master: a próxima cue sai normal. */
@@ -458,8 +472,9 @@ export class AudioEngine {
   }
 
   private buildSnapshot(): EngineSnapshot {
-    const { ctx, cues, pads, preview, outputs, inputs, duckActive, lastNotice } = this
-    return buildEngineSnapshot({ ctx, cues, pads, preview, outputs, inputs, duckActive, lastNotice, activeCount: this.getActiveCount() })
+    const { ctx, cues, pads, preview, outputs, inputs, duck, lastNotice } = this
+    const activeCount = this.getActiveCount()
+    return buildEngineSnapshot({ ctx, cues, pads, preview, outputs, inputs, duckActive: duck.active, duckAuto: duck.auto, lastNotice, activeCount })
   }
 }
 
