@@ -146,7 +146,8 @@ async function checkLink(): Promise<void> {
   checking = true
   let status: number | null = null
   try {
-    status = (await fetch(location.href, { cache: 'no-store' })).status
+    // Prazo de 3 s: numa rede que engole pacotes, a reconexão não fica parada esperando.
+    status = (await fetch(location.href, { cache: 'no-store', signal: AbortSignal.timeout(3000) })).status
   } catch {
     // Sem rede ou notebook fora do ar: segue tentando como antes.
   }
