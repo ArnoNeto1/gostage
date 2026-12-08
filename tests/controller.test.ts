@@ -393,6 +393,19 @@ describe('passos no TOCAR', () => {
     expect(selected()).toBe('v')
   })
 
+  it('emenda não entra num Tocar juntas nem numa Esperar logo abaixo', () => {
+    for (const below of [
+      createCue({ id: 'v', name: 'Tocar juntas', step: { kind: 'group', count: 1 } }),
+      createCue({ id: 'v', name: 'Esperar', step: { kind: 'wait', seconds: 5, from: 'end' } }),
+    ]) {
+      loadCues([createCue({ id: 'a', name: 'A', assetId: 'x', autoFollow: true }), below, createCue({ id: 'b', name: 'B', assetId: 'x' })])
+      useUiStore.setState({ selectedCueId: 'v' })
+      expect(controller.followNext('a', 'ch-a', { crossfade: 5, plan: null })).toBe(false)
+      expect(played).toEqual([])
+      expect(selected()).toBe('v')
+    }
+  })
+
   it('selecionar um Tocar juntas pré-arma a 1ª música do grupo; Volume e Esperar desarmam', () => {
     loadCues([
       createCue({ id: 'g', name: 'Tocar juntas', step: { kind: 'group', count: 3 } }),

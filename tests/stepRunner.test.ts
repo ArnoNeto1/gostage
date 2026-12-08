@@ -174,6 +174,36 @@ describe('Tocar juntas', () => {
     expect(f.selected).toBeNull()
   })
 
+  it('motor recusou todas as músicas do grupo: nada é Feito e a seleção não anda', () => {
+    f.list = [step('g', { kind: 'group', count: 2 }), music('a', 'A'), music('b', 'B'), music('z', 'Z')]
+    f.selected = 'g'
+    f.accept = false
+    expect(runner.fireLine(0)).toBe(false)
+    expect(f.selected).toBe('g')
+    expect(f.done).toEqual([])
+  })
+
+  it('motor recusou a 1ª música: a seguinte usa a transição dela', () => {
+    f.list = [step('g', { kind: 'group', count: 3 }), music('a', 'A'), music('b', 'B'), music('c', 'C')]
+    const play = f.playMusic
+    f.playMusic = (cue, overlap) => (cue.id === 'a' ? null : play(cue, overlap))
+    expect(runner.fireLine(0)).toBe(true)
+    expect(f.played).toEqual([
+      ['b', false],
+      ['c', true],
+    ])
+    expect(f.selected).toBeNull()
+    expect(f.done).toEqual(['g'])
+  })
+
+  it('grupo com Volume e música recusada: o Volume rodou, então anda e é Feito', () => {
+    f.list = [step('g', { kind: 'group', count: 2 }), step('v', { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true }), music('a', 'A'), music('z', 'Z')]
+    f.accept = false
+    expect(runner.fireLine(0)).toBe(true)
+    expect(f.selected).toBe('z')
+    expect(f.done).toEqual(['v', 'g'])
+  })
+
   it('Tocar juntas sem linhas: aviso e a seleção anda uma linha', () => {
     f.list = [step('g', { kind: 'group', count: 2 }), step('w', { kind: 'wait', seconds: 5, from: 'end' }), music('a', 'A')]
     expect(runner.fireLine(0)).toBe(false)

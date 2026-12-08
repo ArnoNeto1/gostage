@@ -28,7 +28,7 @@ export interface StepDeps {
   now(): number
 }
 
-/** Disparo vivo para um Volume: tocando, em fade, no fundo, mudo ou pausado. */
+/** Disparo vivo para um Volume: carregando, tocando, pausado ou em fade (no fundo e mudo seguem tocando). */
 const LIVE: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading'])
 
 const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
@@ -52,6 +52,8 @@ export class StepRunner {
       case 'group': {
         const members = groupMembers(this.deps.cues(), index)
         const fired = this.runGroup(cue, members)
+        // O motor recusou todas as músicas (e nenhum Volume rodou): como a música recusada, não anda.
+        if (fired === null) return false
         // Sem linhas, anda uma linha só; com elas, vai para a de depois do grupo.
         this.advanceAfter(members.length > 0 ? members[members.length - 1] : index, fired)
         return members.length > 0
@@ -123,29 +125,34 @@ export class StepRunner {
   /**
    * Tocar juntas: as linhas do grupo de cima para baixo. A primeira música com áudio usa a transição
    * dela; as outras entram por cima, senão uma "Abaixar as anteriores" derrubaria o próprio grupo.
+   * Se a primeira for recusada pelo motor, a seguinte que tocar é quem usa a transição dela.
+   * `null` = tentou tocar música, o motor recusou todas e nenhum Volume rodou (nada é marcado Feito).
    */
-  private runGroup(head: Cue, members: readonly number[]): Fired {
+  private runGroup(head: Cue, members: readonly number[]): Fired | null {
     const fired = { channels: [] as string[], busyUntil: this.deps.now(), name: head.name }
     if (members.length === 0) {
       this.deps.notice('warning', 'Tocar juntas sem linhas abaixo: nada tocou', head.id)
       return fired
     }
-    let first = true
+    let tried = false
+    let ranVolume = false
     for (const index of members) {
       const cue = this.deps.cues()[index]
       if (!cue) continue
       if (cue.step?.kind === 'volume') {
+        ranVolume = true
         fired.busyUntil = Math.max(fired.busyUntil, this.runVolume(cue, cue.step).busyUntil)
       } else if (isStep(cue)) {
         continue
       } else if (!cue.assetId) {
         this.deps.notice('warning', skippedText(cue), cue.id)
       } else {
-        const channel = this.deps.playMusic(cue, !first)
-        first = false
+        tried = true
+        const channel = this.deps.playMusic(cue, fired.channels.length > 0)
         if (channel !== null) fired.channels.push(channel)
       }
     }
+    if (tried && fired.channels.length === 0 && !ranVolume) return null
     this.deps.markDone([head.id])
     return fired
   }
