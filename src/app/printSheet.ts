@@ -1,6 +1,7 @@
 import { autoEndFade, playRegion } from '../audio/decisions'
 import { PAD_MODE_LABEL, TAGS } from '../domain/defaults'
 import { effectiveFollow } from '../domain/sequence'
+import { isStep, lineNumber, STEP_NAMES, stepLineText } from '../domain/steps'
 import type { AssetMeta, Cue, Pad, PadBank, Project, ProjectSettings } from '../domain/types'
 import { formatDuration } from '../lib/time'
 import { DEFAULT_KEYMAP, padKeyLabel, type KeyMap } from './keymap'
@@ -24,6 +25,8 @@ export interface PrintCue {
   enters: string
   /** Como sai: "Até o fim", "Saída gradual (3 s)", "Repetir (até abaixar)", "Repete o trecho até o TOCAR · depois saída gradual (2 s)", "Emendar na próxima (6 s)". */
   exits: string
+  /** Só nas linhas de passo: o texto do passo ("Esperar 5 s depois que a de cima acabar"). Toma o lugar da etiqueta, da duração, da entrada e da saída. */
+  step?: string
 }
 
 /** Um efeito da mesa na folha. */
@@ -44,7 +47,7 @@ export interface PrintSheet {
   eventName: string
   /** "3 de dezembro de 2026, 14:32". */
   printedAt: string
-  /** "1 faixa", "12 faixas". */
+  /** "1 faixa", "12 faixas" (só as músicas; os passos não contam). */
   cueCount: string
   /** Soma dos trechos (a mesma conta do cabeçalho do roteiro). */
   totalDuration: string
@@ -74,9 +77,11 @@ export function cueExits(
   cue: Cue,
   duration: number,
   settings: ProjectSettings,
+  /** A linha logo abaixo é um passo: o passo decide o que vem, então não há emenda para contar. */
+  beforeStep = false,
 ): string {
   if (cue.loop) return 'Repetir (até abaixar)'
-  const follow = effectiveFollow(cue, settings)
+  const follow = beforeStep ? { ...effectiveFollow(cue, settings), autoFollow: false } : effectiveFollow(cue, settings)
   if (cue.vamp) {
     // Repetindo, só sai no TOCAR; o que vem depois (a emenda ou a saída gradual) fica no roteiro, para o operador saber.
     const then = follow.autoFollow ? `emenda na próxima (${seconds(follow.autoFollowSeconds)})` : afterFade(cue, duration, 'saída gradual')
@@ -107,16 +112,30 @@ const durationOf = (assets: Assets, assetId: string | null): number => (assetId 
 const cueLength = (cue: Cue, assets: Assets): number =>
   playRegion(durationOf(assets, cue.assetId), cue.trimIn, cue.trimOut).length
 
-function printCue(cue: Cue, index: number, assets: Assets, settings: ProjectSettings): PrintCue {
+function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets, settings: ProjectSettings): PrintCue {
+  if (isStep(cue)) {
+    return {
+      number: lineNumber(index),
+      name: STEP_NAMES[cue.step.kind],
+      tag: '',
+      note: cue.note.trim(),
+      hasAudio: true,
+      duration: '',
+      enters: '',
+      exits: '',
+      step: stepLineText(cue, cues),
+    }
+  }
+  const next = cues[index + 1]
   return {
-    number: String(index + 1).padStart(2, '0'),
+    number: lineNumber(index),
     name: cue.name.trim() || 'Sem nome',
     tag: TAGS[cue.tag].label,
     note: cue.note.trim(),
     hasAudio: cue.assetId !== null,
     duration: regionDuration(cueLength(cue, assets)),
     enters: cueEnters(cue),
-    exits: cueExits(cue, durationOf(assets, cue.assetId), settings),
+    exits: cueExits(cue, durationOf(assets, cue.assetId), settings, next !== undefined && isStep(next)),
   }
 }
 
@@ -142,6 +161,7 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date, key
     const length = cueLength(cue, assets)
     return Number.isFinite(length) ? sum + length : sum
   }, 0)
+  const songs = project.cues.filter((cue) => !isStep(cue)).length
   const pads = project.pads
     .slice()
     .sort((a, b) => a.bank.localeCompare(b.bank) || a.slot - b.slot)
@@ -151,9 +171,9 @@ export function buildPrintSheet(project: Project, assets: Assets, now: Date, key
   return {
     eventName: project.name.trim() || 'Evento sem nome',
     printedAt: `${date}, ${time}`,
-    cueCount: project.cues.length === 1 ? '1 faixa' : `${project.cues.length} faixas`,
+    cueCount: songs === 1 ? '1 faixa' : `${songs} faixas`,
     totalDuration: formatDuration(total),
-    cues: project.cues.map((cue, index) => printCue(cue, index, assets, project.settings)),
+    cues: project.cues.map((cue, index) => printCue(cue, index, project.cues, assets, project.settings)),
     pads,
   }
 }

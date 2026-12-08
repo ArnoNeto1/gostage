@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
 import { buildChecklist, checklistSummary, listNames, smartFollowApplies, type CheckId, type CheckItem, type ChecklistInput } from '../src/app/checklist'
 import { PANIC_WITHOUT_KEY } from '../src/app/keymapText'
+import { findStepIssues } from '../src/app/stepChecks'
+import { createStepCue } from '../src/domain/steps'
 
 const NOW = new Date(2026, 11, 3, 18, 0).getTime()
 const GB = 1024 ** 3
@@ -30,6 +32,7 @@ function ready(): ChecklistInput {
     wake: 'active',
     masterVolume: 1,
     panicKey: 'Shift + Esc',
+    steps: [],
   }
 }
 
@@ -347,5 +350,49 @@ describe('checagem: autores para o relatório do ECAD', () => {
     expect(item(with_('cues', [cue('c1', true), cue('c2', true), cue('c3', true)]), 'ecad').text).toBe(
       '3 músicas do roteiro sem autor (para o relatório do ECAD)',
     )
+  })
+})
+
+describe('checagem: passos', () => {
+  const song = (id: string, name: string, loop = false) => createCue({ id, name, assetId: 'a', loop })
+  const volume = (id: string, target: string | null) =>
+    createCue({ id, ...createStepCue('volume'), step: { kind: 'volume', target, level: 0.3, seconds: 3, stopAtZero: true } })
+  const group = (id: string, count: number) => createCue({ id, ...createStepCue('group'), step: { kind: 'group', count } })
+  const wait = (id: string, from: 'end' | 'start') => createCue({ id, ...createStepCue('wait'), step: { kind: 'wait', seconds: 5, from } })
+  const open = (id: string) => ({ label: 'Abrir o passo', run: { kind: 'openCue', cueId: id } })
+
+  it('checagem: os casos da tabela, com tom e texto exatos; roteiro só com passos = "O roteiro está vazio."', () => {
+    const cues = [
+      song('m1', 'Hino', true), // 01
+      wait('w2', 'end'), // 02: espera o fim de uma faixa que repete
+      volume('v3', 'sumiu'), // 03
+      group('g4', 2), // 04: logo abaixo, uma Esperar encerra o grupo
+      wait('w5', 'end'), // 05: abaixo de um passo, nada a avisar
+      group('g6', 2), // 06: só 1 linha de baixo
+      song('m7', 'Fim'), // 07
+      wait('w8', 'start'), // 08: o grupo acima acaba aqui
+      group('g9', 2), // 09: última linha, sem nada embaixo
+    ]
+    const found = buildChecklist({ ...ready(), steps: findStepIssues(cues) }).filter((entry) => entry.id.startsWith('step-'))
+    const byId = Object.fromEntries(found.map((entry) => [entry.id, entry]))
+    expect(byId['step-w2']).toMatchObject({ tone: 'info', title: 'Passo Esperar', text: 'O passo 02 espera «Hino» acabar, mas ela repete: só conta se o Repetir for desligado ao vivo.', action: open('w2') })
+    expect(byId['step-v3']).toMatchObject({ tone: 'warn', title: 'Passo Volume', text: 'O passo 03 aponta para uma música que foi apagada do roteiro.', action: open('v3') })
+    expect(byId['step-g4']).toMatchObject({ tone: 'warn', title: 'Passo Tocar juntas', text: 'O passo 04 não tem linhas abaixo para tocar juntas.', action: open('g4') })
+    expect(byId['step-g6']).toMatchObject({ tone: 'warn', title: 'Passo Tocar juntas', text: 'O passo 06 tem só 1 linha abaixo para tocar junto.' })
+    expect(byId['step-g9']).toMatchObject({ tone: 'warn', text: 'O passo 09 não tem linhas abaixo para tocar juntas.' })
+    expect(byId['step-w5']).toBeUndefined()
+    expect(byId['step-m1']).toBeUndefined()
+
+    // Esperar na última linha.
+    const last = findStepIssues([song('m1', 'Hino'), wait('w2', 'end')])
+    expect(buildChecklist({ ...ready(), steps: last }).find((entry) => entry.id === 'step-w2')).toMatchObject({
+      tone: 'warn',
+      title: 'Passo Esperar',
+      text: 'O passo 02 é a última linha: não há o que tocar depois da espera.',
+    })
+
+    const onlySteps = buildChecklist({ ...ready(), cues: [], steps: findStepIssues([volume('v', null)]) })
+    expect(onlySteps.find((entry) => entry.id === 'script')).toMatchObject({ tone: 'bad', text: 'O roteiro está vazio.' })
+    expect(buildChecklist(ready()).some((entry) => entry.id.startsWith('step-'))).toBe(false)
   })
 })

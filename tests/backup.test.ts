@@ -12,6 +12,7 @@ import {
 } from '../src/backup/format'
 import { importProjectZip } from '../src/backup/importZip'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { createStepCue } from '../src/domain/steps'
 import { RHYTHM_VERSION } from '../src/domain/rhythm'
 import type { AssetRecord, AssetRhythm } from '../src/domain/types'
 import { getProjectAssets, putAsset, saveAssetRhythm, toAssetMeta } from '../src/persistence/assetRepo'
@@ -139,6 +140,29 @@ describe('formato do backup', () => {
     expect(copy.cues[0].id).not.toBe(project.cues[0].id)
     expect(copy.pads[0]).toMatchObject({ assetId: newAssetId, bank: 'A', slot: 0, name: 'Aplausos' })
     expect(copy.pads[0].id).not.toBe(project.pads[0].id)
+  })
+})
+
+describe('importar com passos', () => {
+  it('importar a cópia: o Volume aponta para o id novo da música; alvo apagado continua apagado, não vira null', () => {
+    const project = createProject('Formatura')
+    const song = createCue({ name: 'Hino', assetId: 'a1' })
+    const volume = (target: string | null) =>
+      createCue({ ...createStepCue('volume'), step: { kind: 'volume', target, level: 0.3, seconds: 3, stopAtZero: true } })
+    project.cues.push(song, volume(song.id), volume('musica-apagada'), volume(null))
+    const { project: copy } = remapForImport(project, [], [], 5)
+    const targets = copy.cues.slice(1).map((c) => (c.step?.kind === 'volume' ? c.step.target : 'x'))
+    expect(copy.cues[0].id).not.toBe(song.id)
+    expect(targets).toEqual([copy.cues[0].id, 'musica-apagada', null])
+  })
+})
+
+describe('contagem de faixas do evento', () => {
+  it('listProjects: cueCount não conta passos', async () => {
+    const project = createProject('Formatura')
+    project.cues.push(createCue({ name: 'Hino' }), createCue({ ...createStepCue('wait') }), createCue({ ...createStepCue('volume') }))
+    await saveProject(project)
+    expect((await listProjects())[0]).toMatchObject({ cueCount: 1 })
   })
 })
 

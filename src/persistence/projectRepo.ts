@@ -11,7 +11,8 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       id: p.id,
       name: p.name,
       updatedAt: p.updatedAt,
-      cueCount: Array.isArray(p.cues) ? p.cues.length : 0,
+      // Só as músicas: os passos programados não são faixas.
+      cueCount: Array.isArray(p.cues) ? p.cues.filter((c) => c?.step === undefined).length : 0,
       padCount: Array.isArray(p.pads) ? p.pads.length : 0,
     }))
     .sort((a, b) => b.updatedAt - a.updatedAt)

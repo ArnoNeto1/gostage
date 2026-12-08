@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION } from '../domain/defaults'
 import type { AssetLoudness, AssetMeta, Project } from '../domain/types'
 import { fileExtension, guessAudioMime, sanitizeLoudness, sanitizeProject } from '../domain/validation'
+import { isStep } from '../domain/steps'
 import { newId } from '../lib/ids'
 
 // Formato do backup .gostage.zip (funções puras, testadas em tests/backup.test.ts e tests/backupVersion.test.ts):
@@ -15,10 +16,11 @@ export const BACKUP_FORMAT = 'stagecue-backup'
  * Versão do manifesto. 2 (v0.3.0): os efeitos ganharam corte (Começo/Fim). 3 (v0.4.0): equalizador
  * nas faixas e no Geral. 4: roteiro em sequência ligado; só grava 4 quem tem a chave ligada,
  * as demais cópias continuam 3 e abrem na 0.7.x. 5: alguma faixa repete um trecho (vamp); só grava 5
- * quem usa, com ou sem a sequência. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
+ * quem usa, com ou sem a sequência. 6: o roteiro tem algum passo programado (Volume, Esperar, Tocar juntas);
+ * só grava 6 quem usa, com ou sem vamp e sequência. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
  * nova"): com 2, a v0.3.0 importaria esta cópia calada e perderia o equalizador.
  */
-export const BACKUP_VERSION = 5
+export const BACKUP_VERSION = 6
 /**
  * A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). Cópia 1 ou 2
  * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
@@ -76,8 +78,9 @@ export function assetPath(asset: { id: string; name: string }): string {
   return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
 }
 
-/** A versão mínima que entende o evento: 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
+/** A versão mínima que entende o evento: 6 com passos, 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
 function manifestVersion(project: Project): number {
+  if (project.cues.some(isStep)) return 6
   if (project.cues.some((cue) => cue.vamp === true)) return 5
   return project.settings.sequenceFollow === true ? 4 : 3
 }
@@ -143,7 +146,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   const version = raw.version
   if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
   if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
-  // Só as versões que existem (1 a 5): 0, negativa ou quebrada não é cópia do app.
+  // Só as versões que existem (1 a 6): 0, negativa ou quebrada não é cópia do app.
   if (!Number.isInteger(version) || version < OLDEST_BACKUP_VERSION) return { ok: false, error: NOT_A_BACKUP }
 
   const rawProject = raw.project
@@ -187,6 +190,21 @@ export function uniqueName(name: string, existing: readonly string[]): string {
 }
 
 /**
+ * Linhas do roteiro com ids novos. O alvo de um Volume segue o id novo da música; alvo sem par
+ * (música apagada) fica com o id antigo: continua "música apagada" e nunca vira `null` ("todas").
+ */
+function remapCues(cues: Project['cues'], mapAsset: (id: string | null) => string | null): Project['cues'] {
+  const idMap = new Map(cues.map((c) => [c.id, newId()] as const))
+  return cues.map((c) => {
+    const copy = { ...c, id: idMap.get(c.id) ?? newId(), assetId: mapAsset(c.assetId) }
+    if (c.step?.kind === 'volume' && c.step.target !== null) {
+      copy.step = { ...c.step, target: idMap.get(c.step.target) ?? c.step.target }
+    }
+    return copy
+  })
+}
+
+/**
  * Prepara o evento importado com ids novos (evento, cues, pads e áudios): importar duas
  * vezes o mesmo backup cria dois eventos e nunca sobrescreve o que já existe.
  */
@@ -205,7 +223,7 @@ export function remapForImport(
       name: uniqueName(project.name, existingNames),
       createdAt: now,
       updatedAt: now,
-      cues: project.cues.map((c) => ({ ...c, id: newId(), assetId: mapAsset(c.assetId) })),
+      cues: remapCues(project.cues, mapAsset),
       pads: project.pads.map((p) => ({ ...p, id: newId(), assetId: mapAsset(p.assetId) })),
     },
     assetIdMap,

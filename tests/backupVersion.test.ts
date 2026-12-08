@@ -5,6 +5,7 @@ import { exportProjectZip } from '../src/backup/exportZip'
 import { BACKUP_VERSION, MANIFEST_PATH, buildManifest, parseManifest } from '../src/backup/format'
 import { importProjectZip } from '../src/backup/importZip'
 import { createCue, createPad, createProject } from '../src/domain/defaults'
+import { createStepCue } from '../src/domain/steps'
 import type { AssetRecord, Project } from '../src/domain/types'
 import { putAsset, toAssetMeta } from '../src/persistence/assetRepo'
 import { DB_NAME, closeDb } from '../src/persistence/db'
@@ -135,7 +136,7 @@ describe('versão da cópia de segurança', () => {
   })
 
   it('cópia de evento com o roteiro em sequência sai com a versão 4; sem ele, continua 3 (abre na 0.7.x)', () => {
-    expect(BACKUP_VERSION).toBe(5)
+    expect(BACKUP_VERSION).toBe(6)
     expect(buildManifest(event(), []).version).toBe(3)
     const on = event()
     on.settings.sequenceFollow = true
@@ -161,9 +162,22 @@ describe('versão da cópia de segurança', () => {
     expect(result.project.cues[0]).toMatchObject({ vamp: true, vampStart: 1, vampEnd: 2.5 })
   })
 
-  it('recusa a versão 6 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 6))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 6)))).rejects.toThrow(TOO_NEW)
+  it('cópia com passo grava a versão 6; sem passo, segue 3, 4 ou 5 como hoje', async () => {
+    const withStep = event()
+    withStep.cues.push(createCue({ name: 'Volume', ...createStepCue('volume') }))
+    expect(buildManifest(withStep, []).version).toBe(6)
+    // O passo manda mais que o vamp e que a sequência.
+    withStep.cues[0] = { ...withStep.cues[0], vamp: true, vampStart: 1, vampEnd: 2.5 }
+    withStep.settings.sequenceFollow = true
+    expect(buildManifest(withStep, []).version).toBe(6)
+    expect(buildManifest(event(), []).version).toBe(3)
+    const result = await importProjectZip(await zipOf(manifestJson(withStep, 6)))
+    expect(result.project.cues.at(-1)?.step?.kind).toBe('volume')
+  })
+
+  it('recusa a versão 7 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 7))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 7)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 

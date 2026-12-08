@@ -3,6 +3,7 @@ import { effectiveFollow } from '../domain/sequence'
 import type { Cue, ProjectSettings } from '../domain/types'
 import { formatCopyTime, isStale, type BackupRecord, type FolderAccess } from '../backup/autoCopyRules'
 import { formatDuration } from '../lib/time'
+import { stepItems, type StepIssue } from './stepChecks'
 import type { WakeLockStatus } from '../services/wakeLock'
 import { PANIC_WITHOUT_KEY } from './keymapText'
 
@@ -23,6 +24,7 @@ export type CheckId =
   | 'smartFollow'
   | 'ecad'
   | `vamp-${string}`
+  | `step-${string}`
   | 'storage'
   | 'backup'
   | 'battery'
@@ -96,6 +98,8 @@ export interface ChecklistInput {
   battery: { charging: boolean; level: number } | null
   wake: WakeLockStatus
   masterVolume: number
+  /** Passos do roteiro com problema (`findStepIssues`); `cues` traz só as músicas. */
+  steps: readonly StepIssue[]
   /** O nome da tecla do Parar tudo; `null` = sem tecla (aviso: é o botão de emergência). */
   panicKey: string | null
 }
@@ -426,6 +430,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     levelingItem(input),
     smartFollowItem(input),
     ...vampItems(input),
+    ...stepItems(input.steps),
     ecadItem(input),
     storageItem(input),
     backupItem(input),

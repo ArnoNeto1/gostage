@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { smartFollowApplies, type ChecklistInput, type PadReadiness } from '../../app/checklist'
+import { findStepIssues } from '../../app/stepChecks'
+import { isStep } from '../../domain/steps'
 import type { AssetMeta } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
@@ -143,12 +145,14 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
       sharesEventOutput: previewSharesEventOutput(preview.deviceId, output.activeDeviceId || output.deviceId, output.devices),
       label: phones?.label ?? null,
     },
-    cues: (project?.cues ?? []).map((cue, index, all) => {
+    // Só as músicas; a "próxima" de cada uma ainda vem da lista inteira (a emenda não passa por um passo, mas a análise da próxima, sim).
+    cues: (project?.cues ?? []).flatMap((cue, index, all) => {
+      if (isStep(cue)) return []
       const meta = cue.assetId ? assets[cue.assetId] : undefined
       const smartFollow = project ? smartFollowApplies(cue, project.settings) : false
       const nextAssetId = all[index + 1]?.assetId
       const { length } = playRegion(meta?.duration ?? 0, cue.trimIn, cue.trimOut)
-      return {
+      return [{
         id: cue.id,
         name: cue.name,
         hasAudio: cue.assetId !== null && registry.hasBlob(cue.assetId),
@@ -158,8 +162,9 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         vamp: cue.vamp,
         noAuthors: cue.assetId !== null && !cue.songAuthors.trim(),
         smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),
-      }
+      }]
     }),
+    steps: findStepIssues(project?.cues ?? []),
     pads: (project?.pads ?? []).map((pad) => ({ id: pad.id, name: pad.name, state: padState(pad.assetId) })),
     levelMusic: project?.settings.levelMusic ?? true,
     storage: {

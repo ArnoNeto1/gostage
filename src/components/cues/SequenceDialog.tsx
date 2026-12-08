@@ -1,6 +1,7 @@
 import { Minus, Plus } from 'lucide-react'
 import { SMART_FOLLOW_DESCRIPTION, smartFollowBlock } from '../../audio/transition/smartFollowText'
 import { applyFollowMessage } from '../../domain/sequence'
+import { isStep } from '../../domain/steps'
 import { LIMITS } from '../../domain/validation'
 import { useRhythmQueue } from '../../services/rhythmQueue'
 import { desktopSeparationHost, insideDesktopApp } from '../../services/separationHost'
@@ -33,7 +34,7 @@ function SequenceBody() {
   const apply = (): void => {
     const count = useProjectStore.getState().applyFollowToAll()
     const ui = useUiStore.getState()
-    ui.pushToast('info', applyFollowMessage(count, useProjectStore.getState().project?.cues.length ?? 0))
+    ui.pushToast('info', applyFollowMessage(count, useProjectStore.getState().project?.cues.filter((cue) => !isStep(cue)).length ?? 0))
   }
 
   return (

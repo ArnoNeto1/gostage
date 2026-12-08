@@ -180,6 +180,7 @@ describe('roteiro impresso e checagem', () => {
       battery: null,
       wake: 'active',
       masterVolume: 1,
+      steps: [],
     } as unknown as ChecklistInput
     const items = buildChecklist(input).filter((item) => item.id.startsWith('vamp'))
     expect(items.map((item) => item.id)).toEqual(['vamp-c2', 'vamp-c3'])

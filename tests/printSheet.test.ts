@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_KEYMAP } from '../src/app/keymap'
 import { buildPrintSheet, cueEnters, cueExits, regionDuration, seconds } from '../src/app/printSheet'
 import { DEFAULT_SETTINGS, createCue, createPad, createProject } from '../src/domain/defaults'
+import { createStepCue } from '../src/domain/steps'
 import type { AssetMeta } from '../src/domain/types'
 
 const asset = (id: string, duration: number): AssetMeta => ({
@@ -153,5 +154,27 @@ describe('folha do evento', () => {
     const one = buildPrintSheet(empty, {}, new Date(2026, 0, 5, 9, 5))
     expect(one.cueCount).toBe('1 faixa')
     expect(one.cues[0].name).toBe('Sem nome')
+  })
+})
+
+describe('folha com passos', () => {
+  it('folha: passo sai como linha com o texto; "2 faixas" conta só músicas; faixa antes de passo não diz emenda', () => {
+    const project = createProject('Evento')
+    project.settings = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceFollowSeconds: 4 }
+    project.cues.push(
+      createCue({ name: 'Hino', assetId: 'a1' }),
+      createCue({ name: 'Espera', ...createStepCue('wait') }),
+      createCue({ name: 'Entrada', assetId: 'a2' }),
+    )
+    const sheet = buildPrintSheet(project, { a1: asset('a1', 100), a2: asset('a2', 60) }, new Date(2026, 5, 1))
+    expect(sheet.cueCount).toBe('2 faixas')
+    expect(sheet.totalDuration).toBe('2:40')
+    expect(sheet.cues[0].exits).toBe('Até o fim')
+    expect(sheet.cues[1]).toMatchObject({ number: '02', step: 'Esperar 5 s depois que a de cima acabar' })
+    expect(sheet.cues[2].step).toBeUndefined()
+    expect(sheet.cues[2].exits).toBe('Emendar na próxima (4 s)')
+    project.cues.splice(0, 1)
+    project.cues.pop()
+    expect(buildPrintSheet(project, {}, new Date(2026, 5, 1)).cueCount).toBe('0 faixas')
   })
 })
