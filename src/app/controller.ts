@@ -7,6 +7,7 @@ import { isStep } from '../domain/steps'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
+import { useStepStore } from '../store/stepStore'
 import { useUiStore } from '../store/uiStore'
 import { padSlotOf, type KeyAction } from './hotkeys'
 import { topLowerButton } from './lowerText'
@@ -26,7 +27,7 @@ function effective(cue: Cue): Cue {
   return settings ? withEffectiveFollow(cue, settings) : cue
 }
 
-/** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas). */
+/** Quem executa as linhas no TOCAR (música, Volume, Tocar juntas) e as Esperar. */
 const steps = new StepRunner({
   cues: currentCues,
   selectedId: () => useUiStore.getState().selectedCueId,
@@ -38,6 +39,8 @@ const steps = new StepRunner({
   notice: (level, message, refId) => engine().notice(level, 'cue', message, refId),
   markDone: (ids) => usePlaybackStore.getState().markPlayed(ids),
   now: () => performance.now(),
+  autoFire: () => autoFire(),
+  publish: (view) => useStepStore.getState().setPending(view),
 })
 
 /** O que um disparo da sequência deixou soando (para quem vem depois dele). */
@@ -137,6 +140,42 @@ export function followNext(fromCueId: string, fromChannelId: string, due: Follow
   return true
 }
 
+/** Fim da Esperar: TOCAR automático no alvo, com a trava (a saída da repetição passa, como na emenda; outro
+ * disparo no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho em vez de tocar. */
+function autoFire(): void {
+  if (!goGuard('go')) {
+    if (!guardSpentByExit) {
+      steps.cancel()
+      engine().notice('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
+      return
+    }
+    goGuard.mark('go')
+  }
+  guardSpentByExit = false
+  const index = currentCues().findIndex((c) => c.id === useUiStore.getState().selectedCueId)
+  if (index >= 0) steps.fireLine(index)
+}
+
+/** O Cancelar da Esperar pendente: nada toca sozinho e a seleção fica onde está. */
+export const cancelWait = (): void => steps.cancel()
+
+/** Liga a Esperar ao fim de disparo do motor e às trocas de seleção e de evento. Retorna o que desliga. */
+export function startSteps(): () => void {
+  engine().setChannelEndHandler((_cueId, channelId, cut) => steps.channelEnded(channelId, cut))
+  const offUi = useUiStore.subscribe((state, prev) => {
+    if (state.selectedCueId !== prev.selectedCueId) steps.selectionChanged(state.selectedCueId)
+  })
+  const offProject = useProjectStore.subscribe((state, prev) => {
+    if (state.project?.id !== prev.project?.id) steps.cancel()
+  })
+  return () => {
+    engine().setChannelEndHandler(null)
+    offUi()
+    offProject()
+    steps.dispose()
+  }
+}
+
 /**
  * Compromisso da troca alinhada: a próxima (`cueId`) vai soar em instantes. Agora a seleção anda para
  * a seguinte (`null` no fim do roteiro), com a trava de toque duplo — se o operador já escolheu outra
@@ -202,7 +241,10 @@ export const duckToggle = (): void => engine().toggleDuck()
 export const duckPress = (): void => engine().setDuck(true)
 export const duckRelease = (): void => engine().setDuck(false)
 /** Abaixar e parar tudo: o fade que para a música (era o "Abaixar tudo" de antes). */
-export const fadeAll = (): void => engine().fadeAll()
+export function fadeAll(): void {
+  steps.cancel() // a Esperar cancela antes de o motor parar (também no Parar tudo)
+  engine().fadeAll()
+}
 export const lowerAll = (): void => engine().lowerAll()
 export const raiseAll = (): void => engine().raiseAll()
 
@@ -211,7 +253,10 @@ export function lowerOrRaiseAll(): void {
   if (topLowerButton(usePlaybackStore.getState().engine.channels).action === 'raise') raiseAll()
   else lowerAll()
 }
-export const panic = (): void => engine().panic()
+export function panic(): void {
+  steps.cancel()
+  engine().panic()
+}
 
 /** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
 export function triggerPad(pad: Pad): void {

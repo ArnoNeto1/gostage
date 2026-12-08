@@ -30,6 +30,8 @@ connectPlayLog()
 startAutosave()
 controller.startSelectionSync()
 controller.startAutoFollow()
+// A Esperar: fim de disparo do motor, troca de seleção e de evento.
+controller.startSteps()
 startSmartFollowSync()
 // Mede o volume das faixas em segundo plano (só com tudo em silêncio).
 startLoudnessQueue()

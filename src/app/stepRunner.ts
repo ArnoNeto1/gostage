@@ -1,9 +1,11 @@
+import { OneShotTimer } from '../audio/oneShotTimer'
 import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { groupMembers, isStep } from '../domain/steps'
-import type { Cue, VolumeStep } from '../domain/types'
+import type { Cue, VolumeStep, WaitStep } from '../domain/types'
+import type { PendingWaitView } from '../store/stepStore'
 
-// Quem executa as linhas do roteiro no TOCAR: música, Volume e Tocar juntas (a Esperar, por ora, só
-// passa a seleção adiante). O motor e os stores entram por `StepDeps`; nada de React aqui.
+// Quem executa as linhas do roteiro no TOCAR: música, Volume e Tocar juntas; e a Esperar, que conta e
+// dispara a linha de baixo sozinha. O motor e os stores entram por `StepDeps`; nada de React aqui.
 
 /** O que um disparo deixou soando: os canais e até quando um Volume ainda muda o som. */
 export interface Fired {
@@ -26,15 +28,33 @@ export interface StepDeps {
   markDone(ids: readonly string[]): void
   /** ms, performance.now */
   now(): number
+  /** O TOCAR automático no fim da Esperar (com a trava de toque duplo; nunca o `go()`). */
+  autoFire(): void
+  /** A espera pendente mudou (`null` = nenhuma). */
+  publish(view: PendingWaitView | null): void
+}
+
+/** A espera armada: a vista da tela e o que ela ainda espera. */
+interface Wait {
+  view: PendingWaitView
+  /** Os disparos de cima que ainda soam: o fim cortado de um deles cancela; o fim sozinho tira ele daqui. */
+  channels: Set<string>
+  /** Até quando um Volume de cima ainda muda o som (ms, `now()`). */
+  busyUntil: number
 }
 
 /** Disparo vivo para um Volume: carregando, tocando, pausado ou em fade (no fundo e mudo seguem tocando). */
 const LIVE: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading'])
+/** Disparo que ainda não acabou (o fim dele ainda vai chegar). */
+const NOT_ENDED: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading', 'stopping'])
 
 const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
 
 export class StepRunner {
   private readonly deps: StepDeps
+  /** Um só temporizador: o fim do Volume de cima e, depois, a contagem. */
+  private readonly timer = new OneShotTimer()
+  private wait: Wait | null = null
 
   constructor(deps: StepDeps) {
     this.deps = deps
@@ -42,6 +62,8 @@ export class StepRunner {
 
   /** TOCAR na linha `index`: executa e anda a seleção. `false` = nada tocou. */
   fireLine(index: number): boolean {
+    // TOCAR adianta: a espera pendente acaba antes de qualquer coisa.
+    this.clearWait()
     const cue = this.deps.cues()[index]
     if (!cue) return false
     switch (cue.step?.kind) {
@@ -58,18 +80,50 @@ export class StepRunner {
         this.advanceAfter(members.length > 0 ? members[members.length - 1] : index, fired)
         return members.length > 0
       }
-      case 'wait':
-        // A espera em si vem depois: por ora o TOCAR numa Esperar só passa a seleção adiante.
-        this.deps.select(this.idAt(index + 1))
+      case 'wait': {
+        // TOCAR na própria Esperar: conta já e toca a de baixo no fim.
+        const above = this.deps.cues()[index - 1]
+        this.arm(index, { channels: [], busyUntil: 0, name: above?.name ?? cue.name }, true)
         return false
+      }
       default:
         return this.fireMusic(index, cue)
     }
   }
 
-  /** A linha `index` já foi disparada na sequência (a emenda): a seleção vai para a de baixo. */
-  advanceAfter(index: number, _fired: Fired): void {
-    this.deps.select(this.idAt(index + 1))
+  /**
+   * A linha `index` já foi disparada na sequência (TOCAR, emenda ou espera): a seleção vai para a de
+   * baixo. Se ela for uma Esperar (ou várias seguidas), a seleção pula a cadeia e a espera fica armada.
+   */
+  advanceAfter(index: number, fired: Fired): void {
+    this.clearWait()
+    this.arm(index + 1, fired, false)
+  }
+
+  /** O motor avisou o fim de um disparo. Cortado por um comando: cancela; sozinho: sai da espera. */
+  channelEnded(channelId: string, cut: boolean): void {
+    const wait = this.wait
+    if (!wait?.channels.has(channelId)) return
+    if (cut) {
+      this.clearWait()
+      return
+    }
+    wait.channels.delete(channelId)
+    if (wait.view.phase === 'end') this.checkEnd()
+  }
+
+  /** Outra linha selecionada: a espera cancela (o próprio alvo, não). */
+  selectionChanged(id: string | null): void {
+    if (this.wait && id !== this.wait.view.targetId) this.clearWait()
+  }
+
+  /** O Cancelar, Parar tudo, Abaixar e parar tudo, troca de evento: nada toca sozinho. */
+  cancel(): void {
+    this.clearWait()
+  }
+
+  dispose(): void {
+    this.clearWait()
   }
 
   /** ▶ de um Volume ou de um Tocar juntas: executa sem mexer na seleção. */
@@ -81,8 +135,85 @@ export class StepRunner {
     else if (cue?.step?.kind === 'group') this.runGroup(cue, groupMembers(cues, index))
   }
 
-  private idAt(index: number): string | null {
-    return this.deps.cues()[index]?.id ?? null
+  /**
+   * Arma a cadeia de Esperar que começa em `start`; o alvo é a linha depois dela. Primeiro seleciona o
+   * alvo e só depois cria a espera: assim a troca de seleção não cancela a espera nova.
+   * `countNow` = conta já (TOCAR na própria Esperar); senão vale o "contar a partir de" da primeira.
+   */
+  private arm(start: number, fired: Fired, countNow: boolean): void {
+    const cues = this.deps.cues()
+    const waits: Array<{ id: string; step: WaitStep }> = []
+    for (let i = start; cues[i]?.step?.kind === 'wait'; i++) {
+      waits.push({ id: cues[i].id, step: cues[i].step as WaitStep })
+    }
+    const target = cues[start + waits.length]
+    this.deps.select(target?.id ?? null)
+    if (waits.length === 0 || !target) return
+    // Só os disparos que ainda vão acabar: nenhum = a linha de cima já acabou (ou não tocou).
+    const alive = new Set(this.deps.liveChannels().filter((ch) => NOT_ENDED.has(ch.status)).map((ch) => ch.id))
+    const fromStart = countNow || waits[0].step.from === 'start'
+    this.wait = {
+      view: {
+        waitIds: waits.map((w) => w.id),
+        targetId: target.id,
+        phase: 'end',
+        fireAt: null,
+        seconds: waits.reduce((sum, w) => sum + w.step.seconds, 0),
+        aboveName: fired.name,
+      },
+      channels: new Set(fired.channels.filter((id) => alive.has(id))),
+      busyUntil: fromStart ? 0 : fired.busyUntil,
+    }
+    if (fromStart) {
+      this.startCount()
+      return
+    }
+    this.checkEnd()
+    if (this.wait.view.phase === 'end') this.deps.publish(this.wait.view)
+  }
+
+  /** Fase 'end': sem disparo de cima soando e com o Volume de cima terminado, começa a contar. */
+  private checkEnd(): void {
+    const wait = this.wait
+    if (!wait || wait.channels.size > 0) return
+    const left = wait.busyUntil - this.deps.now()
+    if (left > 0) this.timer.set(left, () => this.checkEnd())
+    else this.startCount()
+  }
+
+  private startCount(): void {
+    const wait = this.wait
+    if (!wait) return
+    const ms = wait.view.seconds * 1000
+    wait.view = { ...wait.view, phase: 'count', fireAt: this.deps.now() + ms }
+    this.timer.set(ms, () => this.finish())
+    this.deps.publish(wait.view)
+  }
+
+  /** Fim da contagem: só toca se a seleção ainda é o alvo e ele ainda está logo abaixo das Esperar. */
+  private finish(): void {
+    const wait = this.wait
+    if (!wait) return
+    const ok = this.deps.selectedId() === wait.view.targetId && this.inPlace(wait.view)
+    this.clearWait()
+    if (!ok) return
+    this.deps.markDone(wait.view.waitIds)
+    this.deps.autoFire()
+  }
+
+  /** As Esperar da cadeia ainda em sequência no roteiro, com o alvo logo abaixo delas. */
+  private inPlace(view: PendingWaitView): boolean {
+    const cues = this.deps.cues()
+    const start = cues.findIndex((c) => c.id === view.waitIds[0])
+    if (start < 0) return false
+    return [...view.waitIds, view.targetId].every((id, k) => cues[start + k]?.id === id)
+  }
+
+  private clearWait(): void {
+    this.timer.clear()
+    if (this.wait === null) return
+    this.wait = null
+    this.deps.publish(null)
   }
 
   private fireMusic(index: number, cue: Cue): boolean {
