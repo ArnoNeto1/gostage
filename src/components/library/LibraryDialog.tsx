@@ -1,6 +1,6 @@
 import { Headphones, LoaderCircle, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { assignLibrarySound, libraryPreviewId, previewLibrarySound, releaseLibrary, stopLibraryPreview } from '../../app/libraryActions'
+import { assignLibrarySound, libraryCueToast, libraryPreviewId, previewLibrarySound, releaseLibrary, stopLibraryPreview } from '../../app/libraryActions'
 import { padHotkey } from '../../domain/defaults'
 import { libraryGroupsFor, soundCredit, type LibrarySound } from '../../library/catalog'
 import { usePlaybackStore } from '../../store/playbackStore'
@@ -79,7 +79,10 @@ function LibraryWindow({ target }: { target: LibraryTarget }) {
       // A janela já fechou: nada de fechar a que estiver aberta agora, mexer no foco ou avisar.
       if (signal.aborted) return
       closeLibrary()
-      if (result.kind === 'cue') useUiStore.getState().pushToast('info', `“${sound.name}” entrou no fim do roteiro.`)
+      const project = useProjectStore.getState().project
+      if (result.kind === 'cue') {
+        useUiStore.getState().pushToast('info', project ? libraryCueToast(sound.name, project, result.cue.listId) : `“${sound.name}” entrou no fim do roteiro.`)
+      }
       else focusPadEdit(result.pad.bank, result.pad.slot)
     } catch (err) {
       if (signal.aborted) return

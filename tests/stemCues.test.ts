@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, createCue } from '../src/domain/defaults'
-import { buildStemCues, emendsNext, separationReadyNotice } from '../src/services/stemCues'
+import { DEFAULT_SETTINGS, createCue, createProject } from '../src/domain/defaults'
+import { createList } from '../src/domain/lists'
+import { buildStemCues, emendsNext, insertStemCues, separationReadyNotice } from '../src/services/stemCues'
+import { useProjectStore } from '../src/store/projectStore'
 
 const source = createCue({ id: 'c1', name: 'Hino', assetId: 'a1', autoFollow: true, autoFollowSeconds: 5, fadeOut: 3, volume: 0.8 })
 
@@ -50,5 +52,30 @@ describe('aviso de separação pronta', () => {
     const on = { ...DEFAULT_SETTINGS, sequenceFollow: true }
     expect(emendsNext({ ...source, autoFollow: false }, on)).toBe(true)
     expect(emendsNext({ ...source, autoFollow: false, loop: true }, on)).toBe(false)
+  })
+})
+
+describe('faixas da separação com várias listas', () => {
+  function open(listIds: string[], original: string) {
+    const project = createProject('Evento')
+    project.lists = listIds.map((id) => ({ ...createList(id), id }))
+    project.cues = [createCue({ id: 'c1', name: 'Hino', assetId: 'a1', listId: original })]
+    useProjectStore.setState({ project, revision: 0 })
+  }
+  const listIds = () => useProjectStore.getState().project?.cues.map((c) => c.listId)
+
+  it('a original mudou de lista durante a separação: as faixas entram na lista de agora dela', () => {
+    open(['roteiro', 'festa'], 'festa')
+    const cues = buildStemCues({ ...source, listId: 'roteiro' }, 'a2', 'a3')
+    expect(insertStemCues('c1', cues, 'Separar')).toBe(true)
+    expect(listIds()).toEqual(['festa', 'festa', 'festa'])
+  })
+
+  it('a lista da original foi excluída (e a original com ela): as faixas entram na primeira lista', () => {
+    open(['roteiro'], 'roteiro')
+    useProjectStore.setState((s) => ({ project: s.project && { ...s.project, cues: [] } }))
+    const cues = buildStemCues({ ...source, listId: 'festa' }, 'a2', 'a3')
+    insertStemCues('c1', cues, 'Separar')
+    expect(listIds()).toEqual(['roteiro', 'roteiro'])
   })
 })

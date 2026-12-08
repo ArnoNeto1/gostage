@@ -8,6 +8,13 @@ export function listTabStatus({ playing, waiting }: { playing: boolean; waiting:
   return [playing ? '♪' : '', waiting ? '●' : ''].filter(Boolean).join(' ')
 }
 
+/** A dica da aba (`name` já pronto): o que os selos dizem, por extenso. */
+export function listTabTitle(name: string, { playing, waiting }: { playing: boolean; waiting: boolean }): string {
+  const parts = [playing ? 'tem música tocando' : '', waiting ? 'espera pendente' : ''].filter(Boolean)
+  if (parts.length === 0) return name
+  return `${name}: ${playing ? parts.join(' e ') : `tem ${parts[0]}`}`
+}
+
 /** A pergunta antes de excluir a lista (`count` = as linhas dela). */
 export function deleteListQuestion(name: string, count: number): string {
   const quoted = `«${listTabName(name)}»`

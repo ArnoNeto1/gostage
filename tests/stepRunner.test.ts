@@ -197,3 +197,22 @@ describe('Tocar juntas', () => {
     expect(f.selected).toBe('a')
   })
 })
+
+describe('fim da lista com "Recomeçar do início"', () => {
+  it('a última linha tocou: a próxima volta à que o recomeçar dá (não fica no fim)', () => {
+    f.restartId = () => 'a'
+    f.list = [music('a', 'A'), music('b', 'B')]
+    expect(runner.fireLine(L, 1)).toBe(true)
+    expect(f.selected).toBe('a')
+  })
+
+  it('sem recomeçar (ou lista terminando numa Esperar), o fim continua sendo o fim', () => {
+    f.list = [music('a', 'A'), music('b', 'B')]
+    runner.fireLine(L, 1)
+    expect(f.selected).toBeNull()
+    f.restartId = () => 'a'
+    f.list = [music('a', 'A'), music('b', 'B'), step('w', { kind: 'wait', seconds: 5, from: 'end' })]
+    runner.fireLine(L, 1)
+    expect(f.selected).toBeNull()
+  })
+})

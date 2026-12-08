@@ -1,6 +1,6 @@
 import { go } from '../../app/controller'
 import { keyLabel } from '../../app/keyRules'
-import { liveVampState } from '../../app/vampLive'
+import { channelsOfList, liveVampState } from '../../app/vampLive'
 import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
@@ -13,15 +13,17 @@ import { WaitTarget } from './WaitText'
 
 /**
  * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: a tecla do Tocar, Espaço no padrão). Com uma
- * faixa repetindo o trecho, o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
+ * faixa da aba aberta repetindo o trecho, o toque só sai da repetição (SAIR DA REPETIÇÃO); saindo, o botão avisa até o fim do trecho.
  * Baixo (56 px), na fileira de cima junto dos botões de emergência, a pedido do usuário: a lista do roteiro fica com
  * o espaço.
  */
 export function GoButton() {
   const ready = usePlaybackStore((s) => s.engine.ready)
-  const vamp = usePlaybackStore((s) => liveVampState(s.engine.channels))
   const selectedId = useUiStore((s) => s.selectedCueId)
   const activeListId = useUiStore((s) => s.activeListId)
+  // Só o Repetir trecho das faixas da aba aberta: o mesmo que o go() tira da repetição.
+  const allCues = useProjectStore((s) => s.project?.cues)
+  const vamp = usePlaybackStore((s) => liveVampState(channelsOfList(s.engine.channels, allCues ?? [], activeListId)))
   // A posição e o total são os da lista da aba aberta.
   const index = useProjectStore((s) =>
     selectedId && s.project ? cuesOf(s.project, activeListId).findIndex((c) => c.id === selectedId) : -1,

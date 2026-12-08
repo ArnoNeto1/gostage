@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { smartFollowApplies, type ChecklistInput, type PadReadiness } from '../../app/checklist'
 import { findProjectStepIssues } from '../../app/stepChecks'
-import { listOf } from '../../domain/lists'
+import { followCueOf, listOf } from '../../domain/lists'
 import { isStep } from '../../domain/steps'
-import type { AssetMeta } from '../../domain/types'
+import type { AssetMeta, Cue, Project } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion, previewOptionId, previewSharesEventOutput } from '../../audio/decisions'
@@ -27,6 +27,12 @@ interface BatteryLike {
 
 /** Falta o resultado da análise das batidas (nem analisada, nem pulada, nem com falha). */
 const isPending = (meta: AssetMeta | undefined): boolean => meta !== undefined && !meta.rhythm
+
+/** A lista da faixa nos avisos (só com mais de uma): o nome, o id (nomes repetidos ficam separados) e a posição da aba. */
+function listFields(project: Project, cue: Cue): { list: string; listId: string; listIndex: number } {
+  const list = listOf(project, cue)
+  return { list: list?.name.trim() || 'Sem nome', listId: list?.id ?? cue.listId, listIndex: list ? project.lists.indexOf(list) : 0 }
+}
 
 function useTick(ms: number): void {
   const [, setTick] = useState(0)
@@ -146,12 +152,13 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
       sharesEventOutput: previewSharesEventOutput(preview.deviceId, output.activeDeviceId || output.deviceId, output.devices),
       label: phones?.label ?? null,
     },
-    // Só as músicas; a "próxima" de cada uma ainda vem da lista inteira (a emenda não passa por um passo, mas a análise da próxima, sim).
-    cues: (project?.cues ?? []).flatMap((cue, index, all) => {
+    // Só as músicas; a "próxima" de cada uma é a da emenda: a de baixo na lista dela ou, no recomeçar, a primeira
+    // música (a emenda não passa por um passo, mas a análise da próxima, sim).
+    cues: (project?.cues ?? []).flatMap((cue, _index, all) => {
       if (isStep(cue)) return []
       const meta = cue.assetId ? assets[cue.assetId] : undefined
       const smartFollow = project ? smartFollowApplies(cue, project.lists) : false
-      const nextAssetId = all[index + 1]?.assetId
+      const nextAssetId = followCueOf(all, cue, project?.lists)?.assetId
       const { length } = playRegion(meta?.duration ?? 0, cue.trimIn, cue.trimOut)
       return [{
         id: cue.id,
@@ -161,7 +168,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
         measured: meta?.loudness != null,
         smartFollow,
         // O nome da lista só aparece nos avisos com mais de uma lista.
-        ...(project && project.lists.length > 1 ? { list: listOf(project, cue)?.name.trim() || 'Sem nome' } : {}),
+        ...(project && project.lists.length > 1 ? listFields(project, cue) : {}),
         vamp: cue.vamp,
         noAuthors: cue.assetId !== null && !cue.songAuthors.trim(),
         smartPending: smartFollow && (isPending(meta) || isPending(nextAssetId ? assets[nextAssetId] : undefined)),

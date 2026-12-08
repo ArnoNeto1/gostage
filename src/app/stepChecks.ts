@@ -33,18 +33,25 @@ const shortName = (name: string): string => {
  */
 export function findProjectStepIssues(project: Pick<Project, 'cues' | 'lists'>): StepIssue[] {
   if (project.lists.length <= 1) return findStepIssues(project.cues)
+  // O alvo do Volume vale em qualquer lista (o passo acha a música onde ela estiver): só é "apagada" fora do evento.
+  const musicIds = musicIdsOf(project.cues)
   return project.lists.flatMap((list) =>
     findStepIssues(
       project.cues.filter((cue) => listOf(project, cue)?.id === list.id),
       list.name.trim() || 'Sem nome',
+      musicIds,
     ),
   )
 }
 
-/** Os passos do roteiro que merecem aviso, na ordem das linhas. `list`: nome da lista, para citar no texto. */
-export function findStepIssues(cues: readonly Cue[], list?: string): StepIssue[] {
+const musicIdsOf = (cues: readonly Cue[]): Set<string> => new Set(cues.filter((cue) => !isStep(cue)).map((cue) => cue.id))
+
+/**
+ * Os passos do roteiro que merecem aviso, na ordem das linhas. `list`: nome da lista, para citar no texto.
+ * `musicIds`: as músicas que um Volume pode atingir (padrão: as de `cues`).
+ */
+export function findStepIssues(cues: readonly Cue[], list?: string, musicIds: ReadonlySet<string> = musicIdsOf(cues)): StepIssue[] {
   const issues: StepIssue[] = []
-  const musicIds = new Set(cues.filter((cue) => !isStep(cue)).map((cue) => cue.id))
   cues.forEach((cue, index) => {
     const step = cue.step
     if (!step) return

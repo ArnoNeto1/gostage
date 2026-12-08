@@ -95,7 +95,7 @@ describe('TOCAR por lista', () => {
     controller.setActiveList('festa')
     expect(selected()).toBe('f1')
     expect(calls).toEqual(['armCue'])
-    expect(engine.armCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'f1' }))
+    expect(engine.armCue).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'f1' }), expect.any(Function))
     controller.setActiveList('entrada')
     expect(selected()).toBe('e2')
     expect(calls).toEqual(['armCue', 'armCue'])
@@ -160,7 +160,8 @@ describe('Recomeçar do início ao terminar', () => {
     controller.selectCue(null, 'festa')
     expect(controller.followNext('solo', 'ch-solo-0', plain)).toBe(true)
     expect(played).toEqual(['SOLO'])
-    expect(selectionOf('festa')).toBeNull()
+    // Depois da última, a próxima volta a ser a primeira música (aqui, ela mesma).
+    expect(selectionOf('festa')).toBe('solo')
     vi.advanceTimersByTime(500)
     expect(controller.followNext('solo', 'ch-solo-1', plain)).toBe(true)
     expect(played).toEqual(['SOLO', 'SOLO'])

@@ -148,7 +148,7 @@ export function parseManifest(raw: unknown): ManifestResult {
   const version = raw.version
   if (typeof version !== 'number' || !Number.isFinite(version)) return { ok: false, error: NOT_A_BACKUP }
   if (version > BACKUP_VERSION) return { ok: false, error: TOO_NEW }
-  // Só as versões que existem (1 a 6): 0, negativa ou quebrada não é cópia do app.
+  // Só as versões que existem (de 1 até a BACKUP_VERSION): 0, negativa ou quebrada não é cópia do app.
   if (!Number.isInteger(version) || version < OLDEST_BACKUP_VERSION) return { ok: false, error: NOT_A_BACKUP }
 
   const rawProject = raw.project

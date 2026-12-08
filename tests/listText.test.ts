@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { goButtonText, waitTargetText, type GoButtonState } from '../src/components/cues/liveText'
-import { deleteListQuestion, listTabName, listTabStatus, playingListsSignature } from '../src/components/cues/listText'
+import { deleteListQuestion, listTabName, listTabStatus, listTabTitle, playingListsSignature } from '../src/components/cues/listText'
 
 const state: GoButtonState = { ready: true, hasCue: true, index: 4, total: 30, vamp: 'off' }
 
@@ -40,6 +40,13 @@ describe('indicadores da aba', () => {
     expect(listTabStatus({ playing: false, waiting: true })).toBe('●')
     expect(listTabStatus({ playing: true, waiting: true })).toBe('♪ ●')
     expect(listTabStatus({ playing: false, waiting: false })).toBe('')
+  })
+
+  it('a dica da aba cita o que ela mostra, as duas coisas juntas quando há ♪ e ●', () => {
+    expect(listTabTitle('Festa', { playing: true, waiting: true })).toBe('Festa: tem música tocando e espera pendente')
+    expect(listTabTitle('Festa', { playing: true, waiting: false })).toBe('Festa: tem música tocando')
+    expect(listTabTitle('Festa', { playing: false, waiting: true })).toBe('Festa: tem espera pendente')
+    expect(listTabTitle('Festa', { playing: false, waiting: false })).toBe('Festa')
   })
 })
 

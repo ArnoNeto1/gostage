@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { AudioEngine } from '../audio/AudioEngine'
 import { hasOpenInput, isSoundLive } from '../audio/liveSound'
 import { analyzeRhythm } from '../audio/rhythm/rhythmAnalysis'
+import { followCueOf } from '../domain/lists'
 import { RHYTHM_VERSION } from '../domain/rhythm'
 import { effectiveFollow, type SequenceSource } from '../domain/sequence'
 import type { AssetMeta, AssetRhythm, Cue } from '../domain/types'
@@ -64,7 +65,7 @@ export function smartFollowing(cue: Cue, sequence: SequenceSource): boolean {
 
 /**
  * Áudios que precisam do ritmo, na ordem do roteiro e sem repetir: o de cada faixa com a troca
- * inteligente valendo e o da faixa logo depois dela; e o de cada faixa com o Repetir trecho (o encaixe
+ * inteligente valendo e o da faixa em que ela emenda (na lista dela); e o de cada faixa com o Repetir trecho (o encaixe
  * dos marcadores e o trecho padrão usam os tempos fortes dela; a próxima não entra por isso).
  * Faixa sem áudio (ou com o áudio fora do evento) fica fora.
  */
@@ -73,12 +74,14 @@ export function rhythmTargets(cues: readonly Cue[], assets: Record<string, Asset
   const add = (assetId: string | null | undefined): void => {
     if (assetId && assets[assetId] && !targets.includes(assetId)) targets.push(assetId)
   }
-  cues.forEach((cue, index) => {
+  // A próxima é a da emenda: a de baixo na lista da faixa ou, no recomeçar, a primeira música dela.
+  const lists = 'sequenceFollow' in sequence ? undefined : sequence
+  for (const cue of cues) {
     if (cue.vamp) add(cue.assetId)
-    if (!smartFollowing(cue, sequence)) return
+    if (!smartFollowing(cue, sequence)) continue
     add(cue.assetId)
-    add(cues[index + 1]?.assetId)
-  })
+    add(followCueOf(cues, cue, lists)?.assetId)
+  }
   return targets
 }
 

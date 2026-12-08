@@ -1,9 +1,10 @@
 import { deleteDB } from 'idb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assignPadFromFile } from '../src/app/importActions'
-import { assignLibrarySound, releaseLibrary } from '../src/app/libraryActions'
+import { assignLibrarySound, libraryCueToast, releaseLibrary } from '../src/app/libraryActions'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { createProject } from '../src/domain/defaults'
+import { createList, DEFAULT_LIST_ID } from '../src/domain/lists'
 import { libraryGroupsFor, librarySound, type FileSound, type LibrarySound } from '../src/library/catalog'
 import { loadLibraryAudio, readLibraryFile, type LibraryFileDeps } from '../src/library/libraryAudio'
 import { getAsset, getProjectAssets } from '../src/persistence/assetRepo'
@@ -92,13 +93,25 @@ describe('"Usar" um som da biblioteca', () => {
 
   it('roteiro: faixa nova no fim, com o nome do som; Desfazer tira', async () => {
     store().addCue({ name: 'Entrada' })
-    const result = await assignLibrarySound(sound('contagem'), { kind: 'cue' })
+    const result = await assignLibrarySound(sound('contagem'), { kind: 'cue', listId: DEFAULT_LIST_ID })
 
     expect(cues().map((cue) => cue.name)).toEqual(['Entrada', 'Contagem com bipes'])
     expect(result.kind === 'cue' && result.cue.assetId).toBe(result.asset.id)
     expect((await getAsset(result.asset.id))?.name).toBe('Contagem com bipes (biblioteca).wav')
     expect(store().undo()).toBe('Adicionar faixa “Contagem com bipes”')
     expect(cues().map((cue) => cue.name)).toEqual(['Entrada'])
+  })
+
+  it('várias listas: o som entra na lista do clique, mesmo com outra aba aberta na hora em que fica pronto', async () => {
+    const festa = { ...createList('Festa'), id: 'festa' }
+    useProjectStore.setState((s) => ({ project: s.project && { ...s.project, lists: [...s.project.lists, festa] } }))
+    useUiStore.setState({ activeListId: DEFAULT_LIST_ID })
+    const result = await assignLibrarySound(sound('contagem'), { kind: 'cue', listId: 'festa' })
+    expect(result.kind === 'cue' && result.cue.listId).toBe('festa')
+    const project = store().project
+    expect(project && libraryCueToast('Contagem', project, 'festa')).toBe('“Contagem” entrou no fim da lista «Festa».')
+    // Com uma lista só, o texto de sempre.
+    expect(libraryCueToast('Contagem', createProject('Outro'), DEFAULT_LIST_ID)).toBe('“Contagem” entrou no fim do roteiro.')
   })
 
   it('sem evento aberto: recusa sem gravar nada', async () => {
@@ -202,7 +215,7 @@ describe('passagem de som: só na mesa de efeitos', () => {
 
   it('tom e ruído rosa não viram faixa do roteiro (o nivelamento das músicas mudaria os −18 dBFS)', async () => {
     for (const id of ['tom-1khz', 'ruido-rosa']) {
-      await expect(assignLibrarySound(sound(id), { kind: 'cue' })).rejects.toThrow('fica só na mesa de efeitos')
+      await expect(assignLibrarySound(sound(id), { kind: 'cue', listId: DEFAULT_LIST_ID })).rejects.toThrow('fica só na mesa de efeitos')
     }
     expect(cues()).toEqual([])
     expect(store().assets).toEqual({})
@@ -244,7 +257,7 @@ describe('"Usar" que termina depois de a situação mudar', () => {
   it('trocou de evento no meio: o som não entra em nenhum dos dois', async () => {
     const first = store().project?.id ?? ''
     const { sound: slow, finish } = slowSound()
-    const use = assignLibrarySound(slow, { kind: 'cue' })
+    const use = assignLibrarySound(slow, { kind: 'cue', listId: DEFAULT_LIST_ID })
     const other = createProject('Outra formatura')
     useProjectStore.setState({ project: other, assets: {}, history: EMPTY_HISTORY })
     finish()

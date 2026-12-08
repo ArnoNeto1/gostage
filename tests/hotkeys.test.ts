@@ -298,7 +298,7 @@ describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
   })
 
   it('biblioteca de efeitos aberta: GO, efeitos e Ctrl+Z/Y não agem; Shift+Esc (PANIC) age', () => {
-    expect(keysOn(screen({ library: { kind: 'cue' } }))).toEqual(LOCKED)
+    expect(keysOn(screen({ library: { kind: 'cue', listId: 'principal' } }))).toEqual(LOCKED)
     expect(keysOn(screen({ library: { kind: 'pad', bank: 'B', slot: 4 } }))).toEqual(LOCKED)
   })
 

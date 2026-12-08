@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChannelInfo } from '../src/audio/types'
-import { latestRepeating, liveVampState } from '../src/app/vampLive'
+import { channelsOfList, latestRepeating, liveVampState } from '../src/app/vampLive'
 import { countdownSlot, goButtonText, vampBadge, type GoButtonState } from '../src/components/cues/liveText'
 
 // Repetir trecho ao vivo: o que o TOCAR mostra em cada estado (repetindo, saindo, normal), o selo da faixa
@@ -120,5 +120,22 @@ describe('linha do roteiro', () => {
     expect(countdownSlot(channel('a', 'exiting'))).toBeNull()
     expect(countdownSlot(channel('a', 'off'))).toBeNull()
     expect(countdownSlot(null)).toBeNull()
+  })
+})
+
+describe('várias listas: o TOCAR da aba aberta só enxerga as faixas dela', () => {
+  const cues = [
+    { id: 'cue-p', listId: 'pausa' },
+    { id: 'cue-e', listId: 'entrada' },
+  ]
+
+  it('a Pausa repete com a Entrada aberta: o botão da Entrada não mostra a repetição', () => {
+    const all = [channel('p', 'repeating'), channel('e', 'off')]
+    expect(liveVampState(channelsOfList(all, cues, 'entrada'))).toBe('off')
+    expect(liveVampState(channelsOfList(all, cues, 'pausa'))).toBe('repeating')
+  })
+
+  it('faixa que saiu do evento conta para qualquer aba (alguém precisa poder tirá-la da repetição)', () => {
+    expect(channelsOfList([channel('x', 'repeating')], cues, 'entrada').map((ch) => ch.id)).toEqual(['x'])
   })
 })

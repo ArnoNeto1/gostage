@@ -1,14 +1,14 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { PREVIEW_PREFIX } from '../audio/decisions'
 import { createCue } from '../domain/defaults'
-import type { AssetMeta, Cue, Pad } from '../domain/types'
+import type { AssetMeta, Cue, Pad, Project } from '../domain/types'
 import { fitsCueList, libraryAssetName, libraryCategory, type LibrarySound } from '../library/catalog'
 import { forgetLibraryAudio, loadLibraryAudio } from '../library/libraryAudio'
 import { AssetImportError, importGeneratedAudio } from '../services/assetService'
 import { songFieldsOnReplace } from '../services/songTags'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
-import { useUiStore, type LibraryTarget } from '../store/uiStore'
+import type { LibraryTarget } from '../store/uiStore'
 
 // Ações da biblioteca de efeitos: a prévia (pela PreviewOutput, que respeita o fone da prévia) e o
 // "Usar", que grava o som no evento como qualquer áudio importado (vai nas cópias de segurança) e
@@ -112,7 +112,8 @@ export async function assignLibrarySound(sound: LibrarySound, target: LibraryTar
   ensureStillWanted(sound, projectId, signal)
   const store = useProjectStore.getState()
   if (target.kind === 'cue') {
-    const cue = store.addCue({ assetId: asset.id, name: sound.name, listId: useUiStore.getState().activeListId })
+    // A lista do clique (a aba pode ter mudado durante o download); se ela sumiu, o addCue usa a primeira.
+    const cue = store.addCue({ assetId: asset.id, name: sound.name, listId: target.listId })
     if (!cue) throw new AssetImportError('Nenhum evento aberto')
     return { asset, kind: 'cue', cue }
   }
@@ -128,4 +129,11 @@ export async function assignLibrarySound(sound: LibrarySound, target: LibraryTar
   const pad = store.setPad(target.bank, target.slot, patch)
   if (!pad) throw new AssetImportError('Este lugar da mesa de efeitos não existe')
   return { asset, kind: 'pad', pad }
+}
+
+/** O aviso do som que entrou no roteiro: com mais de uma lista, diz em qual. */
+export function libraryCueToast(name: string, project: Pick<Project, 'lists'>, listId: string): string {
+  if (project.lists.length <= 1) return `“${name}” entrou no fim do roteiro.`
+  const list = project.lists.find((l) => l.id === listId) ?? project.lists[0]
+  return `“${name}” entrou no fim da lista «${list.name.trim() || 'Lista'}».`
 }

@@ -1,5 +1,5 @@
 import { AudioEngine } from '../audio/AudioEngine'
-import { cuesOf } from '../domain/lists'
+import { cuesOf, followTarget, loopsBack } from '../domain/lists'
 import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
 import { usePlaybackStore } from '../store/playbackStore'
@@ -14,7 +14,7 @@ import { topLowerButton } from './lowerText'
 import { planMarkedPlay } from './markedPlay'
 import { recordPadPlay } from './playLog'
 import { firstMusicOf, StepRunner } from './stepRunner'
-import { latestRepeating } from './vampLive'
+import { channelsOfList, latestRepeating } from './vampLive'
 
 // Ações de operação ao vivo — usadas igualmente por botões e atalhos de teclado.
 
@@ -27,6 +27,14 @@ const cuesIn = (listId: string): readonly Cue[] => {
 }
 const activeListId = (): string => useUiStore.getState().activeListId
 const selectedOf = (listId: string): string | null => selectedIn(useUiStore.getState(), listId)
+/**
+ * O alcance de um gesto numa lista no motor: as trocas alinhadas pendentes que ele pode desfazer são só as da
+ * mesma lista (trocar de aba ou tocar na Entrada não mexe na troca da Festa).
+ */
+const sameList =
+  (listId: string) =>
+  (cueId: string): boolean =>
+    project()?.cues.find((c) => c.id === cueId)?.listId === listId
 
 /** A faixa como o motor deve tocá-la: com a emenda do roteiro quando a chave da lista está ligada. */
 function effective(cue: Cue): Cue {
@@ -41,7 +49,8 @@ const steps = new StepRunner({
   selectedId: selectedOf,
   select: (listId, id) => selectCue(id, listId),
   // Quem entra por cima no Tocar juntas não usa a transição dela (não derruba o próprio grupo).
-  playMusic: (cue, overlap) => engine().playCue(effective(overlap ? { ...cue, transition: 'overlap' } : cue)),
+  playMusic: (cue, overlap) =>
+    engine().playCue(effective(overlap ? { ...cue, transition: 'overlap' } : cue), undefined, sameList(cue.listId)),
   liveChannels: () => engine().liveChannels(),
   levelChannel: (id, level, seconds, stopAtZero) => engine().levelChannel(id, level, seconds, stopAtZero),
   notice: (level, message, refId) => engine().notice(level, 'cue', message, refId),
@@ -49,6 +58,16 @@ const steps = new StepRunner({
   now: () => performance.now(),
   autoFire: (listId) => autoFire(listId),
   publish: (listId, view) => useStepStore.getState().setPending(listId, view),
+  listLabel: (listId) => {
+    const lists = project()?.lists ?? []
+    return lists.length > 1 ? lists.find((l) => l.id === listId)?.name.trim() || 'Lista' : undefined
+  },
+  restartId: (listId) => {
+    const list = project()?.lists.find((l) => l.id === listId)
+    const cues = cuesIn(listId)
+    const target = followTarget(cues, cues.length - 1, loopsBack(list))
+    return target ? cues[target.index].id : null
+  },
 })
 
 /** Travas de toque duplo: a do TOCAR, uma só para todas as abas; a dos disparos automáticos, por lista (fireGuard.ts). */
@@ -72,7 +91,7 @@ export function selectCue(id: string | null, listId: string = activeListId()): v
   useUiStore.getState().selectCue(index >= 0 ? list[index].id : null, listId)
   if (listId !== activeListId()) return
   const music = firstMusicOf(list, index)
-  engine().armCue(music ? effective(music) : null)
+  engine().armCue(music ? effective(music) : null, sameList(listId))
 }
 
 /**
@@ -94,16 +113,16 @@ export function selectRelative(delta: 1 | -1): void {
 }
 
 /**
- * GO: dispara a próxima da aba aberta e avança a seleção dela (`null` no fim da lista).
+ * GO: dispara a próxima da aba aberta e avança a seleção dela (`null` no fim da lista; com o recomeçar, o começo).
  * Cue sem áudio é pulada com aviso, para o evento não travar nela.
- * Com uma faixa repetindo um trecho, o TOCAR só sai da repetição (da mais recente), sem tocar nem mudar a
+ * Com uma faixa da aba aberta repetindo um trecho, o TOCAR só sai da repetição (da mais recente), sem tocar nem mudar a
  * seleção; o seguinte toca a próxima. Só conta a que se ouve: pausada, ou muda ou pausada pelo Abaixar, ela segue
  * como está e o TOCAR toca a próxima (`latestRepeating`). O passador de slides vem por aqui; a emenda e o Tocar
  * juntas, não.
  */
 export function go(): boolean {
   const listId = activeListId()
-  const repeating = latestRepeating(engine().getSnapshot().channels)
+  const repeating = latestRepeating(channelsOfList(engine().getSnapshot().channels, project()?.cues ?? [], listId))
   if (repeating) {
     if (!guard.manualExit(listId)) return false
     engine().exitVamp(repeating.id)
@@ -158,7 +177,7 @@ export function startSteps(): () => void {
 
 /** Toca uma cue fora da sequência (botão ▶ da linha). Não mexe na seleção. */
 export function playNow(cue: Cue): void {
-  engine().playCue(effective(cue))
+  engine().playCue(effective(cue), undefined, sameList(cue.listId))
 }
 
 /** ▶ de um Volume ou de um Tocar juntas: executa o passo fora da sequência, sem mexer na seleção. */
@@ -181,7 +200,7 @@ export function playMarked(): boolean {
   if (!guard.manual(ui.activeListId)) return false
   for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
   let started = false
-  for (const cue of plan.play) if (engine().playCue(effective(cue)) !== null) started = true
+  for (const cue of plan.play) if (engine().playCue(effective(cue), undefined, sameList(ui.activeListId)) !== null) started = true
   if (plan.nextSelectedId !== undefined) selectCue(plan.nextSelectedId)
   ui.clearMarked()
   return started

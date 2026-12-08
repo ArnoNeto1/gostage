@@ -84,9 +84,10 @@ export class CuePlayer {
   /**
    * Pré-carrega uma cue (elemento pronto no Trim In, mudo) para o próximo GO sair na hora. `null` desarma.
    * A seleção foi para outra faixa: a troca alinhada pendente para uma que não é esta é desfeita.
+   * `scope`: só as pendentes cuja próxima ele aceita (a mesma lista); sem ele, todas.
    */
-  arm(cue: Cue | null): void {
-    this.cancelPending((pair) => pair.to.cueId !== cue?.id)
+  arm(cue: Cue | null, scope?: (cueId: string) => boolean): void {
+    this.cancelPending((pair) => pair.to.cueId !== cue?.id && (scope?.(pair.to.cueId) ?? true))
     const key = cue?.assetId ? standbyKey(cue) : null
     if (this.standby && this.standby.key === key) return
     this.disposeStandby()
@@ -109,14 +110,15 @@ export class CuePlayer {
    * Com `follow` (emenda), entra com transição cruzada contra a faixa que está terminando; com o
    * plano da troca inteligente, a partir de `plan.startAt` (a pré-armada só serve se ele cai no Trim In).
    * Na batida e no corte na batida, a entrada é alinhada (`alignEntry`): fica pendente e escondida, e a
-   * proteção e a transição dela só valem no compromisso. O disparo manual (sem `follow`) desfaz as pendentes.
+   * proteção e a transição dela só valem no compromisso. O disparo manual (sem `follow`) desfaz as pendentes
+   * (com `scope`, só aquelas cuja próxima ele aceita: as da mesma lista).
    * A prévia do editor fica fora da proteção: ela sempre substitui a anterior (a PreviewOutput
    * para a outra antes), então dois cliques rápidos tocam o segundo em vez de calar os dois.
    * `from`: abre neste ponto do arquivo em vez do Trim In ("Ouvir a volta": perto do fim do trecho).
    * Emenda saindo do fundo (a que sai abaixada no 'fundo'): a próxima entra no mesmo fundo. O TOCAR manual, não.
    */
-  play(cue: Cue, follow?: FollowStart, from?: number): string | null {
-    if (!follow) this.cancelPending()
+  play(cue: Cue, follow?: FollowStart, from?: number, scope?: (cueId: string) => boolean): string | null {
+    if (!follow) this.cancelPending((pair) => scope?.(pair.to.cueId) ?? true)
     if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
       this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
       return null

@@ -1,5 +1,6 @@
 import { isPreviewId } from '../audio/decisions'
 import type { ChannelInfo, ChannelStatus, VampState } from '../audio/types'
+import type { Cue } from '../domain/types'
 
 // Repetir trecho no ao vivo (funções puras, testadas em tests/vampLive.test.ts): quem o TOCAR tira da repetição
 // (controller.go) e o estado que o botão mostra. Os dois olham os mesmos canais: os do roteiro que se ouvem, sem a
@@ -31,4 +32,17 @@ export function latestRepeating(channels: readonly ChannelInfo[]): ChannelInfo |
 export function liveVampState(channels: readonly ChannelInfo[]): VampState {
   if (latestRepeating(channels)) return 'repeating'
   return channels.some((ch) => ch.vamp === 'exiting' && counts(ch)) ? 'exiting' : 'off'
+}
+
+/**
+ * Os canais que o TOCAR da aba aberta enxerga: os das faixas da lista dela. O Repetir trecho de outra lista segue
+ * valendo (o TOCAR não o tira da repetição). Faixa que saiu do evento conta para qualquer aba (senão ninguém a tiraria).
+ */
+export function channelsOfList(
+  channels: readonly ChannelInfo[],
+  cues: readonly Pick<Cue, 'id' | 'listId'>[],
+  listId: string,
+): ChannelInfo[] {
+  const listOf = new Map(cues.map((c) => [c.id, c.listId]))
+  return channels.filter((ch) => (listOf.get(ch.cueId) ?? listId) === listId)
 }

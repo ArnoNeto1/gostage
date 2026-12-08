@@ -38,6 +38,10 @@ export interface StepDeps {
   autoFire(listId: string): boolean
   /** A espera pendente da lista mudou (`null` = nenhuma). */
   publish(listId: string, view: PendingWaitView | null): void
+  /** O nome da lista para os avisos, só com mais de uma lista no evento. */
+  listLabel?(listId: string): string | undefined
+  /** "Recomeçar do início" da lista: a linha que vira a próxima depois da última (`null` = a lista fica no fim). */
+  restartId?(listId: string): string | null
 }
 
 /** A espera armada de uma lista: a vista da tela e o que ela ainda espera. */
@@ -58,6 +62,9 @@ const NOT_ENDED: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'pa
 
 const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
 const CHANGED_TEXT = 'A espera foi cancelada: o roteiro mudou'
+/** O corte da faixa de cima pode vir de outra aba (a transição de um TOCAR de outra lista): diz qual espera foi. */
+const cutText = (list: string | undefined): string =>
+  `A espera${list === undefined ? '' : ` de «${list}»`} foi cancelada: a música de cima foi parada`
 
 export class StepRunner {
   private readonly deps: StepDeps
@@ -115,6 +122,7 @@ export class StepRunner {
       if (!wait.channels.has(channelId)) continue
       if (cut) {
         this.clearWaitOf(wait.view.listId)
+        this.deps.notice('info', cutText(this.deps.listLabel?.(wait.view.listId)))
         continue
       }
       wait.channels.delete(channelId)
@@ -181,7 +189,9 @@ export class StepRunner {
     const target = cues[start + waits.length]
     // TOCAR na própria Esperar da última linha: não faz nada (a seleção fica onde está).
     if (countNow && !target) return
-    this.deps.select(listId, target?.id ?? null)
+    // A última linha tocou: com "Recomeçar do início", a próxima volta ao começo da lista (não "Fim do roteiro").
+    const restart = start >= cues.length ? (this.deps.restartId?.(listId) ?? null) : null
+    this.deps.select(listId, target?.id ?? restart)
     if (waits.length === 0 || !target) return
     this.clearWaitOf(listId)
     // Só os disparos que ainda vão acabar: nenhum = a linha de cima já acabou (ou não tocou).

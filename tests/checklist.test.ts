@@ -438,4 +438,26 @@ describe('checagem: várias listas', () => {
     project.cues = project.cues.slice(0, 1)
     expect(findProjectStepIssues(project)).toEqual([])
   })
+
+  it('faixas sem áudio: agrupa pelo id da lista, na ordem das abas (nomes iguais ficam separados)', () => {
+    const row = (id: string, listId: string, list: string, listIndex: number) => ({
+      id, name: id.toUpperCase(), hasAudio: false, seconds: 0, measured: false, smartFollow: false, smartPending: false, list, listId, listIndex,
+    })
+    // No array, a Festa (2ª aba) vem antes; duas abas chamadas "Pausa".
+    const cues = [row('f1', 'festa', 'Festa', 1), row('a1', 'pausa-a', 'Pausa', 0), row('b1', 'pausa-b', 'Pausa', 2), row('a2', 'pausa-a', 'Pausa', 0)]
+    expect(item(with_('cues', cues), 'script').text).toBe(
+      'Pausa: 2 faixas sem áudio: "A1" e "A2". Festa: 1 faixa sem áudio: "F1". Pausa: 1 faixa sem áudio: "B1".',
+    )
+  })
+
+  it('Volume com a música em outra lista: não é "apagada" (o passo acha a música em qualquer lista)', () => {
+    const project = createProject('Evento')
+    const festa = createList('Festa')
+    project.lists.push(festa)
+    const hino = createCue({ id: 'h', assetId: 'a', listId: project.lists[0].id })
+    const volume = createCue({ id: 'v', listId: festa.id, step: { kind: 'volume', target: 'h', level: 0.3, seconds: 2, stopAtZero: false } })
+    const gone = createCue({ id: 'g', listId: festa.id, step: { kind: 'volume', target: 'sumiu', level: 0.3, seconds: 2, stopAtZero: false } })
+    project.cues.push(hino, createCue({ id: 'm', assetId: 'a', listId: festa.id }), volume, gone)
+    expect(findProjectStepIssues(project)).toEqual([{ kind: 'missingTarget', id: 'g', number: '03', list: 'Festa' }])
+  })
 })

@@ -82,8 +82,9 @@ export interface ChecklistInput {
     label: string | null
   }
   /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
-   * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. `list`: o nome da lista, só com mais de uma lista no evento. */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean; list?: string }[]
+   * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. `list`: o nome da lista, só com mais de uma lista no evento
+   * (com `listId` e `listIndex`, a posição da aba: os avisos agrupam pelo id, na ordem das abas). */
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean; list?: string; listId?: string; listIndex?: number }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -205,10 +206,14 @@ function scriptItem({ cues }: ChecklistInput): CheckItem {
   const summary = `${count(cues.length, 'faixa', 'faixas')}, ${formatDuration(total)} no total.`
   const missing = cues.filter((cue) => !cue.hasAudio)
   if (missing.length > 0) {
-    const lists = [...new Set(missing.map((cue) => cue.list))] // uma frase por lista (com mais de uma)
-    const text = lists
-      .map((list) => {
-        const rows = missing.filter((cue) => cue.list === list)
+    // Uma frase por lista (com mais de uma), pelo id (nomes iguais ficam separados) e na ordem das abas.
+    const keyOf = (cue: (typeof missing)[number]): string | undefined => cue.listId ?? cue.list
+    const groups = [...new Set(missing.map(keyOf))]
+      .map((key) => missing.filter((cue) => keyOf(cue) === key))
+      .sort((a, b) => (a[0].listIndex ?? 0) - (b[0].listIndex ?? 0))
+    const text = groups
+      .map((rows) => {
+        const list = rows[0].list
         return `${list === undefined ? '' : `${list}: `}${count(rows.length, 'faixa', 'faixas')} sem áudio: ${listNames(rows.map((cue) => cue.name))}.`
       })
       .join(' ')

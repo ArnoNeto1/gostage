@@ -10,7 +10,7 @@ import { useUiStore } from '../../store/uiStore'
 import { TextButton } from '../common/buttons'
 import { Modal } from '../common/Modal'
 import { WaitTarget } from './WaitText'
-import { deleteListQuestion, listTabName, listTabStatus, playingListsSignature } from './listText'
+import { deleteListQuestion, listTabName, listTabStatus, listTabTitle, playingListsSignature } from './listText'
 
 const EMPTY_LISTS: CueList[] = []
 
@@ -55,10 +55,12 @@ export function ListTabs() {
           key={list.id}
           list={list}
           active={list.id === activeId}
-          status={listTabStatus({ playing: playingIds.has(list.id), waiting: waitingIds.has(list.id) })}
+          playing={playingIds.has(list.id)}
           waiting={waitingIds.has(list.id)}
           renaming={renaming === list.id}
+          menuOpen={menu?.listId === list.id}
           onOpenMenu={(x, y) => setMenu({ listId: list.id, x, y })}
+          onCloseMenu={() => setMenu(null)}
           onRenamed={() => setRenaming(null)}
         />
       ))}
@@ -89,16 +91,21 @@ export function ListTabs() {
 interface TabProps {
   list: CueList
   active: boolean
-  status: string
+  /** Algo da lista toca (♪). */
+  playing: boolean
   /** Há espera pendente nesta lista: a aba mostra a contagem, também com outra aba aberta. */
   waiting: boolean
   renaming: boolean
+  /** O menu desta aba está aberto: o ⋮ fecha em vez de abrir de novo. */
+  menuOpen: boolean
   onOpenMenu: (x: number, y: number) => void
+  onCloseMenu: () => void
   onRenamed: () => void
 }
 
-function Tab({ list, active, status, waiting, renaming, onOpenMenu, onRenamed }: TabProps) {
+function Tab({ list, active, playing, waiting, renaming, menuOpen, onOpenMenu, onCloseMenu, onRenamed }: TabProps) {
   const name = listTabName(list.name)
+  const status = listTabStatus({ playing, waiting })
   return (
     <div
       onContextMenu={(event) => {
@@ -117,7 +124,7 @@ function Tab({ list, active, status, waiting, renaming, onOpenMenu, onRenamed }:
           role="tab"
           aria-selected={active}
           aria-label={status ? `${name} (${status})` : name}
-          title={status.includes('♪') ? `${name}: tem música tocando` : status ? `${name}: tem espera pendente` : name}
+          title={listTabTitle(name, { playing, waiting })}
           onClick={() => setActiveList(list.id)}
           className="flex h-full max-w-[24rem] items-center gap-1.5 rounded-md px-3"
         >
@@ -134,8 +141,14 @@ function Tab({ list, active, status, waiting, renaming, onOpenMenu, onRenamed }:
         <button
           type="button"
           aria-label={`Menu da lista ${name}`}
+          aria-expanded={menuOpen}
           title="Renomear, mover ou excluir a lista"
+          data-tab-menu-toggle
           onClick={(event) => {
+            if (menuOpen) {
+              onCloseMenu()
+              return
+            }
             const box = event.currentTarget.getBoundingClientRect()
             onOpenMenu(box.left, box.bottom + 4)
           }}
@@ -203,6 +216,8 @@ function TabMenu({ at, index, count, onClose, onRename, onMove, onDelete }: TabM
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {
+      // O ⋮ alterna sozinho (no clique): fechar aqui faria o clique reabrir o menu.
+      if ((event.target as Element | null)?.closest?.('[data-tab-menu-toggle]')) return
       if (!rootRef.current?.contains(event.target as Node)) onClose()
     }
     const onKey = (event: globalThis.KeyboardEvent): void => {

@@ -26,8 +26,6 @@ import { StepRow } from './StepRow'
 
 const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
-const CUE_TARGET: LibraryTarget = { kind: 'cue' }
-
 /** Painel esquerdo: roteiro em sequência (arrastável e aceitando arquivos do PC). O TOCAR fica no topo. */
 export function CueListPanel() {
   const allCues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
@@ -36,6 +34,8 @@ export function CueListPanel() {
   const manyLists = useProjectStore((s) => (s.project?.lists.length ?? 1) > 1)
   // Só as linhas da aba aberta; a ordem de cada lista é a ordem das faixas dela no evento.
   const cues = useMemo(() => cuesOf({ cues: allCues }, activeListId), [allCues, activeListId])
+  // A biblioteca guarda a lista do clique: o som entra nela mesmo se a aba mudar durante o download.
+  const libraryTarget = useMemo<LibraryTarget>(() => ({ kind: 'cue', listId: activeListId }), [activeListId])
   const assets = useProjectStore((s) => s.assets)
   const selectedId = useUiStore((s) => s.selectedCueId)
   const listRef = useRef<HTMLOListElement>(null)
@@ -71,9 +71,11 @@ export function CueListPanel() {
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
     if (!over || active.id === over.id) return
     // Os índices do `moveCue` são os do evento inteiro; as duas linhas são da mesma lista (só ela está à vista).
+    // Guarda explícita: arrastar nunca muda a faixa de lista (isso é o "Mover para a lista").
     const from = allCues.findIndex((c) => c.id === active.id)
     const to = allCues.findIndex((c) => c.id === over.id)
-    if (from >= 0 && to >= 0) useProjectStore.getState().moveCue(from, to)
+    if (from < 0 || to < 0 || allCues[from].listId !== allCues[to].listId) return
+    useProjectStore.getState().moveCue(from, to)
   }
 
   const importFiles = (files: File[]): void => {
@@ -125,7 +127,7 @@ export function CueListPanel() {
           <SequenceControls />
           <PrintButton />
           <EcadButton compactBelow="2xl" />
-          <LibraryButton target={CUE_TARGET} compactBelow="wide" />
+          <LibraryButton target={libraryTarget} compactBelow="wide" />
           <StepAddMenu />
           <AddAudioButton progress={progress} onFiles={importFiles} />
         </div>

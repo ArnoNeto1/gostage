@@ -105,6 +105,17 @@ export function followTarget(cues: readonly Cue[], index: number, loop: boolean)
   return first < 0 ? null : { index: first, wrap: true }
 }
 
+/**
+ * A faixa em que `cue` emenda, dentro da lista dela (`all` = as faixas do evento): a de baixo na lista ou, no
+ * recomeçar, a primeira música (`followTarget`). Sem `lists` (ajustes do evento), sem recomeçar. A fila de ritmo e
+ * a checagem usam a mesma regra da emenda.
+ */
+export function followCueOf(all: readonly Cue[], cue: Cue, lists?: readonly CueList[]): Cue | undefined {
+  const cues = all.filter((c) => c.listId === cue.listId)
+  const target = followTarget(cues, cues.indexOf(cue), loopsBack(lists?.find((l) => l.id === cue.listId)))
+  return target ? cues[target.index] : undefined
+}
+
 /** Os campos da sequência de uma lista, para espelhar nos ajustes do evento. */
 export function sequenceOf(list: SequenceFields): SequenceFields {
   return {

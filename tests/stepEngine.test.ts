@@ -193,6 +193,28 @@ describe('troca na batida (A sai em 80 s, B prepara muda desde 78 s) e o aviso d
     expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
   })
 
+  it('arm e TOCAR com o alcance de outra lista (trocar de aba, TOCAR na Entrada, Esperar de outra lista): a troca segue', async () => {
+    const rig = await pending()
+    const otherList = (cueId: string): boolean => cueId === 'c'
+    rig.player.arm(trackC, otherList)
+    void rig.player.play(trackC, undefined, undefined, otherList)
+    rig.audioB.currentTime = 5.97 // alinhada
+    await rig.watchAt(79.97)
+    expect(rig.committed).toEqual(['b'])
+    expect(rig.ended).not.toContainEqual(expect.objectContaining({ channelId: rig.idB }))
+  })
+
+  it.each([
+    ['arm', (rig: Awaited<ReturnType<typeof pending>>, sameList: (id: string) => boolean) => rig.player.arm(trackC, sameList)],
+    ['TOCAR', (rig: Awaited<ReturnType<typeof pending>>, sameList: (id: string) => boolean) => void rig.player.play(trackC, undefined, undefined, sameList)],
+  ])('%s com o alcance da mesma lista: a troca pendente é desfeita, como antes', async (_name, undo) => {
+    const rig = await pending()
+    undo(rig, (cueId) => cueId === 'b' || cueId === 'c')
+    await rig.run(1.2)
+    expect(rig.player.get(rig.idB)).toBeUndefined()
+    expect(rig.ended).toContainEqual({ cueId: 'b', channelId: rig.idB, cut: true })
+  })
+
   it('a entrada falha no vigia: a escondida para com cut true', async () => {
     const rig = await pending()
     vi.spyOn(AlignedEntry.prototype, 'tick').mockImplementationOnce(() => {

@@ -14,7 +14,8 @@ export type DialogId = 'events' | 'shortcuts' | 'keys' | 'print' | 'checklist' |
 export type InputDialogTarget = { kind: 'add' } | { kind: 'edit'; channelId: string } | { kind: 'swap'; channelId: string }
 
 /** Para onde vai o som escolhido na biblioteca de efeitos: um slot da mesa ou o fim do roteiro. */
-export type LibraryTarget = { kind: 'pad'; bank: PadBank; slot: number } | { kind: 'cue' }
+/** Onde o som da biblioteca entra: um lugar da mesa ou o fim de uma lista (a aba aberta no clique). */
+export type LibraryTarget = { kind: 'pad'; bank: PadBank; slot: number } | { kind: 'cue'; listId: string }
 
 export interface Toast {
   id: number

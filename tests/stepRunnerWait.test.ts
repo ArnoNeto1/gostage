@@ -73,11 +73,22 @@ describe('Esperar', () => {
     runner.fireLine(L, 0)
     runner.channelEnded('outro', true) // um corte de quem a espera não depende não muda nada
     expect(f.view).not.toBeNull()
+    expect(f.notices).toEqual([])
     ended('ch-a', true)
     expect(f.view).toBeNull()
+    // Avisa: o corte pode ter vindo de outra aba (o TOCAR de outra lista com "Abaixar as anteriores").
+    expect(f.notices).toEqual([['info', 'A espera foi cancelada: a música de cima foi parada', undefined]])
     vi.advanceTimersByTime(60_000)
     expect(f.autoFired).toBe(0)
     expect(f.selected).toBe('b')
+  })
+
+  it('com várias listas, o aviso do corte cita a lista da espera', () => {
+    f.listLabel = (listId) => (listId === L ? 'Festa' : undefined)
+    f.list = [music('a', 'A'), wait('w', 5), music('b', 'B')]
+    runner.fireLine(L, 0)
+    ended('ch-a', true)
+    expect(f.notices).toEqual([['info', 'A espera de «Festa» foi cancelada: a música de cima foi parada', undefined]])
   })
 
   it('Esperar do começo: cortar a de cima durante a contagem cancela; nada toca e a seleção fica', () => {

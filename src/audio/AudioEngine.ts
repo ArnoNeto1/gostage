@@ -209,16 +209,16 @@ export class AudioEngine {
 
   // ------------------------------------------------------------------ Bus A — roteiro
 
-  /** Pré-carrega uma cue para o próximo GO sair na hora (`null` desarma). Requer motor ativo. */
-  armCue(cue: Cue | null): void {
-    this.cues?.arm(cue)
+  /** Pré-carrega uma cue para o próximo GO sair na hora (`null` desarma). `scope`: as trocas pendentes que ele pode desfazer. */
+  armCue(cue: Cue | null, scope?: (cueId: string) => boolean): void {
+    this.cues?.arm(cue, scope)
   }
 
   /**
    * Dispara uma cue (transição + anti-clique-duplo de 400 ms). Retorna o id do canal ou `null`.
-   * Com `follow`, é a emenda: entra em transição cruzada com a faixa que está terminando.
+   * Com `follow`, é a emenda: entra em transição cruzada com a faixa que está terminando. `scope`: ver `CuePlayer.play`.
    */
-  playCue(cue: Cue, follow?: FollowStart): string | null {
+  playCue(cue: Cue, follow?: FollowStart, scope?: (cueId: string) => boolean): string | null {
     const ctx = this.ctx
     const cues = this.cues
     if (!ctx || !cues) {
@@ -226,7 +226,7 @@ export class AudioEngine {
       return null
     }
     if (ctx.state !== 'running') void this.resume()
-    return cues.play(cue, follow)
+    return cues.play(cue, follow, undefined, scope)
   }
 
   /** "Emendar na próxima": o motor avisa a hora (com o plano da troca, se houver); o handler decide se a próxima entra. */

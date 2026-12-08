@@ -1,3 +1,4 @@
+import { firstListId } from '../domain/lists'
 import { effectiveFollow, sequenceFor, type SequenceSource } from '../domain/sequence'
 import type { Cue } from '../domain/types'
 import { normalizeCue } from '../domain/validation'
@@ -51,7 +52,7 @@ export function separationReadyNotice(
 export const separationEditLabel = (source: Cue): string => `Separar voz de ${quoted(source.name)}`
 
 /**
- * Põe as faixas logo depois da original (ou no fim, se ela saiu do roteiro), num passo só de
+ * Põe as faixas logo depois da original (ou no fim, se ela saiu do roteiro), na lista dela agora (ou na primeira), num passo só de
  * Desfazer — como as edições do store (revisão, autosave e histórico). A original não muda.
  * Retorna `false` se não há evento aberto.
  */
@@ -61,8 +62,11 @@ export function insertStemCues(sourceId: string, cues: readonly Cue[], label: st
     const project = state.project
     if (!project || cues.length === 0) return state
     const index = project.cues.findIndex((cue) => cue.id === sourceId)
+    // A lista de agora da original (ela pode ter mudado de lista durante a separação); sem ela, a primeira.
+    const known = project.cues[index]?.listId
+    const listId = known && project.lists.some((l) => l.id === known) ? known : firstListId(project)
     const list = project.cues.slice()
-    list.splice(index < 0 ? list.length : index + 1, 0, ...cues)
+    list.splice(index < 0 ? list.length : index + 1, 0, ...cues.map((cue) => ({ ...cue, listId })))
     const now = Date.now()
     inserted = true
     return {
