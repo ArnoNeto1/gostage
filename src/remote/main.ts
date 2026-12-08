@@ -28,8 +28,10 @@ let state: RemoteState | null = null
 let last: RemoteViewInput['last'] = null
 let lastAt = 0
 let attempt = 0
-/** Toques mandados que ainda esperam resposta do notebook. */
-const pending = new Set<string>()
+/** Toques mandados e se já passaram de 2 s sem resposta; uma resposta tardia ainda corrige o aviso. */
+const pending = new Map<string, 'waiting' | 'unconfirmed'>()
+const FORGET_MS = 30_000
+let retryTimer: ReturnType<typeof setTimeout> | undefined
 let pingTimer: ReturnType<typeof setInterval> | undefined
 
 /** Id aleatório do toque. O notebook guarda as respostas por id, então não pode repetir entre celulares. */
@@ -65,7 +67,8 @@ function onMessage(raw: unknown): void {
       page = msg.ok === true
       break
     case 'ack':
-      if (typeof msg.id === 'string' && typeof msg.result === 'string' && pending.delete(msg.id)) {
+      if (typeof msg.id === 'string' && typeof msg.result === 'string' && pending.has(msg.id)) {
+        pending.delete(msg.id)
         const result = msg.result
         const bad = result === 'late' || result === 'unavailable'
         // Toque antigo que deu certo não apaga o aviso do mais novo; o que falhou sempre avisa.
@@ -77,6 +80,7 @@ function onMessage(raw: unknown): void {
 }
 
 function connect(): void {
+  clearTimeout(retryTimer)
   conn = 'connecting'
   const ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(key)}`)
   socket = ws
@@ -99,7 +103,7 @@ function connect(): void {
     conn = 'closed'
     page = false
     render()
-    setTimeout(connect, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)])
+    retryTimer = setTimeout(connect, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)])
   }
   ws.onerror = () => ws.close()
 }
@@ -118,13 +122,15 @@ function sendCommand(cmd: RemoteCommand): void {
   const id = newId()
   socket.send(JSON.stringify({ t: 'cmd', cmd, id, at: Date.now() + clock.offset() }))
   setLast(id, 'sent')
-  pending.add(id)
+  pending.set(id, 'waiting')
   setTimeout(() => {
-    if (pending.delete(id)) {
+    if (pending.get(id) === 'waiting') {
+      pending.set(id, 'unconfirmed')
       setLast(id, 'unconfirmed')
       render()
     }
   }, ACK_MS)
+  setTimeout(() => pending.delete(id), FORGET_MS)
   render()
 }
 
@@ -204,6 +210,10 @@ els.mic.addEventListener('click', () => sendCommand('duck'))
 document.addEventListener('contextmenu', (e) => e.preventDefault())
 
 keepAwake()
+// Ao voltar para a página (tela acesa de novo), não espera a próxima tentativa: reconecta já.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && key && !socket) connect()
+})
 render()
 setInterval(render, RENDER_MS)
 if (key) connect()

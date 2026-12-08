@@ -42,6 +42,12 @@ describe('remoteView', () => {
     expect([v.goEnabled, v.lowerEnabled, v.panicEnabled]).toEqual([false, false, false])
   })
 
+  it('página fora do ar e sem estado ainda: Reconectando…', () => {
+    const v = view({ page: false, state: null })
+    expect(v.banner).toBe('Reconectando…')
+    expect(v.goEnabled).toBe(false)
+  })
+
   it('aberta e sem estado ainda: desativado', () => {
     const v = view({ state: null })
     expect(v.goEnabled).toBe(false)

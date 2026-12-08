@@ -62,7 +62,8 @@ function noticeText(status: LastStatus | undefined): string | null {
 }
 
 export function remoteView({ conn, page, state, offset, now, last }: RemoteViewInput): RemoteViewModel {
-  const banner = conn === 'closed' ? 'Sem conexão' : conn === 'connecting' || !state ? 'Conectando…' : !page ? 'Reconectando…' : null
+  const banner =
+    conn === 'closed' ? 'Sem conexão' : conn === 'connecting' ? 'Conectando…' : !page ? 'Reconectando…' : !state ? 'Conectando…' : null
   const usable = conn === 'open' && page && state !== null
   const s = usable ? state : null
   const hostNow = now + offset
