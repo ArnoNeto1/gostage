@@ -1,6 +1,6 @@
 import qrcode from 'qrcode-generator'
 import { useMemo } from 'react'
-import { remoteError, remoteHint } from '../../app/remoteText'
+import { remoteError, remoteHint, remoteOtherUrls } from '../../app/remoteText'
 import { rotateRemoteCode, setRemoteEnabled } from '../../app/remoteBridge'
 import { useRemoteStore } from '../../store/remoteStore'
 import { useUiStore } from '../../store/uiStore'
@@ -18,7 +18,7 @@ function RemoteDialogBody() {
   const status = useRemoteStore((s) => s.status)
   const hint = remoteHint(status)
   const error = remoteError(status)
-  const others = status.addresses.filter((a) => !status.url?.startsWith(`http://${a}:`))
+  const others = remoteOtherUrls(status)
   return (
     <Modal title="Celular" onClose={close}>
       <div className="flex flex-col gap-4">
@@ -43,12 +43,14 @@ function RemoteDialogBody() {
             <p className="break-all text-center font-mono text-sm select-all">{status.url}</p>
           </div>
         )}
-        {status.enabled && status.addresses.length > 1 && (
+        {others.length > 0 && (
           <div className="text-sm">
             <p className="font-semibold text-dim">Outros endereços deste computador</p>
             <ul className="font-mono">
-              {others.map((address) => (
-                <li key={address}>{`http://${address}:${status.port ?? ''}/`}</li>
+              {others.map((url) => (
+                <li key={url} className="break-all select-all">
+                  {url}
+                </li>
               ))}
             </ul>
           </div>

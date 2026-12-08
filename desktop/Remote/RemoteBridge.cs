@@ -78,7 +78,16 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         RefreshAddresses();
         lock (_gate)
         {
-            if (_settings.Enabled) StartServer();
+            if (_settings.Enabled)
+            {
+                // remote.json mexido (ligado sem token): sem isto o QR sairia "?k=" e nada conectaria.
+                if (string.IsNullOrEmpty(_settings.Token))
+                {
+                    _settings.Token = RemoteSettings.NewToken();
+                    Save();
+                }
+                StartServer();
+            }
         }
         PostStatus();
     }
@@ -218,12 +227,20 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         PostStatus();
     }
 
-    /// <summary>Com a trava. Falha (portas ocupadas) fica em <see cref="_error"/> para a janela mostrar.</summary>
+    /// <summary>
+    /// Com a trava. Tenta primeiro a porta da última vez (o QR não muda ao desligar e ligar nem ao reabrir) e
+    /// salva a que pegou. Falha (portas ocupadas) fica em <see cref="_error"/> para a janela mostrar.
+    /// </summary>
     private void StartServer()
     {
         try
         {
-            _server.Start(_firstPort, _lastPort);
+            int port = _server.Start(_firstPort, _lastPort, _settings.Port);
+            if (port != _settings.Port)
+            {
+                _settings.Port = port;
+                Save();
+            }
             _error = null;
         }
         catch (RemoteStartException e)
@@ -281,7 +298,7 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
         lock (_gate) _addresses = addresses;
     }
 
-    /// <summary>Manda o status à página (enabled, url, addresses, port, clients, everConnected, error).</summary>
+    /// <summary>Manda o status à página (enabled, url, urls, addresses, port, clients, everConnected, error).</summary>
     private void PostStatus() => _page.Invoke(() => _page.Post(StatusJson()));
 
     private string StatusJson()
@@ -291,11 +308,14 @@ internal sealed class RemoteBridge : IRemoteSink, IDisposable
             var addresses = _addresses;
             bool running = _server.Running && !_disposed;
             int port = _server.Port;
+            // O link completo de cada endereço (com o código): o primeiro vai no QR, os outros na lista da janela.
+            var urls = running ? addresses.Select(a => $"http://{a}:{port}/?k={_settings.Token}").ToArray() : Array.Empty<string>();
             return JsonSerializer.Serialize(new
             {
                 type = Prefix + "status",
                 enabled = _settings.Enabled,
-                url = running && addresses.Length > 0 ? $"http://{addresses[0]}:{port}/?k={_settings.Token}" : null,
+                url = urls.Length > 0 ? urls[0] : null,
+                urls,
                 addresses = running ? addresses : Array.Empty<string>(),
                 port = running ? port : (int?)null,
                 clients = _server.Clients,

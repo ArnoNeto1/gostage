@@ -62,6 +62,7 @@ function toStatus(m: Record<string, unknown>): RemoteStatus {
   return {
     enabled: m.enabled === true,
     url: typeof m.url === 'string' ? m.url : null,
+    urls: Array.isArray(m.urls) ? m.urls.filter((u): u is string => typeof u === 'string') : [],
     addresses: Array.isArray(m.addresses) ? m.addresses.filter((a): a is string => typeof a === 'string') : [],
     port: typeof m.port === 'number' ? m.port : null,
     clients: typeof m.clients === 'number' ? m.clients : 0,

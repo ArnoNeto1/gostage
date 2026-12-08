@@ -15,3 +15,7 @@ export function remoteHint(status: RemoteStatus): string | null {
 }
 
 export const remoteError = (status: RemoteStatus): string | null => status.error
+
+/** "Outros endereços deste computador": o link completo (com o código) de cada endereço além do que está no QR. */
+export const remoteOtherUrls = (status: RemoteStatus): string[] =>
+  status.enabled ? status.urls.filter((u) => u !== status.url) : []

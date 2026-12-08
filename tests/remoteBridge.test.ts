@@ -25,6 +25,7 @@ const status = (over: Record<string, unknown> = {}) => ({
   type: 'stagecue:remote:status',
   enabled: true,
   url: 'http://192.168.0.2:8080/#k',
+  urls: ['http://192.168.0.2:8080/#k'],
   addresses: ['192.168.0.2'],
   port: 8080,
   clients: 0,
@@ -183,6 +184,14 @@ describe('ponte do celular', () => {
     expect(toast).toHaveBeenCalledWith('info', 'O celular desconectou. O som continua no notebook.')
     h.send(status({ clients: 0 }))
     expect(toast).toHaveBeenCalledOnce()
+  })
+
+  it('status: urls vai para o store e lixo dentro dela é ignorado', () => {
+    const h = setup()
+    h.send(status({ urls: ['http://a:1/?k=x', 5, 'http://b:1/?k=x'] }))
+    expect(useRemoteStore.getState().status.urls).toEqual(['http://a:1/?k=x', 'http://b:1/?k=x'])
+    h.send(status({ urls: undefined }))
+    expect(useRemoteStore.getState().status.urls).toEqual([])
   })
 
   it('dispose para tudo', () => {

@@ -3,7 +3,10 @@ import { create } from 'zustand'
 // O que o app de Windows diz sobre o controle pelo celular (mensagem `stagecue:remote:status`).
 export interface RemoteStatus {
   enabled: boolean
+  /** Link do QR (o primeiro de `urls`). */
   url: string | null
+  /** Link completo, com o código, de cada endereço deste computador. */
+  urls: string[]
   addresses: string[]
   port: number | null
   clients: number
@@ -14,6 +17,7 @@ export interface RemoteStatus {
 export const INITIAL_REMOTE_STATUS: RemoteStatus = {
   enabled: false,
   url: null,
+  urls: [],
   addresses: [],
   port: null,
   clients: 0,

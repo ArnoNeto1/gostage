@@ -309,6 +309,61 @@ public sealed class RemoteServerTests : IDisposable
     }
 
     [Fact]
+    public async Task PararELigar_DepoisDeAtenderPedidos_VoltaNaMesmaPorta()
+    {
+        var server = NewServer(out int port);
+        // O servidor fecha primeiro (Connection: close): a porta fica com conexões em TIME_WAIT.
+        for (int i = 0; i < 3; i++) Assert.Equal(200, (await RemoteKit.Get(port, "/?k=certo")).Code);
+        server.Stop();
+        Assert.Equal(port, server.Start(port, port + 10));
+        Assert.Equal(200, (await RemoteKit.Get(port, "/?k=certo")).Code);
+        server.Stop();
+        Assert.Equal(port, server.Start(port, port + 10));
+    }
+
+    [Fact]
+    public void DoisServidores_NaoDividemAPorta()
+    {
+        NewServer(out int port);
+        var other = new RemoteServer(_root, () => Token, new AttemptLimiter(() => RemoteKit.Now),
+            new FakeSink(), () => RemoteKit.Now, IPAddress.Loopback);
+        _servers.Add(other);
+        Assert.Equal(port + 1, other.Start(port, port + 10));
+    }
+
+    [Fact]
+    public void PortaPreferida_TentaPrimeiro_EForaDoIntervaloEIgnorada()
+    {
+        int first = RemoteKit.FreePort();
+        var server = new RemoteServer(_root, () => Token, new AttemptLimiter(() => RemoteKit.Now),
+            new FakeSink(), () => RemoteKit.Now, IPAddress.Loopback);
+        _servers.Add(server);
+        Assert.Equal(first + 3, server.Start(first, first + 10, preferred: first + 3));
+        server.Stop();
+        Assert.Equal(first, server.Start(first, first + 10, preferred: 99999));
+    }
+
+    [Fact]
+    public void FalhaAoCriarOSocket_ViraRemoteStartException()
+    {
+        var server = new RemoteServer(_root, () => Token, new AttemptLimiter(() => RemoteKit.Now),
+            new FakeSink(), () => RemoteKit.Now, IPAddress.Loopback);
+        // Porta inválida: o próprio TcpListener recusa antes de abrir o socket.
+        var e = Assert.Throws<RemoteStartException>(() => server.Start(70000, 70000));
+        Assert.Contains("porta", e.Message);
+    }
+
+    [Fact]
+    public void ErroNoAccept_EsperaCrescenteAteUmSegundo()
+    {
+        Assert.Equal(TimeSpan.FromMilliseconds(100), RemoteServer.AcceptRetryDelay(1));
+        Assert.Equal(TimeSpan.FromMilliseconds(200), RemoteServer.AcceptRetryDelay(2));
+        Assert.Equal(TimeSpan.FromMilliseconds(800), RemoteServer.AcceptRetryDelay(4));
+        Assert.Equal(TimeSpan.FromSeconds(1), RemoteServer.AcceptRetryDelay(5));
+        Assert.Equal(TimeSpan.FromSeconds(1), RemoteServer.AcceptRetryDelay(1000));
+    }
+
+    [Fact]
     public void TodasAsPortasOcupadas_RemoteStartException()
     {
         int busy = RemoteKit.FreePort();

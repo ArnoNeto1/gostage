@@ -92,6 +92,7 @@ public sealed class RemoteBridgeTests : IDisposable
         var status = _page.LastStatus();
         Assert.False(status.GetProperty("enabled").GetBoolean());
         Assert.Equal(JsonValueKind.Null, status.GetProperty("url").ValueKind);
+        Assert.Equal(0, status.GetProperty("urls").GetArrayLength());
         Assert.Equal(0, status.GetProperty("clients").GetInt32());
     }
 
@@ -219,5 +220,61 @@ public sealed class RemoteBridgeTests : IDisposable
         var status = _page.LastStatus();
         Assert.True(status.GetProperty("enabled").GetBoolean());
         Assert.EndsWith("/?k=abc", status.GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public void AbrirComEnabledSemToken_GeraESalvaOToken()
+    {
+        new RemoteSettings { Enabled = true, Token = "" }.Save(_settingsPath);
+        int first = RemoteKit.FreePort();
+        using var bridge = new RemoteBridge(_page, _settingsPath, _root, () => RemoteKit.Now, () => new[] { Wifi },
+            IPAddress.Loopback, first, first + 10);
+        bridge.Open();
+        var url = _page.LastStatus().GetProperty("url").GetString()!;
+        var token = url[(url.IndexOf("?k=", StringComparison.Ordinal) + 3)..];
+        Assert.Equal(22, token.Length);
+        Assert.Equal(token, RemoteSettings.Load(_settingsPath).Token);
+    }
+
+    [Fact]
+    public void Status_TrazOLinkCompletoDeCadaEndereco()
+    {
+        var two = new NicInfo("Ethernet", "Realtek", NetworkInterfaceType.Ethernet, OperationalStatus.Up,
+            new[] { IPAddress.Parse("192.168.0.10"), IPAddress.Parse("10.0.0.5") }, true);
+        new RemoteSettings { Enabled = true, Token = "abc" }.Save(_settingsPath);
+        int first = RemoteKit.FreePort();
+        using var bridge = new RemoteBridge(_page, _settingsPath, _root, () => RemoteKit.Now, () => new[] { two },
+            IPAddress.Loopback, first, first + 10);
+        bridge.Open();
+        var status = _page.LastStatus();
+        int port = status.GetProperty("port").GetInt32();
+        var urls = status.GetProperty("urls").EnumerateArray().Select(u => u.GetString()).ToArray();
+        Assert.Equal(new[] { $"http://192.168.0.10:{port}/?k=abc", $"http://10.0.0.5:{port}/?k=abc" }, urls);
+        Assert.Equal(urls[0], status.GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task DesligarELigar_VoltaNaMesmaPorta_ESalvaAPorta()
+    {
+        var (port, token) = Enable();
+        Assert.Equal(port, RemoteSettings.Load(_settingsPath).Port);
+        Assert.Equal(200, (await RemoteKit.Get(port, "/?k=" + token)).Code);
+        for (int i = 0; i < 2; i++)
+        {
+            FromPage("{\"type\":\"stagecue:remote:enable\",\"on\":false}");
+            FromPage("{\"type\":\"stagecue:remote:enable\",\"on\":true}");
+            Assert.Equal(port, _page.LastStatus().GetProperty("port").GetInt32());
+        }
+    }
+
+    [Fact]
+    public void Reabrir_UsaAPortaSalva()
+    {
+        int first = RemoteKit.FreePort();
+        new RemoteSettings { Enabled = true, Token = "abc", Port = first + 3 }.Save(_settingsPath);
+        using var bridge = new RemoteBridge(_page, _settingsPath, _root, () => RemoteKit.Now, () => new[] { Wifi },
+            IPAddress.Loopback, first, first + 10);
+        bridge.Open();
+        Assert.Equal(first + 3, _page.LastStatus().GetProperty("port").GetInt32());
     }
 }

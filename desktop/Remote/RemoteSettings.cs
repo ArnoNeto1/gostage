@@ -26,6 +26,10 @@ internal sealed class RemoteSettings
     [JsonPropertyName("token")]
     public string Token { get; set; } = "";
 
+    /// <summary>Porta da última vez que ligou (0 = nenhuma): tentada primeiro para o QR não mudar.</summary>
+    [JsonPropertyName("port")]
+    public int Port { get; set; }
+
     [JsonPropertyName("everConnected")]
     public bool EverConnected { get; set; }
 

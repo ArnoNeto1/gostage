@@ -77,24 +77,33 @@ internal sealed class RemoteServer
 
     public int Clients { get { lock (_lock) return _clients.Count; } }
 
-    /// <summary>Escuta na primeira porta livre do intervalo e devolve a porta (a mesma, se já estiver rodando).</summary>
-    public int Start(int firstPort = 8765, int lastPort = 8775)
+    /// <summary>
+    /// Escuta na porta <paramref name="preferred"/> (a da última vez, se estiver no intervalo) ou na primeira
+    /// livre do intervalo, e devolve a porta (a mesma, se já estiver rodando). Qualquer falha ao abrir vira
+    /// <see cref="RemoteStartException"/>: nada daqui sobe cru até a janela.
+    /// </summary>
+    public int Start(int firstPort = 8765, int lastPort = 8775, int preferred = 0)
     {
         lock (_lock)
         {
             if (_listener is not null) return Port;
-            for (int port = firstPort; port <= lastPort; port++)
+            var ports = Enumerable.Range(firstPort, Math.Max(0, lastPort - firstPort + 1));
+            if (preferred >= firstPort && preferred <= lastPort) ports = ports.Where(p => p != preferred).Prepend(preferred);
+            foreach (int port in ports)
             {
-                var listener = new TcpListener(_bind, port);
+                TcpListener? listener = null;
                 try
                 {
-                    // Ninguém mais pode escutar na mesma porta e roubar as conexões.
+                    listener = new TcpListener(_bind, port);
+                    // Ninguém mais pode escutar na mesma porta e roubar as conexões. No Windows isto não impede
+                    // religar logo depois de parar: conexões em TIME_WAIT não seguram a porta (conferido em teste).
                     listener.Server.ExclusiveAddressUse = true;
                     listener.Start(16);
                 }
-                catch (SocketException)
+                catch (Exception)
                 {
-                    listener.Stop();
+                    // Porta ocupada (SocketException) ou inválida (ArgumentOutOfRangeException): tenta a próxima.
+                    listener?.Stop();
                     continue;
                 }
                 var cts = new CancellationTokenSource();
@@ -168,14 +177,20 @@ internal sealed class RemoteServer
         foreach (var c in opening) c.Close();
     }
 
+    /// <summary>Pausa depois de <paramref name="errors"/> erros seguidos no accept: 100 ms, dobrando, até 1 s.</summary>
+    internal static TimeSpan AcceptRetryDelay(int errors) =>
+        TimeSpan.FromMilliseconds(Math.Min(1000, 100 * Math.Pow(2, Math.Clamp(errors, 1, 11) - 1)));
+
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
     {
+        int errors = 0;
         while (!ct.IsCancellationRequested)
         {
             TcpClient tcp;
             try
             {
                 tcp = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+                errors = 0;
             }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException or InvalidOperationException)
             {
@@ -183,7 +198,9 @@ internal sealed class RemoteServer
             }
             catch (SocketException)
             {
-                if (ct.IsCancellationRequested) return;
+                // Erro repetido no accept não pode virar laço apertado (CPU a 100% no meio do evento).
+                try { await Task.Delay(AcceptRetryDelay(++errors), ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
                 continue;
             }
             if (Interlocked.Increment(ref _connections) > MaxConnections)
@@ -313,14 +330,17 @@ internal sealed class RemoteServer
             return;
         }
 
-        var conn = new RemoteConnection(tcp, stream, ct);
-        bool full;
+        // Só cria a conexão (e o CTS ligado dela) quando há vaga: no 503 não sobra nada para descartar.
+        RemoteConnection? conn = null;
         lock (_lock)
         {
-            full = _clients.Count >= MaxClients;
-            if (!full) _clients.Add(conn);
+            if (_clients.Count < MaxClients)
+            {
+                conn = new RemoteConnection(tcp, stream, ct);
+                _clients.Add(conn);
+            }
         }
-        if (full)
+        if (conn is null)
         {
             await RemoteHttp.WriteAsync(stream, RemoteHttp.Plain(503, "Service Unavailable"), ct).ConfigureAwait(false);
             return;
