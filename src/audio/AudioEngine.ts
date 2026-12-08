@@ -4,7 +4,7 @@ import { AssetRegistry } from './AssetRegistry'
 import { FADER_RAMP, PREVIEW_SECONDS, WATCHDOG_MS } from './constants'
 import { ChannelCommands } from './channelCommands'
 import { CuePlayer, type FollowStart } from './CuePlayer'
-import type { PadAction } from './decisions'
+import { isPreviewId, type PadAction } from './decisions'
 import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
@@ -14,7 +14,7 @@ import { PadCommands } from './padCommands'
 import { PadPlayer } from './PadPlayer'
 import { PreviewOutput } from './PreviewOutput'
 import { primeParam, rampTo } from './ramp'
-import type { ChannelTiming, EngineNotice, EngineSnapshot, MeterReading, PreviewPart } from './types'
+import type { ChannelInfo, ChannelTiming, EngineNotice, EngineSnapshot, MeterReading, PreviewPart } from './types'
 
 type Listener = (snapshot: EngineSnapshot) => void
 
@@ -57,6 +57,7 @@ export class AudioEngine {
   /** Quem decide a emenda ("Emendar na próxima"): o controlador, que conhece o roteiro. */
   private followHandler: ((cueId: string, channelId: string, due: FollowDue) => void) | null = null
   private followCommitHandler: ((cueId: string) => void) | null = null
+  private channelEndHandler: ((cueId: string, channelId: string, cut: boolean) => void) | null = null
   /** Saída de áudio do evento: escolha, nomes, devicechange e volta à saída padrão. */
   readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
@@ -114,6 +115,7 @@ export class AudioEngine {
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
       onFollowDue: (cueId, channelId, due) => this.followHandler?.(cueId, channelId, due),
       onFollowCommitted: (cueId) => this.followCommitHandler?.(cueId),
+      onChannelEnded: (cueId, channelId, cut) => this.channelEndHandler?.(cueId, channelId, cut),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
     primeParam(chain.duckGain.gain, this.duckActive ? this.settings.duckLevel : 1, ctx.currentTime)
@@ -233,6 +235,9 @@ export class AudioEngine {
   /** Troca alinhada (na batida, corte na batida) confirmada no compromisso: o handler anda a seleção. */
   setFollowCommitHandler(handler: ((cueId: string) => void) | null): void { this.followCommitHandler = handler }
 
+  /** Fim de cada disparo do roteiro: sozinho ou cortado por um comando (`cut`). O Esperar pelo fim conta só o primeiro. */
+  setChannelEndHandler(handler: ((cueId: string, channelId: string, cut: boolean) => void) | null): void { this.channelEndHandler = handler }
+
   /** Troca inteligente: o plano da emenda de um disparo do roteiro (`null` = a emenda de hoje, faltando N s). */
   setFollowPlan(channelId: string, plan: FollowPlan | null): void {
     this.cues?.setFollowPlan(channelId, plan)
@@ -270,6 +275,10 @@ export class AudioEngine {
   /** Subir: a faixa abaixada volta ao volume normal, no mesmo tempo (a pausada pelo Abaixar retoma). */
   raiseChannel(id: string): void { this.channels.raise(id) }
   stopChannel(id: string): void { this.channels.stop(id) }
+  /** Volume do passo em `duration`: 1 sobe, entre 0 e 1 vai ao fundo, 0 fica muda (ou sai, com `stopAtZero`). */
+  levelChannel(id: string, level: number, duration: number, stopAtZero: boolean): void { this.channels.level(id, level, duration, stopAtZero) }
+  /** Os disparos do roteiro agora, sem as prévias e sem a próxima escondida de uma troca pendente. */
+  liveChannels(): ChannelInfo[] { return this.cues?.infos().filter((ch) => !isPreviewId(ch.cueId)) ?? [] }
   /** Repetir trecho: o TOCAR sai da repetição do canal, no fim da volta que está tocando. */
   exitVamp(channelId: string): void { this.channels.exitVamp(channelId) }
 

@@ -115,7 +115,8 @@ export interface LoweredTrack {
 /**
  * Um roteiro com `cue` tocando (de 100 s, áudios a1, a2 e a3) desde 10 s no relógio do áudio, já passado o
  * fade-in. `play` dispara outra faixa (ou emenda nela); `run` anda o relógio; `watchAt` leva a primeira à posição
- * e roda o vigia (devolve quantos avisos de emenda vieram). `changes` conta os avisos do motor à interface.
+ * e roda o vigia (devolve quantos avisos de emenda vieram). `changes` conta os avisos do motor à interface;
+ * `ended`, os fins de disparo (sozinho ou cortado por um comando).
  */
 export async function lowerRig(cue: Cue = trackA) {
   vi.stubGlobal('GainNode', TimedGain)
@@ -127,6 +128,7 @@ export async function lowerRig(cue: Cue = trackA) {
   let changes = 0
   const due: Array<{ channelId: string; due: FollowDue }> = []
   const committed: string[] = []
+  const ended: Array<{ cueId: string; channelId: string; cut: boolean }> = []
   const player = new CuePlayer({
     ctx: ctx as unknown as AudioContext,
     output: new FakeNode() as unknown as AudioNode,
@@ -138,6 +140,7 @@ export async function lowerRig(cue: Cue = trackA) {
     notice: () => undefined,
     onFollowDue: (_cueId, channelId, d) => due.push({ channelId, due: d }),
     onFollowCommitted: (cueId) => committed.push(cueId),
+    onChannelEnded: (cueId, channelId, cut) => ended.push({ cueId, channelId, cut }),
   })
   players.push(player)
   const tracks: LoweredTrack[] = []
@@ -185,5 +188,5 @@ export async function lowerRig(cue: Cue = trackA) {
     await settle()
     return due.length
   }
-  return { ...first, player, ctx, due, committed, changes: () => changes, play, run, watchAt }
+  return { ...first, player, ctx, due, committed, ended, changes: () => changes, play, run, watchAt }
 }

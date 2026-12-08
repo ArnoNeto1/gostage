@@ -58,6 +58,7 @@ export class ChannelCommands {
 
   /** Abaixar e parar: fade-out e fim. */
   fadeOut(id: string, duration: number = this.deps.manualFadeOut()): void {
+    this.deps.cues()?.markCut(id)
     this.channel(id)?.fadeOut(duration)
   }
 
@@ -70,15 +71,27 @@ export class ChannelCommands {
     this.channel(id, false)?.lower(lowerMode, lowerLevel, this.deps.manualFadeOut())
   }
 
-  /** Subir: volta ao volume normal no tempo do botão Abaixar (a pausada pelo Abaixar retoma). */
-  raise(id: string): void {
+  /** Subir: volta ao volume normal no tempo do botão Abaixar, ou em `duration` (a pausada pelo Abaixar retoma). */
+  raise(id: string, duration: number = this.deps.manualFadeOut()): void {
     const ch = this.channel(id, false)
     if (!ch) return
     if (this.deps.ctxState() !== 'running') this.deps.resume()
-    ch.raise(this.deps.manualFadeOut())
+    ch.raise(duration)
+  }
+
+  /**
+   * Volume do passo, em `duration` e sem desfazer a troca pendente (como o Abaixar): 1 sobe ao normal; entre 0 e 1,
+   * vai ao fundo nesse volume; 0 fica muda, ou sai e acaba com `stopAtZero` (o Abaixar e parar, que é corte).
+   */
+  level(id: string, level: number, duration: number, stopAtZero: boolean): void {
+    if (level >= 1) this.raise(id, duration)
+    else if (level > 0) this.channel(id, false)?.lower('fundo', level, duration)
+    else if (stopAtZero) this.fadeOut(id, duration)
+    else this.channel(id, false)?.lower('mudo', 0, duration)
   }
 
   stop(id: string): void {
+    this.deps.cues()?.markCut(id)
     this.channel(id)?.stop()
   }
 

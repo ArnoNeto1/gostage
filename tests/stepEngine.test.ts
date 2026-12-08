@@ -1,0 +1,167 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AudioEngine } from '../src/audio/AudioEngine'
+import { PREVIEW_PREFIX } from '../src/audio/decisions'
+import { DEFAULT_SETTINGS } from '../src/domain/defaults'
+import { FakeAudio, beat, installFakeAudio, removeFakeAudio, trackB, trackC } from './support/cuePlayerRig'
+import { disposeLowerRigs, lowerRig } from './support/lowerRig'
+
+// O motor dos passos do roteiro: o Volume do passo num disparo (`levelChannel`), o aviso de fim de cada disparo
+// (acabou sozinho ou foi cortado por um comando: o Esperar pelo fim conta só o primeiro) e os canais vivos.
+
+beforeEach(() => {
+  installFakeAudio()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+})
+
+afterEach(() => {
+  AudioEngine.disposeInstance()
+  disposeLowerRigs()
+  removeFakeAudio()
+  vi.useRealTimers()
+})
+
+/** O motor com o roteiro do teste: os comandos não precisam de AudioContext. */
+function engineWith(player: unknown): AudioEngine {
+  const engine = AudioEngine.get()
+  engine.applySettings({ ...DEFAULT_SETTINGS, manualFadeOut: 1 })
+  ;(engine as unknown as { cues: unknown }).cues = player
+  return engine
+}
+
+describe('aviso de fim de cada disparo', () => {
+  it('fim do corte: acabou sozinho (cut false), uma vez, fora do vigia', async () => {
+    const rig = await lowerRig()
+    rig.audio.ended = true
+    rig.player.tick(rig.ctx.currentTime)
+    expect(rig.channel()).toBeUndefined() // acabou no vigia...
+    expect(rig.ended).toEqual([]) // ...mas o aviso vem depois dele
+    await Promise.resolve()
+    expect(rig.ended).toEqual([{ cueId: 'a', channelId: rig.id, cut: false }])
+    await rig.run(1)
+    expect(rig.ended).toHaveLength(1)
+  })
+
+  it('⏹ da linha (stopChannel) e Abaixar e parar (fadeOutChannel): cut true', async () => {
+    const rig = await lowerRig()
+    const b = await rig.play(trackB)
+    const engine = engineWith(rig.player)
+    engine.stopChannel(rig.id)
+    engine.fadeOutChannel(b.id, 1)
+    await rig.run(1.2)
+    expect(rig.ended).toEqual([
+      { cueId: 'a', channelId: rig.id, cut: true },
+      { cueId: 'b', channelId: b.id, cut: true },
+    ])
+  })
+
+  it('transição "Abaixar as anteriores" de outra faixa: a de antes sai com cut true', async () => {
+    const rig = await lowerRig()
+    const c = await rig.play({ ...trackC, transition: 'fadeOutOthers' })
+    await rig.run(3)
+    expect(rig.ended).toEqual([{ cueId: 'a', channelId: rig.id, cut: true }])
+    // A emenda não é corte: a que sai na troca cruzada acaba sozinha.
+    const b = await rig.play({ ...trackB, transition: 'crossfade', crossfadeDuration: 1 }, { from: c.id, crossfade: 1 })
+    await rig.run(1.2)
+    expect(rig.ended[1]).toEqual({ cueId: 'c', channelId: c.id, cut: false })
+    expect(b.info()?.status).toBe('playing')
+  })
+
+  it('Abaixar e parar tudo e Parar tudo: cut true em todos', async () => {
+    const rig = await lowerRig()
+    const b = await rig.play(trackB)
+    rig.player.fadeAll(1)
+    await rig.run(1.2)
+    const c = await rig.play(trackC)
+    rig.player.stopAll()
+    await rig.run(0.2)
+    rig.player.stopCue('x') // nenhum
+    expect(rig.ended).toEqual([
+      { cueId: 'a', channelId: rig.id, cut: true },
+      { cueId: 'b', channelId: b.id, cut: true },
+      { cueId: 'c', channelId: c.id, cut: true },
+    ])
+  })
+
+  it('Parar a faixa (stopCue) também é corte', async () => {
+    const rig = await lowerRig()
+    rig.player.stopCue('a')
+    await rig.run(0.2)
+    expect(rig.ended).toEqual([{ cueId: 'a', channelId: rig.id, cut: true }])
+  })
+
+  it('falha ao tocar: cut false', async () => {
+    const rig = await lowerRig()
+    vi.spyOn(FakeAudio.prototype, 'play').mockRejectedValueOnce(new Error('falhou'))
+    const b = await rig.play(trackB)
+    await rig.run(0.2)
+    expect(rig.ended).toEqual([{ cueId: 'b', channelId: b.id, cut: false }])
+  })
+})
+
+describe('Volume do passo (levelChannel)', () => {
+  it('level 0,3 em 2 s: o ganho do Abaixar vai a 0,3 e a faixa segue tocando; info.lowered === "fundo"', async () => {
+    const rig = await lowerRig()
+    const engine = engineWith(rig.player)
+    engine.levelChannel(rig.id, 0.3, 2, false)
+    expect(rig.info()).toMatchObject({ status: 'playing', lowered: 'fundo' })
+    await rig.run(1.9)
+    expect(rig.level()).toBeGreaterThan(0.31)
+    await rig.run(0.2)
+    expect(rig.level()).toBeCloseTo(0.3, 9)
+    expect(rig.info()).toMatchObject({ status: 'playing', lowered: 'fundo' })
+    expect(rig.audio.paused).toBe(false)
+  })
+
+  it('level 1: a pausada pelo Abaixar sobe e retoma; a pausada pelo operador sobe e continua pausada', async () => {
+    const rig = await lowerRig()
+    const b = await rig.play(trackB)
+    const engine = engineWith(rig.player)
+    rig.channel()?.lower('pausa', 0.2, 1)
+    b.channel()?.lower('mudo', 0.2, 1)
+    await rig.run(1.2)
+    b.channel()?.pause()
+    await rig.run(0.2)
+    expect([rig.info()?.status, b.info()?.status]).toEqual(['paused', 'paused'])
+    engine.levelChannel(rig.id, 1, 2, false)
+    engine.levelChannel(b.id, 1, 2, false)
+    expect(rig.info()).toMatchObject({ status: 'playing', lowered: null })
+    expect(b.info()).toMatchObject({ status: 'paused', lowered: null })
+    await rig.run(2.2)
+    expect(rig.level()).toBe(1)
+    expect(b.lowering.value).toBe(1)
+    expect(b.info()?.status).toBe('paused')
+  })
+
+  it('level 0 com stopAtZero: sai e acaba com cut true; sem stopAtZero: fica muda, lowered === "mudo", segue tocando', async () => {
+    const rig = await lowerRig()
+    const b = await rig.play(trackB)
+    const engine = engineWith(rig.player)
+    engine.levelChannel(rig.id, 0, 1, true)
+    engine.levelChannel(b.id, 0, 1, false)
+    expect(rig.info()?.status).toBe('fading')
+    expect(b.info()).toMatchObject({ status: 'playing', lowered: 'mudo' })
+    await rig.run(1.2)
+    expect(rig.ended).toEqual([{ cueId: 'a', channelId: rig.id, cut: true }])
+    expect(b.level()).toBe(0)
+    expect(b.info()).toMatchObject({ status: 'playing', lowered: 'mudo' })
+    expect(b.audio.paused).toBe(false)
+  })
+})
+
+describe('liveChannels', () => {
+  it('liveChannels não traz a prévia nas caixas nem a próxima escondida da troca pendente', async () => {
+    const rig = await lowerRig()
+    const engine = engineWith(rig.player)
+    await rig.play({ ...trackC, id: `${PREVIEW_PREFIX}c` })
+    rig.player.setFollowPlan(rig.id, beat)
+    expect(await rig.watchAt(78)).toBe(1)
+    const hidden = rig.player.play(trackB, { from: rig.id, crossfade: 3, plan: beat })
+    expect(hidden).not.toBeNull()
+    expect(rig.player.get(hidden ?? '')).toBeDefined()
+    expect(engine.liveChannels().map((ch) => ch.id)).toEqual([rig.id])
+  })
+
+  it('sem motor: vazio', () => {
+    expect(AudioEngine.get().liveChannels()).toEqual([])
+  })
+})

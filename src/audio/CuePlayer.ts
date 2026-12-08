@@ -24,6 +24,8 @@ export interface CuePlayerOptions {
   onFollowDue(cueId: string, channelId: string, due: FollowDue): void
   /** Troca alinhada confirmada (o compromisso): a próxima já aparece e soa no ponto da troca. */
   onFollowCommitted(cueId: string): void
+  /** Um disparo acabou: sozinho (fim do corte, falha) ou cortado por um comando (`cut`). Vem fora do vigia. */
+  onChannelEnded?(cueId: string, channelId: string, cut: boolean): void
 }
 
 /** Troca alinhada em andamento: o canal que sai (A) e o que entra (B). */
@@ -51,6 +53,8 @@ export class CuePlayer {
   private readonly entries = new Map<AlignedEntry, AlignedPair>()
   /** A próxima de uma troca alinhada ainda pendente: toca muda e fica fora de `infos`/`activeCount`/`positionOf`. */
   private readonly hidden = new Set<CueChannel>()
+  /** Disparos que um comando cortou (parar, abaixar e parar, transição): o aviso de fim diz que foi corte. */
+  private readonly cut = new Set<string>()
   private standby: { key: string; channel: CueChannel } | null = null
   private readonly guard = createTriggerGuard(CUE_DEBOUNCE_MS)
   private readonly scratch = createChannelTiming()
@@ -151,7 +155,16 @@ export class CuePlayer {
   }
 
   stopMatching(predicate: (cueId: string) => boolean): void {
-    for (const ch of this.channels.values()) if (predicate(ch.cueId)) ch.stop()
+    for (const ch of this.channels.values()) {
+      if (!predicate(ch.cueId)) continue
+      this.cut.add(ch.id)
+      ch.stop()
+    }
+  }
+
+  /** O disparo vai sair por um comando (⏹, Abaixar e parar): o aviso de fim dele diz que foi corte. */
+  markCut(channelId: string): void {
+    if (this.channels.has(channelId)) this.cut.add(channelId)
   }
 
   /** Comando do operador num canal (pausar, continuar, pular, Repetir, abaixar e parar, parar): desfaz as trocas pendentes que saem dele. */
@@ -180,7 +193,10 @@ export class CuePlayer {
   /** Abaixar e parar tudo: antes, desfaz as trocas pendentes (a próxima, muda, só para). */
   fadeAll(duration: number): void {
     this.cancelPending()
-    for (const ch of this.channels.values()) ch.fadeOut(duration)
+    for (const ch of this.channels.values()) {
+      this.cut.add(ch.id)
+      ch.fadeOut(duration)
+    }
   }
 
   /**
@@ -225,6 +241,7 @@ export class CuePlayer {
     this.cancelPending()
     // Apagar do Map durante a iteração é seguro em JS (canais que terminam na hora saem do Map).
     for (const ch of this.channels.values()) {
+      this.cut.add(ch.id)
       try {
         ch.stop()
       } catch (err) {
@@ -279,6 +296,7 @@ export class CuePlayer {
     this.entries.clear()
     for (const ch of this.channels.values()) ch.dispose()
     this.channels.clear()
+    this.cut.clear()
     this.hidden.clear()
     this.disposeStandby()
   }
@@ -368,6 +386,7 @@ export class CuePlayer {
     if (others.kind === 'none') return
     for (const ch of this.channels.values()) {
       if (!ch.isActive || except.includes(ch.id)) continue
+      this.cut.add(ch.id)
       if (others.kind === 'fixed') ch.fadeOut(others.duration, 'manual', 'equalPower')
       else ch.fadeOut(ch.fadeOutDefault)
     }
@@ -382,11 +401,14 @@ export class CuePlayer {
     }
   }
 
+  /** Um disparo acabou (ou falhou): sai das listas e avisa o fim, fora do vigia como a emenda (a pré-armada não avisa). */
   private forget(ch: CueChannel): void {
-    this.channels.delete(ch.id)
+    const played = this.channels.delete(ch.id)
+    const cut = this.cut.delete(ch.id)
     this.hidden.delete(ch)
     if (this.standby?.channel === ch) this.standby = null
     this.opts.onChange()
+    if (played) queueMicrotask(() => this.opts.onChannelEnded?.(ch.cueId, ch.id, cut))
   }
 
   private disposeStandby(): void {

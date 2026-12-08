@@ -297,7 +297,7 @@ describe('AudioEngine: comando do operador num canal desfaz a troca pendente que
       stop: () => calls.push('parar'),
       setVolume: () => calls.push('volume'),
     }
-    const cues = { touch: (id: string) => calls.push(`touch ${id}`), get: () => channel, dispose: () => undefined }
+    const cues = { touch: (id: string) => calls.push(`touch ${id}`), get: () => channel, markCut: () => undefined, dispose: () => undefined }
     const internals = engine as unknown as { cues: unknown }
     internals.cues = cues
     engine.pauseChannel('ch1')
