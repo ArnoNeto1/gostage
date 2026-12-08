@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { useFrame } from '../../hooks/useFrame'
-import { useStepStore, type PendingWaitView } from '../../store/stepStore'
+import { useStepStore, waitFor, waitWith, type PendingWaitView } from '../../store/stepStore'
 import { waitLineText, waitTargetText } from './liveText'
 
 interface LiveProps {
@@ -24,14 +24,15 @@ function LiveText({ view, text, className }: LiveProps) {
 
 /** Nas Esperar da espera pendente: "Esperando: faltam N s" / "Espera «nome» acabar". */
 export function WaitLine({ cueId, className }: { cueId: string; className?: string }) {
-  const view = useStepStore((s) => (s.pending?.waitIds.includes(cueId) ? s.pending : null))
+  const view = useStepStore((s) => waitWith(s.waits, cueId))
   return view ? <LiveText view={view} text={waitLineText} className={className} /> : null
 }
 
 /**
- * Na linha que toca sozinha e no TOCAR: "Toca sozinha em N s". Sem `cueId`, vale para qualquer espera pendente (TOCAR).
+ * Na linha que toca sozinha e no TOCAR: "Toca sozinha em N s". No TOCAR (`listId`, sem `cueId`), a espera da
+ * lista da aba aberta.
  */
-export function WaitTarget({ cueId, className }: { cueId?: string; className?: string }) {
-  const view = useStepStore((s) => (s.pending && (cueId === undefined || s.pending.targetId === cueId) ? s.pending : null))
+export function WaitTarget({ cueId, listId, className }: { cueId?: string; listId?: string; className?: string }) {
+  const view = useStepStore((s) => (cueId !== undefined ? waitFor(s.waits, cueId) : listId !== undefined ? (s.waits[listId] ?? null) : null))
   return view ? <LiveText view={view} text={waitTargetText} className={className} /> : null
 }

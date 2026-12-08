@@ -30,7 +30,9 @@ export function GoButton() {
     const cue = index >= 0 ? s.project?.cues[index] : undefined
     return cue !== undefined && isStep(cue)
   })
-  const waiting = useStepStore((s) => s.pending !== null)
+  // A espera da aba aberta (a de outra lista aparece na linha e na aba dela).
+  const activeListId = useUiStore((s) => s.activeListId)
+  const waiting = useStepStore((s) => s.waits[activeListId] !== undefined)
   const total = useProjectStore((s) => s.project?.cues.length ?? 0)
   const hasCue = index >= 0 && name !== undefined
   const text = goButtonText({ ready, hasCue, index, total, vamp, kind: isStepSelected ? 'step' : 'music' })
@@ -49,7 +51,7 @@ export function GoButton() {
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-xs font-semibold leading-tight opacity-75">
-          {waiting ? <WaitTarget /> : text.caption}
+          {waiting ? <WaitTarget listId={activeListId} /> : text.caption}
         </span>
         <span className="truncate font-display text-xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
       </span>

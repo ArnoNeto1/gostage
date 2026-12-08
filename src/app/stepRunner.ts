@@ -36,17 +36,19 @@ export interface StepDeps {
   now(): number
   /** O TOCAR automático no fim da Esperar da lista (com a trava; nunca o `go()`). `false` = a de baixo não tocou. */
   autoFire(listId: string): boolean
-  /** A espera pendente mudou (`null` = nenhuma). */
-  publish(view: PendingWaitView | null): void
+  /** A espera pendente da lista mudou (`null` = nenhuma). */
+  publish(listId: string, view: PendingWaitView | null): void
 }
 
-/** A espera armada: a vista da tela e o que ela ainda espera. */
+/** A espera armada de uma lista: a vista da tela e o que ela ainda espera. */
 interface Wait {
   view: PendingWaitView
   /** Os disparos de cima que ainda soam: o fim cortado de um deles cancela; o fim sozinho tira ele daqui. */
   channels: Set<string>
   /** Até quando um Volume de cima ainda muda o som (ms, `now()`). */
   busyUntil: number
+  /** O temporizador da espera: o fim do Volume de cima e, depois, a contagem. */
+  timer: OneShotTimer
 }
 
 /** Disparo vivo para um Volume: carregando, tocando, pausado ou em fade (no fundo e mudo seguem tocando). */
@@ -55,12 +57,12 @@ const LIVE: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused'
 const NOT_ENDED: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading', 'stopping'])
 
 const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
+const CHANGED_TEXT = 'A espera foi cancelada: o roteiro mudou'
 
 export class StepRunner {
   private readonly deps: StepDeps
-  /** Um só temporizador: o fim do Volume de cima e, depois, a contagem. */
-  private readonly timer = new OneShotTimer()
-  private wait: Wait | null = null
+  /** Uma espera por lista: a de uma lista nunca cancela a de outra. */
+  private readonly waits = new Map<string, Wait>()
 
   constructor(deps: StepDeps) {
     this.deps = deps
@@ -109,19 +111,28 @@ export class StepRunner {
 
   /** O motor avisou o fim de um disparo. Cortado por um comando: cancela; sozinho: sai da espera. */
   channelEnded(channelId: string, cut: boolean): void {
-    const wait = this.wait
-    if (!wait?.channels.has(channelId)) return
-    if (cut) {
-      this.clearWait()
-      return
+    for (const wait of this.waits.values()) {
+      if (!wait.channels.has(channelId)) continue
+      if (cut) {
+        this.clearWaitOf(wait.view.listId)
+        continue
+      }
+      wait.channels.delete(channelId)
+      if (wait.view.phase === 'end') this.checkEnd(wait)
     }
-    wait.channels.delete(channelId)
-    if (wait.view.phase === 'end') this.checkEnd()
   }
 
-  /** Outra linha selecionada na lista: a espera dela cancela (o próprio alvo, não). A de outra lista segue. */
+  /**
+   * Outra linha selecionada na lista: a espera dela cancela (o próprio alvo, não). A de outra lista segue.
+   * Se a espera já saiu do lugar (lista excluída, roteiro mudou), cancela com aviso, venha isto antes ou
+   * depois do `cuesChanged`.
+   */
   selectionChanged(listId: string, id: string | null): void {
-    if (this.wait?.view.listId === listId && id !== this.wait.view.targetId) this.clearWait()
+    const wait = this.waits.get(listId)
+    if (!wait || id === wait.view.targetId) return
+    const moved = !this.inPlace(wait.view)
+    this.clearWaitOf(listId)
+    if (moved) this.deps.notice('info', CHANGED_TEXT)
   }
 
   /**
@@ -130,18 +141,21 @@ export class StepRunner {
    * não tem mais linhas: a espera dela cancela.
    */
   cuesChanged(): void {
-    if (!this.wait || this.inPlace(this.wait.view)) return
-    this.clearWait()
-    this.deps.notice('info', 'A espera foi cancelada: o roteiro mudou')
+    for (const wait of this.waits.values()) {
+      if (this.inPlace(wait.view)) continue
+      this.clearWaitOf(wait.view.listId)
+      this.deps.notice('info', CHANGED_TEXT)
+    }
   }
 
-  /** O Cancelar, Parar tudo, Abaixar e parar tudo, troca de evento: nada toca sozinho. */
-  cancel(): void {
-    this.clearWait()
+  /** O Cancelar (só a espera da lista), Parar tudo, Abaixar e parar tudo, troca de evento (todas): nada toca sozinho. */
+  cancel(listId?: string): void {
+    if (listId !== undefined) this.clearWaitOf(listId)
+    else for (const id of this.waits.keys()) this.clearWaitOf(id)
   }
 
   dispose(): void {
-    this.clearWait()
+    this.cancel()
   }
 
   /** ▶ de um Volume ou de um Tocar juntas: executa sem mexer na seleção. */
@@ -157,7 +171,6 @@ export class StepRunner {
    * Arma a cadeia de Esperar que começa em `start`; o alvo é a linha depois dela. Primeiro seleciona o
    * alvo e só depois cria a espera: assim a troca de seleção não cancela a espera nova.
    * `countNow` = conta já (TOCAR na própria Esperar); senão vale o "contar a partir de" da primeira.
-   * Há uma espera por vez: a nova toma o lugar da de outra lista.
    */
   private arm(listId: string, start: number, fired: Fired, countNow: boolean): void {
     const cues = this.deps.cues(listId)
@@ -170,11 +183,11 @@ export class StepRunner {
     if (countNow && !target) return
     this.deps.select(listId, target?.id ?? null)
     if (waits.length === 0 || !target) return
-    this.clearWait()
+    this.clearWaitOf(listId)
     // Só os disparos que ainda vão acabar: nenhum = a linha de cima já acabou (ou não tocou).
     const alive = new Set(this.deps.liveChannels().filter((ch) => NOT_ENDED.has(ch.status)).map((ch) => ch.id))
     const fromStart = countNow || waits[0].step.from === 'start'
-    this.wait = {
+    const wait: Wait = {
       view: {
         listId,
         waitIds: waits.map((w) => w.id),
@@ -186,42 +199,47 @@ export class StepRunner {
       },
       channels: new Set(fired.channels.filter((id) => alive.has(id))),
       busyUntil: fromStart ? 0 : fired.busyUntil,
+      timer: new OneShotTimer(),
     }
+    this.waits.set(listId, wait)
     if (fromStart) {
-      this.startCount()
+      this.startCount(wait)
       return
     }
-    this.checkEnd()
-    if (this.wait.view.phase === 'end') this.deps.publish(this.wait.view)
+    this.checkEnd(wait)
+    if (wait.view.phase === 'end') this.deps.publish(listId, wait.view)
+  }
+
+  /** A espera ainda é a armada da lista dela (não foi cancelada nem trocada). */
+  private isArmed(wait: Wait): boolean {
+    return this.waits.get(wait.view.listId) === wait
   }
 
   /** Fase 'end': sem disparo de cima soando e com o Volume de cima terminado, começa a contar. */
-  private checkEnd(): void {
-    const wait = this.wait
-    if (!wait || wait.channels.size > 0) return
+  private checkEnd(wait: Wait): void {
+    if (!this.isArmed(wait) || wait.channels.size > 0) return
     const left = wait.busyUntil - this.deps.now()
-    if (left > 0) this.timer.set(left, () => this.checkEnd())
-    else this.startCount()
+    if (left > 0) wait.timer.set(left, () => this.checkEnd(wait))
+    else this.startCount(wait)
   }
 
-  private startCount(): void {
-    const wait = this.wait
-    if (!wait) return
+  private startCount(wait: Wait): void {
+    if (!this.isArmed(wait)) return
     const ms = wait.view.seconds * 1000
     wait.view = { ...wait.view, phase: 'count', fireAt: this.deps.now() + ms }
-    this.timer.set(ms, () => this.finish())
-    this.deps.publish(wait.view)
+    wait.timer.set(ms, () => this.finish(wait))
+    this.deps.publish(wait.view.listId, wait.view)
   }
 
   /** Fim da contagem: só toca se a seleção ainda é o alvo e ele ainda está logo abaixo das Esperar. */
-  private finish(): void {
-    const wait = this.wait
-    if (!wait) return
-    const ok = this.deps.selectedId(wait.view.listId) === wait.view.targetId && this.inPlace(wait.view)
-    this.clearWait()
+  private finish(wait: Wait): void {
+    if (!this.isArmed(wait)) return
+    const { listId } = wait.view
+    const ok = this.deps.selectedId(listId) === wait.view.targetId && this.inPlace(wait.view)
+    this.clearWaitOf(listId)
     if (!ok) return
     // As Esperar só ficam Feitas se a de baixo tocou de fato.
-    if (this.deps.autoFire(wait.view.listId)) this.deps.markDone(wait.view.waitIds)
+    if (this.deps.autoFire(listId)) this.deps.markDone(wait.view.waitIds)
   }
 
   /** As Esperar da cadeia ainda em sequência no roteiro, com o alvo logo abaixo delas. */
@@ -232,16 +250,13 @@ export class StepRunner {
     return [...view.waitIds, view.targetId].every((id, k) => cues[start + k]?.id === id)
   }
 
-  /** Acaba a espera só se ela for da lista. */
+  /** Acaba a espera da lista (se houver). */
   private clearWaitOf(listId: string): void {
-    if (this.wait?.view.listId === listId) this.clearWait()
-  }
-
-  private clearWait(): void {
-    this.timer.clear()
-    if (this.wait === null) return
-    this.wait = null
-    this.deps.publish(null)
+    const wait = this.waits.get(listId)
+    if (!wait) return
+    wait.timer.clear()
+    this.waits.delete(listId)
+    this.deps.publish(listId, null)
   }
 
   private fireMusic(listId: string, index: number, cue: Cue): boolean {

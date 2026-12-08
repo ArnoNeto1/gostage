@@ -15,7 +15,7 @@ import { selectedIn, useUiStore } from '../src/store/uiStore'
 const engine = AudioEngine.get()
 const selected = (): string | null => useUiStore.getState().selectedCueId
 const selectionOf = (listId: string): string | null => selectedIn(useUiStore.getState(), listId)
-const pending = () => useStepStore.getState().pending
+const pending = (listId = 'festa') => useStepStore.getState().waits[listId] ?? null
 const plain: FollowDue = { crossfade: 4, plan: null }
 
 const music = (id: string, listId: string, extra: Partial<Cue> = {}): Cue =>
@@ -197,6 +197,8 @@ describe('listas mudando com som tocando', () => {
     expect(selected()).toBe('e1')
     expect(selectionOf('festa')).toBeNull()
     expect(calls.filter((name) => /stop|fade|panic|lower|exit/i.test(name))).toEqual([])
+    // O aviso sai sempre, venha antes a troca de aba (seleção) ou a mudança do roteiro.
+    expect(vi.mocked(engine.notice).mock.calls).toContainEqual(['info', 'cue', 'A espera foi cancelada: o roteiro mudou', undefined])
     vi.advanceTimersByTime(10_000)
     expect(played).toEqual(['F1'])
   })
@@ -274,6 +276,91 @@ describe('trava e Esperar com várias abas', () => {
     expect(controller.go()).toBe(true)
     expect(pending()).toMatchObject({ listId: 'festa', targetId: 'f2' })
     vi.advanceTimersByTime(4000)
+    expect(played).toEqual(['F1', 'E1', 'F2'])
+  })
+})
+
+describe('cada lista com a sua trava automática e a sua espera', () => {
+  const waitIn = (id: string, listId: string, seconds: number) =>
+    createCue({ id, name: 'Esperar', listId, step: { kind: 'wait', seconds, from: 'start' } })
+
+  it('TOCAR na Entrada não segura a emenda da Festa logo depois', () => {
+    load([list('entrada'), list('festa')], [music('e1', 'entrada'), music('e2', 'entrada'), music('f1', 'festa', { autoFollow: true }), music('f2', 'festa')])
+    controller.selectCue('f2', 'festa')
+    expect(controller.go()).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(controller.followNext('f1', 'ch-f1', plain)).toBe(true)
+    expect(played).toEqual(['E1', 'F2'])
+    expect(selectionOf('festa')).toBeNull()
+  })
+
+  it('a emenda da Festa não segura o TOCAR da Entrada logo depois; o toque duplo segue barrado', () => {
+    load([list('entrada'), list('festa')], [music('e1', 'entrada'), music('e2', 'entrada'), music('f1', 'festa', { autoFollow: true }), music('f2', 'festa')])
+    controller.selectCue('f2', 'festa')
+    expect(controller.followNext('f1', 'ch-f1', plain)).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(false)
+    expect(played).toEqual(['F2', 'E1'])
+  })
+
+  it('a emenda da mesma lista ainda segura o TOCAR dela (não pula duas faixas)', () => {
+    load([list('entrada'), list('festa')], [music('f1', 'festa', { autoFollow: true }), music('f2', 'festa'), music('f3', 'festa'), music('e1', 'entrada')])
+    controller.setActiveList('festa')
+    controller.selectCue('f2')
+    expect(controller.followNext('f1', 'ch-f1', plain)).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(controller.go()).toBe(false)
+    expect(played).toEqual(['F2'])
+  })
+
+  it('a Esperar da Festa dispara mesmo com um TOCAR na Entrada no mesmo instante', () => {
+    load([list('entrada'), list('festa')], [music('e1', 'entrada'), music('f1', 'festa'), waitIn('w', 'festa', 5), music('f2', 'festa')])
+    controller.setActiveList('festa')
+    controller.go()
+    controller.setActiveList('entrada')
+    vi.advanceTimersByTime(4900)
+    expect(controller.go()).toBe(true)
+    vi.advanceTimersByTime(100)
+    expect(played).toEqual(['F1', 'E1', 'F2'])
+    expect(engine.notice).not.toHaveBeenCalledWith('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
+  })
+
+  it('duas listas com Esperar contando ao mesmo tempo: cada uma dispara a sua', () => {
+    load(
+      [list('entrada'), list('festa')],
+      [music('e1', 'entrada'), waitIn('we', 'entrada', 3), music('e2', 'entrada'), music('f1', 'festa'), waitIn('wf', 'festa', 5), music('f2', 'festa')],
+    )
+    controller.setActiveList('festa')
+    controller.go()
+    controller.setActiveList('entrada')
+    vi.advanceTimersByTime(500)
+    controller.go()
+    expect(pending('festa')).toMatchObject({ targetId: 'f2', phase: 'count' })
+    expect(pending('entrada')).toMatchObject({ targetId: 'e2', phase: 'count' })
+    vi.advanceTimersByTime(3000)
+    expect(played).toEqual(['F1', 'E1', 'E2'])
+    expect(pending('festa')).not.toBeNull()
+    vi.advanceTimersByTime(1500)
+    expect(played).toEqual(['F1', 'E1', 'E2', 'F2'])
+    expect(pending('festa')).toBeNull()
+    expect(pending('entrada')).toBeNull()
+  })
+
+  it('o Cancelar da linha cancela só a espera da lista dela', () => {
+    load(
+      [list('entrada'), list('festa')],
+      [music('e1', 'entrada'), waitIn('we', 'entrada', 3), music('e2', 'entrada'), music('f1', 'festa'), waitIn('wf', 'festa', 5), music('f2', 'festa')],
+    )
+    controller.setActiveList('festa')
+    controller.go()
+    controller.setActiveList('entrada')
+    vi.advanceTimersByTime(500)
+    controller.go()
+    controller.cancelWait('entrada')
+    expect(pending('entrada')).toBeNull()
+    vi.advanceTimersByTime(5000)
     expect(played).toEqual(['F1', 'E1', 'F2'])
   })
 })

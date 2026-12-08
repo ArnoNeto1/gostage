@@ -7,7 +7,7 @@ import { lineNumber, stepLineText } from '../../domain/steps'
 import type { Cue, CueStep, StepKind } from '../../domain/types'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
-import { useStepStore } from '../../store/stepStore'
+import { useStepStore, waitWith } from '../../store/stepStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
 import { WaitLine, WaitTarget } from './WaitText'
@@ -35,7 +35,7 @@ export const StepRow = memo(function StepRow({ cue, index, selected, inGroup }: 
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
   // O texto é uma string no store: a linha só re-renderiza quando ele muda.
   const text = useProjectStore((s) => stepLineText(cue, s.project?.cues ?? []))
-  const waiting = useStepStore((s) => s.pending?.waitIds.includes(cue.id) ?? false)
+  const waiting = useStepStore((s) => waitWith(s.waits, cue.id) !== null)
   const look = KIND_LOOK[cue.step.kind]
   const runnable = cue.step.kind !== 'wait'
 
@@ -103,7 +103,7 @@ function StepActions({ cue, runnable, waiting, selected }: { cue: Cue; runnable:
       }`}
     >
       {waiting && (
-        <TextButton tone="warn" onClick={() => cancelWait()}>
+        <TextButton tone="warn" onClick={() => cancelWait(cue.listId)}>
           Cancelar
         </TextButton>
       )}

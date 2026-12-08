@@ -1,6 +1,4 @@
 import { AudioEngine } from '../audio/AudioEngine'
-import { CUE_DEBOUNCE_MS } from '../audio/constants'
-import { createTriggerGuard } from '../audio/decisions'
 import { cuesOf } from '../domain/lists'
 import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
@@ -8,6 +6,7 @@ import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { selectedIn, useUiStore } from '../store/uiStore'
 import { useStepStore } from '../store/stepStore'
+import { createFireGuard } from './fireGuard'
 import { createFollow } from './follow'
 import { padSlotOf, type KeyAction } from './hotkeys'
 import { startSelectionSync as startListSelectionSync } from './listSelection'
@@ -49,35 +48,17 @@ const steps = new StepRunner({
   markDone: (ids) => usePlaybackStore.getState().markPlayed(ids),
   now: () => performance.now(),
   autoFire: (listId) => autoFire(listId),
-  publish: (view) => useStepStore.getState().setPending(view),
+  publish: (listId, view) => useStepStore.getState().setPending(listId, view),
 })
 
-/** GO tem trava própria (uma só, para todas as listas): dois toques em 400 ms disparam UMA cue — nunca a atual e a seguinte. */
-const goGuard = createTriggerGuard(CUE_DEBOUNCE_MS)
-/** Quem gastou a trava por último foi um TOCAR que só saiu da repetição do trecho (não tocou nada). */
-let guardSpentByExit = false
-
-/**
- * Trava de um TOCAR automático (emenda, fim da Esperar): se quem gastou a trava foi um TOCAR que só saiu
- * da repetição do trecho, passa e renova a trava. `false` = barrado.
- */
-function takeAutoGuard(): boolean {
-  if (!goGuard('go')) {
-    if (!guardSpentByExit) return false
-    goGuard.mark('go')
-  }
-  guardSpentByExit = false
-  return true
-}
+/** Travas de toque duplo: a do TOCAR, uma só para todas as abas; a dos disparos automáticos, por lista (fireGuard.ts). */
+const guard = createFireGuard()
 
 /** A emenda automática, dentro da lista da faixa que sai (ver follow.ts). */
 export const { followNext, followCommitted, startAutoFollow } = createFollow({
   steps,
-  takeGuard: takeAutoGuard,
-  spendGuard: () => {
-    goGuard('go')
-    guardSpentByExit = false
-  },
+  takeGuard: (listId) => guard.auto(listId),
+  spendGuard: (listId) => guard.spend(listId),
   effective,
 })
 
@@ -121,24 +102,24 @@ export function selectRelative(delta: 1 | -1): void {
  * juntas, não.
  */
 export function go(): boolean {
-  if (!goGuard('go')) return false
+  const listId = activeListId()
   const repeating = latestRepeating(engine().getSnapshot().channels)
-  guardSpentByExit = repeating !== null
   if (repeating) {
+    if (!guard.manualExit(listId)) return false
     engine().exitVamp(repeating.id)
     return true
   }
-  const listId = activeListId()
+  if (!guard.manual(listId)) return false
   const index = cuesIn(listId).findIndex((c) => c.id === useUiStore.getState().selectedCueId)
   if (index < 0) return false
   return steps.fireLine(listId, index)
 }
 
-/** Fim da Esperar: TOCAR automático no alvo da lista dela, com a trava (a saída da repetição passa, como na
- * emenda; outro disparo no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho
+/** Fim da Esperar: TOCAR automático no alvo da lista dela, com a trava da lista (a saída da repetição e o TOCAR
+ * de outra aba não seguram; outro disparo da lista no mesmo instante cancela com aviso). Nunca `go()`: ele sairia de um Repetir trecho
  * em vez de tocar. Vale com outra aba aberta. */
 function autoFire(listId: string): boolean {
-  if (!takeAutoGuard()) {
+  if (!guard.auto(listId)) {
     // A espera já acabou no runner: só avisa que a de baixo não tocou.
     engine().notice('info', 'cue', 'A espera foi cancelada: outro disparo no mesmo instante')
     return false
@@ -148,7 +129,7 @@ function autoFire(listId: string): boolean {
 }
 
 /** O Cancelar da Esperar pendente: nada toca sozinho e a seleção fica onde está. */
-export const cancelWait = (): void => steps.cancel()
+export const cancelWait = (listId?: string): void => steps.cancel(listId)
 
 /** Liga a Esperar ao fim de disparo do motor e às trocas de seleção e de evento. Retorna o que desliga. */
 export function startSteps(): () => void {
@@ -197,8 +178,7 @@ export function playMarked(): boolean {
   if (plan.play.length === 0 && plan.skipped.length === 0) return false
   // Mesma trava do TOCAR: um Espaço (ou o passador) logo depois não dispara a próxima por cima do
   // grupo, e o grupo não sai por cima de um TOCAR recém-apertado. Na trava, as marcas ficam.
-  if (!goGuard('go')) return false
-  guardSpentByExit = false
+  if (!guard.manual(ui.activeListId)) return false
   for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
   let started = false
   for (const cue of plan.play) if (engine().playCue(effective(cue)) !== null) started = true

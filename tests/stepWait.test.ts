@@ -3,6 +3,7 @@ import * as controller from '../src/app/controller'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import type { ChannelInfo, EngineSnapshot } from '../src/audio/types'
 import { createCue, createProject } from '../src/domain/defaults'
+import { DEFAULT_LIST_ID } from '../src/domain/lists'
 import type { Cue } from '../src/domain/types'
 import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
@@ -13,7 +14,8 @@ import { useUiStore } from '../src/store/uiStore'
 
 const engine = AudioEngine.get()
 const selected = () => useUiStore.getState().selectedCueId
-const pending = () => useStepStore.getState().pending
+/** A espera da única lista do roteiro. */
+const pending = () => useStepStore.getState().waits[DEFAULT_LIST_ID] ?? null
 const done = (id: string): boolean => usePlaybackStore.getState().played[id] !== undefined
 
 const music = (id: string): Cue => createCue({ id, name: id.toUpperCase(), assetId: 'x' })

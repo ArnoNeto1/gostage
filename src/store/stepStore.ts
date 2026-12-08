@@ -19,11 +19,29 @@ export interface PendingWaitView {
 }
 
 interface StepState {
-  pending: PendingWaitView | null
-  setPending(view: PendingWaitView | null): void
+  /** As esperas pendentes, uma por lista (lista sem espera não aparece). */
+  waits: Readonly<Record<string, PendingWaitView>>
+  setPending(listId: string, view: PendingWaitView | null): void
 }
 
 export const useStepStore = create<StepState>()((set) => ({
-  pending: null,
-  setPending: (pending) => set({ pending }),
+  waits: {},
+  setPending: (listId, view) =>
+    set((s) => {
+      const waits = { ...s.waits }
+      if (view) waits[listId] = view
+      else if (listId in waits) delete waits[listId]
+      else return s
+      return { waits }
+    }),
 }))
+
+/** A espera que tem a Esperar `cueId` na cadeia, em qualquer lista. */
+export function waitWith(waits: StepState['waits'], cueId: string): PendingWaitView | null {
+  return Object.values(waits).find((view) => view.waitIds.includes(cueId)) ?? null
+}
+
+/** A espera cujo alvo (a linha que toca sozinha) é `cueId`, em qualquer lista. */
+export function waitFor(waits: StepState['waits'], cueId: string): PendingWaitView | null {
+  return Object.values(waits).find((view) => view.targetId === cueId) ?? null
+}

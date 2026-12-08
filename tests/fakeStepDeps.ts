@@ -78,7 +78,7 @@ export function fake(): Fake {
       f.log.push('autoFire')
       return f.autoFireOk
     },
-    publish: (view) => {
+    publish: (_listId, view) => {
       f.view = view
     },
   }

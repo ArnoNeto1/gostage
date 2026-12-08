@@ -16,10 +16,10 @@ const engine = (): AudioEngine => AudioEngine.get()
 /** O que o controlador empresta à emenda: o executor das linhas, a trava do TOCAR e a faixa efetiva. */
 export interface FollowDeps {
   steps: Pick<StepRunner, 'advanceAfter'>
-  /** Trava do TOCAR para um disparo automático (a saída da repetição do trecho não segura). `false` = barrado. */
-  takeGuard(): boolean
-  /** O motor já confirmou a troca: a trava é consumida, sem segurar nada. */
-  spendGuard(): void
+  /** Trava de um disparo automático da lista (só um disparo da mesma lista segura). `false` = barrado. */
+  takeGuard(listId: string): boolean
+  /** O motor já confirmou a troca da lista: a trava dela é consumida, sem barrar nada. */
+  spendGuard(listId: string): void
   /** A faixa como o motor deve tocá-la (com a emenda da lista). */
   effective(cue: Cue): Cue
 }
@@ -67,15 +67,16 @@ export function createFollow(deps: FollowDeps) {
    * "Emendar na próxima": perto do fim de uma faixa com a opção ligada, o motor avisa e a faixa
    * seguinte da lista dela entra sozinha, em transição cruzada. É um TOCAR automático, com as mesmas
    * travas: só vale se a seguinte ainda for a próxima guardada da lista (o operador não mudou o plano) e
-   * respeita a trava de toque duplo (TOCAR apertado junto com a emenda não pula duas faixas).
+   * respeita a trava de toque duplo da lista (TOCAR apertado junto com a emenda não pula duas faixas; o
+   * TOCAR de outra aba não segura a emenda).
    * Com "Recomeçar do início ao terminar" na lista, a última música entra na primeira música com áudio.
    * O plano da troca inteligente só vale para a faixa para quem foi feito: se a próxima mudou depois
    * dele, a próxima de agora entra sem plano, na duração avisada.
    * Plano alinhado (na batida, corte na batida): a seleção NÃO anda aqui — armar outra cue cancelaria a
    * troca pendente e a trava de toque duplo ficaria presa antes da hora. Quem anda é `followCommitted`,
    * quando o motor confirma o compromisso.
-   * Se quem gastou a trava foi um TOCAR que só saiu da repetição do trecho, a emenda passa (senão a faixa
-   * acabaria em silêncio) e renova a trava: um TOCAR logo depois dela continua barrado.
+   * Um TOCAR que só saiu da repetição do trecho não segura a emenda (senão a faixa acabaria em silêncio);
+   * a emenda segura a lista: um TOCAR logo depois dela, na mesma lista, continua barrado.
    */
   function followNext(fromCueId: string, fromChannelId: string, due: FollowDue): boolean {
     const project = useProjectStore.getState().project
@@ -91,7 +92,7 @@ export function createFollow(deps: FollowDeps) {
     if (plan && isAlignedPlan(plan) && next.assetId) {
       return engine().playCue(deps.effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
     }
-    if (!deps.takeGuard()) return false
+    if (!deps.takeGuard(step.listId)) return false
     if (!next.assetId) {
       engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
       deps.steps.advanceAfter(step.listId, step.nextIndex, firedNow(next.name, null))
@@ -110,11 +111,11 @@ export function createFollow(deps: FollowDeps) {
    * (ocupada, a seleção ficaria em uma faixa que já toca, e o próximo TOCAR a repetiria).
    */
   function followCommitted(cueId: string): void {
-    deps.spendGuard()
     const project = useProjectStore.getState().project
     const cue = project?.cues.find((c) => c.id === cueId)
     const list = cue && project?.lists.find((l) => l.id === cue.listId)
     if (!project || !cue || !list) return
+    deps.spendGuard(list.id)
     const cues = cuesOf(project, list.id)
     const index = cues.findIndex((c) => c.id === cueId)
     const selected = selectedIn(useUiStore.getState(), list.id)
