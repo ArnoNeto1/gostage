@@ -156,9 +156,15 @@ describe('cópia automática (serviço)', () => {
     await openEvent()
     let release: () => void = () => undefined
     const gate = new Promise<void>((resolve) => (release = resolve))
-    folder.onWrite = () => gate
+    // Espera a gravação começar de fato ("copiando" liga antes, e numa máquina lenta o microfone abriria antes
+    // de qualquer escrita: aí a cópia nem começa e não há o que abortar).
+    let writing = false
+    folder.onWrite = () => {
+      writing = true
+      return gate
+    }
     start()
-    await vi.waitFor(() => expect(useAutoBackup.getState().copying).toBe(true))
+    await vi.waitFor(() => expect(writing).toBe(true))
     setMic(true)
     release()
     await vi.waitFor(() => expect(useAutoBackup.getState().copying).toBe(false))
