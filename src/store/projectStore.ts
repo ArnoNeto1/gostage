@@ -236,7 +236,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const vampOff = Object.keys(reset).length > 0 ? { vamp: false, vampStart: 0, vampEnd: 0 } : {}
       const assetId = patch.assetId === undefined ? current.assetId : patch.assetId
       const duration = assetId ? get().assets[assetId]?.duration : undefined
-      const next = normalizeCue({ ...current, ...reset, ...vampOff, ...patch, id }, { duration, patch })
+      // A lista não muda aqui: mover de lista é só por `moveCueToList`.
+      const next = normalizeCue({ ...current, ...reset, ...vampOff, ...patch, id, listId: current.listId }, { duration, patch })
       const changed = changedFields(current, next)
       // Nada mudou de fato (ex.: clicar na etiqueta que já está marcada): nem revisão, nem passo.
       if (changed.length === 0) return

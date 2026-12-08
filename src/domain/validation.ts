@@ -1,5 +1,5 @@
 import { DEFAULT_ECAD, DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
-import { DEFAULT_LIST_ID, assignCuesToLists, sanitizeLists } from './lists'
+import { DEFAULT_LIST_ID, assignCuesToLists, sanitizeLists, sequenceOf } from './lists'
 import { normalizeStep, sanitizeStep } from './steps'
 import type {
   AssetLoudness,
@@ -471,8 +471,10 @@ export function sanitizeProject(raw: unknown): Project | null {
   }
 
   const now = Date.now()
-  const settings = sanitizeSettings(raw.settings)
-  const lists = sanitizeLists(raw.lists, settings)
+  const stored = sanitizeSettings(raw.settings)
+  const lists = sanitizeLists(raw.lists, stored)
+  // A sequência do evento espelha a primeira lista (é o que as versões anteriores leem).
+  const settings = { ...stored, ...sequenceOf(lists[0]) }
   return {
     schemaVersion: SCHEMA_VERSION,
     id,

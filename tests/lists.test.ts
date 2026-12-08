@@ -94,6 +94,29 @@ describe('listas nos dados', () => {
     })
   })
 
+  it('lista guardada sem id ganha um id fixo pela posição: abrir de novo dá o mesmo, e as faixas seguem nela', () => {
+    const raw = { id: 'p1', lists: [{ id: 'a', name: 'A' }, { name: 'Sem id' }] }
+    const first = sanitizeProject(raw)
+    expect(first?.lists[1].id).toBe('lista-1')
+    expect(sanitizeProject(raw)?.lists[1].id).toBe('lista-1')
+    const saved = structuredClone({ ...first, cues: [{ id: 'c1', name: 'X', listId: 'lista-1' }] })
+    const reopened = sanitizeProject(saved)
+    expect(reopened?.lists.map((l) => l.id)).toEqual(['a', 'lista-1'])
+    expect(reopened?.cues[0].listId).toBe('lista-1')
+  })
+
+  it('arquivo com listas: os ajustes de sequência do evento passam a espelhar a primeira lista', () => {
+    const p = sanitizeProject({
+      id: 'p1',
+      settings: { sequenceFollow: false, sequenceFollowSeconds: 6, sequenceSmartFollow: true },
+      lists: [
+        { id: 'a', name: 'A', sequenceFollow: true, sequenceFollowSeconds: 3, sequenceSmartFollow: false },
+        { id: 'b', name: 'B' },
+      ],
+    })
+    expect(p?.settings).toMatchObject({ sequenceFollow: true, sequenceFollowSeconds: 3, sequenceSmartFollow: false })
+  })
+
   it('lists vazia ou inválida vira a lista "Roteiro"', () => {
     expect(sanitizeProject({ id: 'p1', lists: [] })?.lists.map((l) => l.name)).toEqual(['Roteiro'])
     expect(sanitizeProject({ id: 'p1', lists: [null, 3] })?.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID])
@@ -170,6 +193,29 @@ describe('listas no editor (com Desfazer)', () => {
     expect(state().removeList(DEFAULT_LIST_ID)).toBe(true)
     expect(state().removeList(festa.id)).toBe(false)
     expect(project().lists.map((l) => l.id)).toEqual([festa.id])
+  })
+
+  it('removeList da primeira lista: os ajustes espelham a nova primeira; desfazer devolve os ajustes', () => {
+    const festa = state().addList('Festa')!
+    state().updateList(DEFAULT_LIST_ID, { sequenceFollow: true, sequenceFollowSeconds: 3 })
+    state().updateList(festa.id, { sequenceFollow: false, sequenceFollowSeconds: 10, sequenceSmartFollow: false })
+    const before = project().settings
+    expect(state().removeList(DEFAULT_LIST_ID)).toBe(true)
+    expect(project().settings).toMatchObject({ sequenceFollow: false, sequenceFollowSeconds: 10, sequenceSmartFollow: false })
+    state().undo()
+    expect(project().settings).toEqual(before)
+    expect(project().lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID, festa.id])
+  })
+
+  it('updateCue não troca a lista (só moveCueToList move)', () => {
+    const festa = state().addList('Festa')!
+    const a = state().addCue({ name: 'A' })!
+    const revision = state().revision
+    state().updateCue(a.id, { listId: festa.id })
+    expect(project().cues[0].listId).toBe(DEFAULT_LIST_ID)
+    expect(state().revision).toBe(revision)
+    state().updateCue(a.id, { listId: festa.id, name: 'B' })
+    expect(project().cues[0]).toMatchObject({ name: 'B', listId: DEFAULT_LIST_ID })
   })
 
   it('updateList na primeira lista espelha sequence* em settings; em outra lista, não', () => {

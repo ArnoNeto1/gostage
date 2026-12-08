@@ -148,8 +148,12 @@ describe('versão da cópia de segurança', () => {
     on.settings.sequenceFollow = true
     const result3 = await importProjectZip(await zipOf(manifestJson(event(), 3)))
     expect(result3.project.settings.sequenceFollow).toBe(false)
-    const result4 = await importProjectZip(await zipOf(manifestJson(on, 4)))
+    // A cópia da 0.7.x não tem listas: a chave vem dos ajustes do evento e vai para a lista "Roteiro".
+    const v4 = manifestJson(on, 4)
+    delete (v4.project as Record<string, unknown>).lists
+    const result4 = await importProjectZip(await zipOf(v4))
     expect(result4.project.settings.sequenceFollow).toBe(true)
+    expect(result4.project.lists[0].sequenceFollow).toBe(true)
   })
 
   it('cópia com alguma faixa em repetir trecho sai com a versão 5, e volta igual', async () => {

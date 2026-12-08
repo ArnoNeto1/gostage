@@ -101,15 +101,16 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 /**
  * Listas vindas de fora (banco, cópia). Evento de versão anterior (sem `lists`, ou sem nenhuma lista
  * válida) = uma lista "Roteiro" com a sequência dos ajustes do evento. Corta em 20; id repetido fica uma
- * vez só (a primeira).
+ * vez só (a primeira). Os ajustes do evento devem então espelhar a primeira (`sequenceOf`).
  */
 export function sanitizeLists(raw: unknown, settings: SequenceFields): CueList[] {
   const lists: CueList[] = []
   const ids = new Set<string>()
-  for (const item of Array.isArray(raw) ? raw : []) {
+  for (const [index, item] of (Array.isArray(raw) ? raw : []).entries()) {
     if (lists.length >= MAX_LISTS) break
     if (!isObj(item)) continue
-    const id = typeof item.id === 'string' && item.id ? item.id.slice(0, 100) : newId()
+    // Sem id: um id fixo pela posição, para abrir de novo dar o mesmo (e as faixas seguirem nela).
+    const id = typeof item.id === 'string' && item.id ? item.id.slice(0, 100) : `lista-${index}`
     if (ids.has(id)) continue
     ids.add(id)
     lists.push(
