@@ -4,7 +4,6 @@ import { DEFAULT_KEYMAP } from '../src/app/keymap'
 import { PANIC_KEY_REFUSAL } from '../src/app/keymapText'
 import type { KeyBinding } from '../src/app/keyRules'
 import { useKeymapStore } from '../src/store/keymapStore'
-import { useUiStore } from '../src/store/uiStore'
 
 const keys = () => useKeymapStore.getState()
 
@@ -32,7 +31,6 @@ const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
   focus: 'other',
   modalOpen: false,
   editorOpen: false,
-  live: false,
   duckMode: 'toggle',
   presenterRemote: false,
   keymap: keys().map,
@@ -157,23 +155,5 @@ describe('conflito, Desfazer e Restaurar padrões', () => {
     expect(keys().capturing).toBeNull()
     expect(keys().last).toBeNull()
     expect(keys().map.go).toEqual(bind('KeyG'))
-  })
-})
-
-describe('a janela de trocar teclas só no modo edição', () => {
-  beforeEach(() => {
-    useUiStore.setState({ mode: 'edit', dialog: null })
-  })
-
-  it('abre no modo edição; no ao vivo não abre, e entrar no ao vivo a fecha', () => {
-    useUiStore.getState().openDialog('keys')
-    expect(useUiStore.getState().dialog).toBe('keys')
-    useUiStore.getState().setMode('live')
-    expect(useUiStore.getState().dialog).toBeNull()
-    useUiStore.getState().openDialog('keys')
-    expect(useUiStore.getState().dialog).toBeNull()
-    // O guia continua abrindo no ao vivo (mostra as teclas; trocar, só no modo edição).
-    useUiStore.getState().openDialog('shortcuts')
-    expect(useUiStore.getState().dialog).toBe('shortcuts')
   })
 })

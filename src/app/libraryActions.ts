@@ -8,7 +8,7 @@ import { AssetImportError, importGeneratedAudio } from '../services/assetService
 import { songFieldsOnReplace } from '../services/songTags'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
-import { useUiStore, type LibraryTarget } from '../store/uiStore'
+import type { LibraryTarget } from '../store/uiStore'
 
 // Ações da biblioteca de efeitos: a prévia (pela PreviewOutput, que respeita o fone da prévia) e o
 // "Usar", que grava o som no evento como qualquer áudio importado (vai nas cópias de segurança) e
@@ -82,15 +82,14 @@ export function releaseLibrary(): void {
 export type LibraryUse = { asset: AssetMeta } & ({ kind: 'pad'; pad: Pad } | { kind: 'cue'; cue: Cue })
 
 /**
- * O "Usar" ainda vale? A janela não fechou (`signal`), o modo continua o de edição e o evento é o do
- * começo. Conferido depois de cada espera e antes de pôr o som; se não vale, desiste sem pôr nada.
+ * O "Usar" ainda vale? A janela não fechou (`signal`) e o evento é o do começo. Conferido depois de cada
+ * espera e antes de pôr o som; se não vale, desiste sem pôr nada.
  */
 function ensureStillWanted(sound: LibrarySound, projectId: string, signal: AbortSignal | undefined): void {
   const refuse = (reason: string): never => {
     throw new AssetImportError(`“${sound.name}” não entrou: ${reason}`)
   }
   if (signal?.aborted) refuse('a biblioteca foi fechada')
-  if (useUiStore.getState().mode !== 'edit') refuse('o modo ao vivo entrou')
   if (useProjectStore.getState().project?.id !== projectId) refuse('o evento foi trocado')
 }
 
@@ -98,7 +97,7 @@ function ensureStillWanted(sound: LibrarySound, projectId: string, signal: Abort
  * "Usar": grava o som no evento aberto (importGeneratedAudio: IndexedDB, cópias de segurança, medição)
  * e o põe no destino com o nome dele, num passo só de Desfazer. No efeito existente troca o áudio e o
  * nome (o resto fica); no slot vazio cria o efeito com a cor da categoria; no roteiro, uma faixa no fim.
- * `signal`: a janela que pediu fechou. Fechou, entrou no ao vivo ou trocou de evento no meio: recusa.
+ * `signal`: a janela que pediu fechou. Fechou ou trocou de evento no meio: recusa.
  */
 export async function assignLibrarySound(sound: LibrarySound, target: LibraryTarget, signal?: AbortSignal): Promise<LibraryUse> {
   const projectId = useProjectStore.getState().project?.id

@@ -201,10 +201,9 @@ export function triggerPadSlot(slot: number): void {
   if (pad) triggerPad(pad)
 }
 
-/** Desfaz ou refaz e avisa o que foi. Só no modo edição: ao vivo, nada muda o roteiro. */
+/** Desfaz ou refaz e avisa o que foi. */
 function travelHistory(move: () => string | null, done: string): boolean {
   const ui = useUiStore.getState()
-  if (ui.mode !== 'edit') return false
   const label = move()
   if (label === null) return false
   // O aviso deste passo vai para o alto, mesmo se um igual ainda estiver na tela (desfazer, refazer
@@ -223,7 +222,7 @@ export const redoEdit = (): boolean => travelHistory(useProjectStore.getState().
 
 /**
  * Ctrl+P: abre o "Imprimir roteiro" (a impressão do navegador pausaria o app inteiro). Com outra
- * janela ou um editor aberto, o atalho só é engolido. Vale também no ao vivo, como o botão.
+ * janela ou um editor aberto, o atalho só é engolido.
  */
 export function openPrintSheet(): boolean {
   const ui = useUiStore.getState()

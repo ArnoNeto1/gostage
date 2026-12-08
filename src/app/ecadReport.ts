@@ -25,7 +25,6 @@ export interface EcadLine {
   refId: string
   title: string
   authors: string
-  live: boolean
   checked: boolean
   /**
    * A faixa ou o efeito de hoje ainda tem o áudio que tocou (ou a linha é antiga, sem essa marca): só então
@@ -72,18 +71,17 @@ export function logDays(log: PlayLogEntry[]): string[] {
  * As linhas do dia, na ordem em que tocaram. Título e autores vêm da faixa/efeito de agora (o operador
  * costuma preencher os autores depois do evento) enquanto ele tem o mesmo áudio de quando tocou; se estiverem
  * vazios, ou se o áudio foi trocado, vale a foto da hora em que tocou. A marcação guardada na linha vale;
- * sem ela, linhas de ensaio (fora do modo Ao vivo) começam desmarcadas quando o dia tem alguma linha ao vivo.
+ * sem ela, a linha começa marcada (o operador desmarca o que foi ensaio).
  */
 export function buildEcadReport(log: PlayLogEntry[], day: string, project: Project): EcadReport {
   const entries = log.filter((e) => localDay(e.at) === day).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-  const hasLive = entries.some((e) => e.live)
   const lines = entries.map((e): EcadLine => {
     const current = (e.kind === 'cue' ? project.cues : project.pads).find((x) => x.id === e.refId)
     const linked = current === undefined || e.assetId === undefined || current.assetId === e.assetId
     const title = current && linked && current.songTitle.trim() ? current.songTitle : e.title
     const authors = current && linked && current.songAuthors.trim() ? current.songAuthors : e.authors
-    const checked = e.excluded === undefined ? e.live || !hasLive : !e.excluded
-    return { entryId: e.id, at: e.at, kind: e.kind, refId: e.refId, title, authors, live: e.live, checked, linked }
+    const checked = e.excluded !== true
+    return { entryId: e.id, at: e.at, kind: e.kind, refId: e.refId, title, authors, checked, linked }
   })
   return { day, lines }
 }

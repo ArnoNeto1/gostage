@@ -127,7 +127,7 @@ export interface ProjectSettings {
   levelMusic: boolean
   /**
    * Equalizador do Geral (o som da sala): no barramento master, antes do limitador, para faixas e
-   * efeitos. Não vale para a prévia no fone. Ajustável a qualquer hora, inclusive no ao vivo.
+   * efeitos. Não vale para a prévia no fone. Ajustável a qualquer hora.
    * Evento de versão anterior (sem o campo) = 0 dB.
    */
   masterEq: EqBands

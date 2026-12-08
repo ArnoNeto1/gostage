@@ -12,7 +12,7 @@ import { KeyCaps } from './KeyCaps'
 const keys = () => useKeymapStore.getState()
 
 /**
- * Trocar as teclas de atalho (só no modo edição; o guia abre esta janela). Clicar em Trocar e apertar a
+ * Trocar as teclas de atalho (o guia abre esta janela). Clicar em Trocar e apertar a
  * nova tecla: ela vale na hora, para todos os eventos desta máquina. Enquanto a janela espera a tecla,
  * nenhum atalho dispara, nem o Parar tudo (os atalhos mandam a tecla para cá); Esc cancela.
  */
@@ -27,7 +27,7 @@ function KeymapBody() {
   const last = useKeymapStore((s) => s.last)
   const warning = keymapWarning(map)
 
-  // A janela fechou (Fechar, Esc, outra janela, entrada no ao vivo): a troca em andamento acaba junto.
+  // A janela fechou (Fechar, Esc, outra janela): a troca em andamento acaba junto.
   useEffect(() => () => keys().finish(), [])
 
   return (

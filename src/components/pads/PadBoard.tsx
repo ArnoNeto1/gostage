@@ -30,7 +30,6 @@ const MODE_ICON: Record<PadMode, ReactNode> = {
  */
 export function PadBoard() {
   const bank = useUiStore((s) => s.padBank)
-  const live = useUiStore((s) => s.mode === 'live')
   const pads = useProjectStore((s) => s.project?.pads ?? EMPTY_PADS)
 
   return (
@@ -42,11 +41,7 @@ export function PadBoard() {
       <div className="grid min-h-0 flex-1 grid-cols-3 grid-rows-[repeat(4,minmax(4.5rem,1fr))] gap-2 p-3">
         {SLOTS.map((slot) => {
           const pad = pads.find((p) => p.bank === bank && p.slot === slot)
-          return pad ? (
-            <PadButton key={pad.id} pad={pad} live={live} />
-          ) : (
-            <EmptyPad key={`${bank}-${slot}`} bank={bank} slot={slot} live={live} />
-          )
+          return pad ? <PadButton key={pad.id} pad={pad} /> : <EmptyPad key={`${bank}-${slot}`} bank={bank} slot={slot} />
         })}
       </div>
     </section>
@@ -86,7 +81,7 @@ function BankTabs({ pads }: { pads: Pad[] }) {
   )
 }
 
-const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boolean }) {
+const PadButton = memo(function PadButton({ pad }: { pad: Pad }) {
   const engine = AudioEngine.get()
   const voices = usePlaybackStore((s) => s.engine.padVoices[pad.id] ?? 0)
   // Reavaliado a cada snapshot do motor (a decodificação termina → snapshot novo).
@@ -157,27 +152,25 @@ const PadButton = memo(function PadButton({ pad, live }: { pad: Pad; live: boole
           {status}
         </span>
       </button>
-      {!live && (
-        <button
-          type="button"
-          data-pad-edit={`${pad.bank}${pad.slot}`}
-          aria-label={`Editar o efeito ${pad.name}`}
-          title="Editar efeito"
-          onClick={() => useUiStore.getState().openPadEditor(pad.id)}
-          className="absolute right-1.5 bottom-1.5 rounded-md bg-base/70 p-1.5 text-dim hover:text-ink"
-        >
-          <Pencil size={14} aria-hidden />
-        </button>
-      )}
+      <button
+        type="button"
+        data-pad-edit={`${pad.bank}${pad.slot}`}
+        aria-label={`Editar o efeito ${pad.name}`}
+        title="Editar efeito"
+        onClick={() => useUiStore.getState().openPadEditor(pad.id)}
+        className="absolute right-1.5 bottom-1.5 rounded-md bg-base/70 p-1.5 text-dim hover:text-ink"
+      >
+        <Pencil size={14} aria-hidden />
+      </button>
     </div>
   )
 })
 
 /**
- * Slot vazio. No modo edição: clique para escolher um áudio, solte um arquivo do PC em cima ou abra
- * a biblioteca de efeitos (o botão do canto).
+ * Slot vazio: clique para escolher um áudio, solte um arquivo do PC em cima ou abra a biblioteca de
+ * efeitos (o botão do canto).
  */
-function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boolean }) {
+function EmptyPad({ bank, slot }: { bank: PadBank; slot: number }) {
   const [over, setOver] = useState(false)
   /** O que o slot diz enquanto importa; `null` = livre. */
   const [busy, setBusy] = useState<string | null>(null)
@@ -185,14 +178,6 @@ function EmptyPad({ bank, slot, live }: { bank: PadBank; slot: number; live: boo
   const hotkey = useKeymapStore((s) => padKeyLabel(s.map, slot))
   /** Como o slot é chamado no nome dos botões: pela tecla ou, sem tecla, pela posição na grade. */
   const target = hotkey ? `a tecla ${hotkey}` : `o ${slot + 1}º efeito`
-
-  if (live) {
-    return (
-      <div className="flex items-start rounded-lg border-2 border-dashed border-line/60 p-2.5">
-        <kbd className="font-mono text-sm font-bold text-faint">{hotkey}</kbd>
-      </div>
-    )
-  }
 
   const assign = async (file: File): Promise<void> => {
     // De um vídeo só o som entra, e extrair demora: o slot diz o que está acontecendo.

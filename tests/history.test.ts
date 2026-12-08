@@ -38,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 11, 3, 10, 0, 0))
   open()
-  useUiStore.setState({ mode: 'edit', toasts: [] })
+  useUiStore.setState({ toasts: [] })
 })
 
 afterEach(() => {
@@ -347,19 +347,6 @@ describe('botões e atalhos (controlador)', () => {
     expect(names()).toEqual([])
     controller.dispatchKeyAction('redo')
     expect(names()).toEqual(['Hino'])
-  })
-
-  it('no ao vivo não agem (nem pelo botão, nem pelo atalho)', () => {
-    addCue('Hino')
-    useUiStore.setState({ mode: 'live' })
-    expect(controller.undoEdit()).toBe(false)
-    controller.dispatchKeyAction('undo')
-    expect(names()).toEqual(['Hino'])
-    useUiStore.setState({ mode: 'edit' })
-    controller.undoEdit()
-    useUiStore.setState({ mode: 'live' })
-    expect(controller.redoEdit()).toBe(false)
-    expect(names()).toEqual([])
   })
 
   it('sem passo, nada acontece e nada é avisado', () => {

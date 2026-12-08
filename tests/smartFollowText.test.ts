@@ -53,8 +53,8 @@ describe('smartFollowBlock', () => {
 
 describe('describeRhythm', () => {
   it('sem ritmo ainda', () => {
-    expect(describeRhythm(null, 200)).toBe('Esperando a análise das batidas (roda no modo edição, com tudo em silêncio).')
-    expect(describeRhythm(undefined, 200)).toBe('Esperando a análise das batidas (roda no modo edição, com tudo em silêncio).')
+    expect(describeRhythm(null, 200)).toBe('Esperando a análise das batidas (roda com tudo em silêncio).')
+    expect(describeRhythm(undefined, 200)).toBe('Esperando a análise das batidas (roda com tudo em silêncio).')
   })
 
   it('pulada e falha', () => {

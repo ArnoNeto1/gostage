@@ -18,7 +18,6 @@ const entry = (over: Partial<PlayLogEntry> = {}): PlayLogEntry => ({
   title: 'Snap',
   authors: 'Snap A',
   playedMs: 30000,
-  live: true,
   ...over,
 })
 interface Song {
@@ -45,19 +44,13 @@ describe('buildEcadReport', () => {
     expect(buildEcadReport(log, '2026-03-09', project()).lines.map((l) => l.entryId)).toEqual(['m'])
   })
 
-  it('a marcação guardada na linha vence a regra padrão, nos dois sentidos', () => {
-    const log = [
-      entry({ id: 'v', live: true, excluded: true }),
-      entry({ id: 'r', live: false, excluded: false }),
-      entry({ id: 'l', live: true }),
-      entry({ id: 'e', live: false }),
-    ]
+  it('a marcação guardada na linha vale nos dois sentidos; sem ela, a linha começa marcada', () => {
+    const log = [entry({ id: 'v', excluded: true }), entry({ id: 'r', excluded: false }), entry({ id: 'l' })]
     const l = buildEcadReport(log, '2026-03-10', project()).lines
     expect(l.map((x) => [x.entryId, x.checked])).toEqual([
       ['v', false],
       ['r', true],
       ['l', true],
-      ['e', false],
     ])
   })
 
@@ -106,11 +99,13 @@ describe('buildEcadReport', () => {
     expect([l[3].title, l[3].authors]).toEqual(['Foto2', 'Foto2 A'])
   })
 
-  it('ensaio começa desmarcado só se o dia tem linha ao vivo', () => {
-    const mixed = buildEcadReport([entry({ id: 'r', live: false }), entry({ id: 'l', live: true })], '2026-03-10', project())
-    expect(mixed.lines.map((l) => l.checked)).toEqual([false, true])
-    const onlyRehearsal = buildEcadReport([entry({ live: false })], '2026-03-10', project())
-    expect(onlyRehearsal.lines[0].checked).toBe(true)
+  it('linhas antigas, gravadas com a marca do modo ao vivo (que saiu do app), também começam marcadas', () => {
+    const old = (id: string, live: boolean): PlayLogEntry => ({ ...entry({ id }), live }) as PlayLogEntry
+    const r = buildEcadReport([old('r', false), old('l', true)], '2026-03-10', project())
+    expect(r.lines.map((l) => [l.entryId, l.checked])).toEqual([
+      ['r', true],
+      ['l', true],
+    ])
   })
 })
 
@@ -143,7 +138,6 @@ const line = (i: number, over: Partial<EcadLine> = {}): EcadLine => ({
   refId: 'c',
   title: `T${i}`,
   authors: `A${i}`,
-  live: true,
   checked: true,
   ...over,
 })

@@ -29,8 +29,8 @@ interface AutoBackupState {
   copying: boolean
   /** Fração gravada da cópia em andamento (0–1). */
   progress: number
-  /** Há mudança para copiar, esperando o som parar ou o modo edição voltar. */
-  blocked: 'live' | 'playing' | null
+  /** Há mudança para copiar, esperando o som parar. */
+  blocked: 'playing' | null
   /** Próxima cópia marcada para (ms). */
   dueAt: number | null
   /** Causa clara da última falha; `null` = a última cópia deu certo. */
@@ -111,7 +111,7 @@ export function recordBackup(projectId: string, record: BackupRecord): Promise<v
 export const chooseBackupFolder = (): Promise<void> => runtime?.chooseFolder() ?? Promise.resolve()
 /** "Reautorizar a pasta": chame direto do clique (o navegador exige o gesto). */
 export const reauthorizeBackupFolder = (): Promise<void> => runtime?.reauthorize() ?? Promise.resolve()
-/** "Fazer cópia agora" do evento aberto: sai já, ou assim que tudo estiver em silêncio no modo edição. */
+/** "Fazer cópia agora" do evento aberto: sai já, ou assim que tudo estiver em silêncio. */
 export const backupNow = (): void => runtime?.copyNow()
 /** "Desligar": esquece a pasta. As cópias que já estão lá ficam. */
 export const disableAutoBackup = (): Promise<void> => runtime?.disable() ?? Promise.resolve()
@@ -125,10 +125,9 @@ export function openAutoBackupSection(): void {
 }
 
 /**
- * Cópia de segurança automática numa pasta: uns 2 min depois da última mudança, só no modo edição,
- * com NADA tocando (prévia e microfone aberto incluídos) e sem outra cópia em andamento. O som
- * começou ou o ao vivo entrou no meio: a cópia para na hora (o arquivo anterior fica intacto) e é
- * refeita depois.
+ * Cópia de segurança automática numa pasta: uns 2 min depois da última mudança, com NADA tocando
+ * (prévia e microfone aberto incluídos) e sem outra cópia em andamento. O som começou no meio: a cópia
+ * para na hora (o arquivo anterior fica intacto) e é refeita depois.
  * Erros viram estado (seção e aviso do cabeçalho), com no máximo um aviso quando passa de ok a
  * falhando. Retorna a função que desliga.
  */
@@ -162,8 +161,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
 
   // Microfone aberto conta como som: a cópia pesa no computador e não roda com uma entrada ao vivo.
   const playing = (): boolean => isSoundLive(engine)
-  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || playing()
-  let wasBusy = busy()
+  let wasBusy = playing()
   let calmSince = Date.now()
 
   set({ access: noFolder(), folderName: null, copying: false, progress: 0, blocked: null, dueAt: null, error: null })
@@ -238,7 +236,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
       resetFailures()
       set({ error: null })
     } catch (err) {
-      if (controller.signal.aborted) return // interrompida (som, ao vivo, pasta trocada): refeita depois
+      if (controller.signal.aborted) return // interrompida (som, pasta trocada): refeita depois
       const failure = describeCopyError(err)
       if (failure.access) set({ access: failure.access })
       failures += 1
@@ -258,7 +256,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     const folderReady = folder !== null && access === 'granted'
     // Esquece o que já tem cópia em dia (por exemplo, exportada à mão). Apagar durante a volta é seguro no Map.
     for (const item of pending.values()) if (!isStale(log[item.projectId], item.updatedAt)) pending.delete(item.projectId)
-    if (requested !== null && folderReady && !busy()) {
+    if (requested !== null && folderReady && !playing()) {
       const projectId = requested
       requested = null
       void runCopy(projectId)
@@ -268,7 +266,6 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     const input = {
       now,
       folderReady,
-      mode: useUiStore.getState().mode,
       activeCount: playing() ? Math.max(1, engine.getActiveCount()) : 0,
       copying: false,
       calmSince,
@@ -292,7 +289,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
         return
       }
       case 'blocked':
-        // Sem relógio: a volta do silêncio ou do modo edição chama a conferência de novo.
+        // Sem relógio: a volta do silêncio chama a conferência de novo.
         if (decision.reason !== 'copying') set({ blocked: decision.reason, dueAt: null })
         return
       case 'none':
@@ -300,18 +297,15 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     }
   }
 
-  /** Som começou ou o ao vivo entrou: a cópia em andamento para. Voltou a calma: conta o silêncio. */
+  /** Som começou: a cópia em andamento para. Voltou a calma: conta o silêncio. */
   const onActivity = (): void => {
-    const isBusy = busy()
+    const isBusy = playing()
     if (isBusy) job?.abort()
     else if (wasBusy) calmSince = Date.now()
     wasBusy = isBusy
     schedule(0)
   }
 
-  const offUi = useUiStore.subscribe((state, prev) => {
-    if (state.mode !== prev.mode) onActivity()
-  })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
     const micChanged = hasOpenInput(state.engine.inputs) !== hasOpenInput(prev.engine.inputs)
     if (micChanged || state.engine.activeCount !== prev.engine.activeCount) onActivity()
@@ -382,7 +376,7 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     copyNow() {
       const project = useProjectStore.getState().project
       if (!project || !folder) return
-      // Com som tocando (ou no ao vivo), o pedido espera o silêncio no modo edição: nunca copia tocando.
+      // Com som tocando, o pedido espera o silêncio: nunca copia tocando.
       requested = project.id
       schedule(0)
     },
@@ -453,7 +447,6 @@ export function startAutoBackup(overrides: Partial<AutoBackupOptions> = {}): () 
     if (timer !== null) clearTimeout(timer)
     timer = null
     job?.abort()
-    offUi()
     offPlayback()
     offProject()
     if (runtime === api) runtime = null

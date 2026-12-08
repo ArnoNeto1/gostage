@@ -31,12 +31,12 @@ startAutosave()
 controller.startSelectionSync()
 controller.startAutoFollow()
 startSmartFollowSync()
-// Mede o volume das faixas em segundo plano (só no modo edição, com tudo em silêncio).
+// Mede o volume das faixas em segundo plano (só com tudo em silêncio).
 startLoudnessQueue()
 // Analisa as batidas para a troca inteligente, depois da medição (só no app de Windows, no modo
 // edição, com tudo em silêncio).
 startRhythmQueue()
-// Cópia de segurança automática na pasta escolhida (só no modo edição, com tudo em silêncio).
+// Cópia de segurança automática na pasta escolhida (só com tudo em silêncio).
 startAutoBackup()
 installUnloadGuard()
 installDropGuard()

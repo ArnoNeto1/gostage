@@ -4,7 +4,6 @@ import { installUnloadGuard } from '../src/app/unloadGuard'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import { isSoundLive } from '../src/audio/liveSound'
 import type { InputChannelState, InputConnection } from '../src/audio/types'
-import { useUiStore } from '../src/store/uiStore'
 import { cfg } from './fakeInputAudio'
 
 const canal = (connection: InputConnection, cut: boolean): InputChannelState => ({
@@ -49,7 +48,6 @@ describe('avisos de saída com um microfone aberto e nada tocando', () => {
     const mesa = vi.spyOn(engine.inputs, 'snapshot', 'get')
     const abrir = (sim: boolean) => mesa.mockReturnValue({ channels: [canal('ok', !sim)], devices: [], labelsAvailable: true })
     abrir(aberto)
-    useUiStore.setState({ mode: 'edit' })
     return abrir
   }
 

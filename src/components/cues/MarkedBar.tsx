@@ -15,7 +15,7 @@ function markedStatus(count: number): string {
 /**
  * "Tocar juntas" (ex.: música e locução na entrada dos formandos), ao lado do TOCAR, na fileira de cima. O lugar fica
  * sempre reservado (com duas ou mais faixas no roteiro) e os textos não quebram: nada se mexe ao marcar ou desmarcar.
- * Sem marcas, o botão diz o que fazer. Vale no modo edição e no ao vivo.
+ * Sem marcas, o botão diz o que fazer.
  */
 export function MarkedBar() {
   const marked = useUiStore((s) => s.markedCueIds)

@@ -89,7 +89,6 @@ describe('exportar por download (sem seletor de arquivo)', () => {
     const input: CopyCheckInput = {
       now,
       folderReady: true,
-      mode: 'edit',
       activeCount: 0,
       copying: false,
       calmSince: 0,
@@ -119,7 +118,6 @@ describe('quando copiar', () => {
   const base: CopyCheckInput = {
     now,
     folderReady: true,
-    mode: 'edit',
     activeCount: 0,
     copying: false,
     calmSince: 0,
@@ -128,12 +126,11 @@ describe('quando copiar', () => {
     log: { p1: record({ projectUpdatedAt: 500 }) },
   }
 
-  it('evento mudou, pasta pronta, modo edição e silêncio, 2 min depois da última mudança: copia', () => {
+  it('evento mudou, pasta pronta e silêncio, 2 min depois da última mudança: copia', () => {
     expect(decideCopy(base)).toEqual({ action: 'copy', projectId: 'p1' })
   })
 
-  it('no ao vivo nunca copia; com som tocando (prévia incluída), espera o silêncio', () => {
-    expect(decideCopy({ ...base, mode: 'live' })).toEqual({ action: 'blocked', reason: 'live' })
+  it('com som tocando (prévia incluída), espera o silêncio; com outra cópia, espera ela', () => {
     expect(decideCopy({ ...base, activeCount: 1 })).toEqual({ action: 'blocked', reason: 'playing' })
     expect(decideCopy({ ...base, copying: true })).toEqual({ action: 'blocked', reason: 'copying' })
   })

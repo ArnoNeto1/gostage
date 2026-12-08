@@ -25,7 +25,6 @@ const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
   focus: 'other',
   modalOpen: false,
   editorOpen: false,
-  live: false,
   duckMode: 'toggle',
   presenterRemote: false,
   ...extra,
@@ -172,12 +171,6 @@ describe('Desfazer e Refazer (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)', () => {
     expect(resolveKeyAction(ctrl('KeyZ', { key: 'я' }), context())).toBe('undo')
   })
 
-  it('ao vivo não agem: nada muda o roteiro', () => {
-    for (const key of [undo(), redoY(), redoShiftZ()]) {
-      expect(resolveKeyAction(key, context({ live: true }))).toBeNull()
-    }
-  })
-
   it('num campo de texto, o Ctrl+Z fica com o próprio campo', () => {
     expect(resolveKeyAction(undo(), context({ focus: 'text' }))).toBeNull()
     expect(resolveKeyAction(redoY(), context({ focus: 'text', editorOpen: true, modalOpen: true }))).toBeNull()
@@ -207,16 +200,14 @@ describe('Desfazer e Refazer (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z)', () => {
   it('Shift+Esc continua parando tudo, até com o editor aberto num campo', () => {
     const typing = context({ modalOpen: true, editorOpen: true, focus: 'text' })
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), typing)).toBe('panic')
-    expect(resolveKeyAction(press('Escape', { shiftKey: true }), context({ live: true }))).toBe('panic')
   })
 })
 
 describe('Ctrl+P: nunca a impressão do navegador (ela pausa o app inteiro)', () => {
   const ctrlP = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('KeyP', { ctrlKey: true, key: 'p', ...extra })
 
-  it('vira o Imprimir roteiro em qualquer situação: ao vivo, num campo, com janela, segurando, com Shift ou Cmd', () => {
+  it('vira o Imprimir roteiro em qualquer situação: num campo, com janela, segurando, com Shift ou Cmd', () => {
     expect(resolveKeyAction(ctrlP(), context())).toBe('print')
-    expect(resolveKeyAction(ctrlP(), context({ live: true }))).toBe('print')
     expect(resolveKeyAction(ctrlP(), context({ focus: 'text', modalOpen: true, editorOpen: true }))).toBe('print')
     expect(resolveKeyAction(ctrlP({ repeat: true }), context())).toBe('print')
     expect(resolveKeyAction(ctrlP({ shiftKey: true, key: 'P' }), context())).toBe('print')
@@ -229,7 +220,7 @@ describe('Ctrl+P: nunca a impressão do navegador (ela pausa o app inteiro)', ()
   })
 })
 
-describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador ligado ou ao vivo', () => {
+describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador ligado', () => {
   const f5 = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('F5', { key: 'F5', ...extra })
   const ctrlR = (extra: Partial<KeyEventLike> = {}): KeyEventLike => press('KeyR', { key: 'r', ctrlKey: true, ...extra })
   const reloadKeys = (): KeyEventLike[] => [
@@ -243,10 +234,9 @@ describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador li
     press('BrowserRefresh', { key: 'BrowserRefresh' }),
   ]
 
-  it('passador ligado ou ao vivo: F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar só são engolidas', () => {
-    for (const ctx of [context({ presenterRemote: true }), context({ live: true })]) {
-      for (const key of reloadKeys()) expect(resolveKeyAction(key, ctx), JSON.stringify(key)).toBe('swallow')
-    }
+  it('passador ligado: F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar só são engolidas', () => {
+    const remote = context({ presenterRemote: true })
+    for (const key of reloadKeys()) expect(resolveKeyAction(key, remote), JSON.stringify(key)).toBe('swallow')
   })
 
   it('vale com qualquer foco, com janela aberta e segurando a tecla', () => {
@@ -260,27 +250,26 @@ describe('recarregar a página (F5 do passador, Ctrl+R): nunca com o passador li
     }
   })
 
-  it('modo edição sem passador: F5 e Ctrl+R continuam com o navegador', () => {
+  it('sem passador: F5 e Ctrl+R continuam com o navegador', () => {
     for (const key of reloadKeys()) expect(resolveKeyAction(key, context())).toBeNull()
   })
 
   it('soltar a tecla, AltGr+R e R sozinho não são recarregar', () => {
-    const live = context({ live: true })
-    expect(resolveKeyAction(f5({ type: 'keyup' }), live)).toBeNull()
-    expect(resolveKeyAction(ctrlR({ altKey: true }), live)).toBeNull()
-    expect(resolveKeyAction(press('KeyR', { key: 'r' }), live)).toBeNull()
+    const remote = context({ presenterRemote: true })
+    expect(resolveKeyAction(f5({ type: 'keyup' }), remote)).toBeNull()
+    expect(resolveKeyAction(ctrlR({ altKey: true }), remote)).toBeNull()
+    expect(resolveKeyAction(press('KeyR', { key: 'r' }), remote)).toBeNull()
   })
 
   it('o passador alterna F5 e Esc: Esc sozinho segue sem fazer nada; Shift+Esc segue parando tudo', () => {
-    const both = context({ presenterRemote: true, live: true })
-    expect(resolveKeyAction(press('Escape'), both)).toBeNull()
-    expect(resolveKeyAction(press('Escape', { shiftKey: true }), both)).toBe('panic')
+    const remote = context({ presenterRemote: true })
+    expect(resolveKeyAction(press('Escape'), remote)).toBeNull()
+    expect(resolveKeyAction(press('Escape', { shiftKey: true }), remote)).toBe('panic')
   })
 })
 
 describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
   const screen = (extra: Partial<HotkeyScreen> = {}): HotkeyScreen => ({
-    mode: 'edit',
     editingCueId: null,
     editingPadId: null,
     dialog: null,
@@ -326,11 +315,10 @@ describe('contexto dos atalhos montado pela tela (hotkeyContext)', () => {
     expect(keysOn(screen({ separationDialog: true }))).toEqual(LOCKED)
   })
 
-  it('repassa o modo ao vivo, o passador e o modo do abaixar', () => {
-    expect(hotkeyContext(screen({ mode: 'live', presenterRemote: true }), 'push')).toEqual({
+  it('repassa o passador e o modo do abaixar', () => {
+    expect(hotkeyContext(screen({ presenterRemote: true }), 'push')).toEqual({
       modalOpen: false,
       editorOpen: false,
-      live: true,
       duckMode: 'push',
       presenterRemote: true,
     })
@@ -366,7 +354,7 @@ describe('installHotkeys: a tecla engolida só tem o preventDefault', () => {
     const actions: string[] = []
     const off = installHotkeys(
       (action) => actions.push(action),
-      () => ({ modalOpen: false, editorOpen: false, live: false, duckMode: 'toggle', presenterRemote }),
+      () => ({ modalOpen: false, editorOpen: false, duckMode: 'toggle', presenterRemote }),
     )
     try {
       expect(keydown(fakeWindow, { key: 'F5', code: 'F5' }).defaultPrevented).toBe(true)

@@ -36,7 +36,7 @@ const formatEdited = (ms: number): string =>
 
 /**
  * Gestão de eventos: abrir, criar, apagar, exportar .gostage.zip, importar (também as .stagecue.zip de
- * até a 0.4.0) e a demo. Só no modo edição.
+ * até a 0.4.0) e a demo.
  */
 export function EventsDialog() {
   const open = useUiStore((s) => s.dialog === 'events')

@@ -179,7 +179,7 @@ function SettingsPanel() {
         />
       </div>
 
-      {/* Acerto da sala: vale a qualquer hora, inclusive no ao vivo, sempre em rampa. */}
+      {/* Acerto da sala: vale a qualquer hora, sempre em rampa. */}
       <Section title="Equalizador do Geral (som da sala)">
         <p className="text-xs text-dim">
           Acerta o som da sala para tudo que sai nas caixas: faixas, efeitos e entradas ao vivo. A prévia no fone fica de

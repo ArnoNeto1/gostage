@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, Info, ListChecks, Lock, TriangleExclamationPoint } from 'lucide-react'
+import { CircleCheck, CircleX, Info, ListChecks, TriangleExclamationPoint } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { buildChecklist, checklistSummary, type CheckActionKind, type CheckItem, type CheckTone } from '../../app/checklist'
 import { AudioEngine } from '../../audio/AudioEngine'
@@ -21,14 +21,12 @@ const TONE: Record<CheckTone, { icon: ReactNode; label: string }> = {
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
-/** Botão do cabeçalho (modo edição). A checagem nunca abre sozinha. */
+/** Botão do cabeçalho. A checagem nunca abre sozinha. */
 export function ChecklistButton() {
-  const live = useUiStore((s) => s.mode === 'live')
-  if (live) return null
   return (
     <TextButton
       icon={<ListChecks size={16} aria-hidden />}
-      title="Checar antes do evento: áudio, saídas, roteiro, efeitos, cópia de segurança e mais antes de entrar no ao vivo"
+      title="Checar antes do evento: áudio, saídas, roteiro, efeitos, cópia de segurança e mais"
       compactBelow="full"
       onClick={() => useUiStore.getState().openDialog('checklist')}
     >
@@ -39,7 +37,7 @@ export function ChecklistButton() {
 
 /**
  * Checagem antes do evento: cada item com ✓, ⚠ ou ✗, uma frase clara e, quando dá, uma ação rápida.
- * Reavalia enquanto está aberta. Nunca abre sozinha e nunca impede a entrada no ao vivo.
+ * Reavalia enquanto está aberta. Nunca abre sozinha.
  */
 export function ChecklistDialog() {
   const open = useUiStore((s) => s.dialog === 'checklist')
@@ -112,19 +110,9 @@ function ChecklistBody() {
       onClose={close}
       scrollBody
       footer={
-        <>
-          <p role="status" className={`font-display text-xl font-semibold ${summaryTone}`}>
-            {summary.text}
-          </p>
-          <button
-            type="button"
-            onClick={() => useUiStore.getState().setMode('live')}
-            className="flex h-11 items-center gap-2 rounded-lg bg-ink px-5 font-display text-lg font-semibold tracking-wide text-base hover:brightness-110"
-          >
-            <Lock size={18} aria-hidden />
-            Entrar no ao vivo
-          </button>
-        </>
+        <p role="status" className={`font-display text-xl font-semibold ${summaryTone}`}>
+          {summary.text}
+        </p>
       }
     >
       <ul className="flex flex-col divide-y divide-line">

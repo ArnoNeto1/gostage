@@ -45,7 +45,6 @@ export function EcadLinesTable({ lines, onCheck, onEdit }: Props) {
                   onChange={(e) => onEdit(line, 'title', e.target.value)}
                   className={textInputClass}
                 />
-                {!line.live && <span className="mt-0.5 block text-xs text-faint">fora do Ao vivo</span>}
               </td>
               <td className="py-1.5">
                 <input

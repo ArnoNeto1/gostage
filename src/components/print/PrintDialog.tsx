@@ -11,7 +11,7 @@ import { Modal } from '../common/Modal'
 import { printPage } from './printPage'
 import { PrintSheetView } from './PrintSheetView'
 
-/** Botão do cabeçalho do roteiro. Vale também no ao vivo: imprimir não muda nada no evento. */
+/** Botão do cabeçalho do roteiro. */
 export function PrintButton() {
   const hasProject = useProjectStore((s) => s.project !== null)
   return (

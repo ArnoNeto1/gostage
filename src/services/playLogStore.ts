@@ -37,8 +37,7 @@ function isEntry(v: unknown): v is PlayLogEntry {
     typeof e.title === 'string' &&
     typeof e.authors === 'string' &&
     typeof e.playedMs === 'number' &&
-    Number.isFinite(e.playedMs) &&
-    typeof e.live === 'boolean'
+    Number.isFinite(e.playedMs)
   )
 }
 
@@ -54,11 +53,21 @@ async function load(projectId: string): Promise<PlayLogEntry[]> {
     title: e.title,
     authors: e.authors,
     playedMs: Math.max(0, e.playedMs),
-    live: e.live,
     // Campos de versões novas: só entram quando têm o formato certo; linha antiga segue sem eles.
     ...(typeof e.assetId === 'string' || e.assetId === null ? { assetId: e.assetId } : {}),
     ...(typeof e.excluded === 'boolean' ? { excluded: e.excluded } : {}),
   }))
+}
+
+/**
+ * Grava a lista do evento. O 0.10.0 só lê as linhas que têm `live` (a marca do modo ao vivo, que saiu do
+ * app): cada linha vai com `live: true`, e o registro continua inteiro se o app voltar para essa versão.
+ */
+function save(projectId: string, list: PlayLogEntry[]): Promise<void> {
+  return setKv(
+    keyOf(projectId),
+    list.map((entry) => ({ ...entry, live: true })),
+  )
 }
 
 /** Acrescenta uma linha ao fim do registro do evento (em segundo plano). */
@@ -66,7 +75,7 @@ export function appendEntry(projectId: string, entry: PlayLogEntry): void {
   enqueue(async () => {
     const list = await load(projectId)
     list.push(entry)
-    await setKv(keyOf(projectId), list)
+    await save(projectId, list)
   })
 }
 
@@ -77,7 +86,7 @@ export function updateEntry(projectId: string, id: string, playedMs: number): vo
     const entry = list.find((e) => e.id === id)
     if (!entry) return
     entry.playedMs = playedMs
-    await setKv(keyOf(projectId), list)
+    await save(projectId, list)
   })
 }
 
@@ -88,7 +97,7 @@ export function setEntryExcluded(projectId: string, id: string, excluded: boolea
     const entry = list.find((e) => e.id === id)
     if (!entry) return
     entry.excluded = excluded
-    await setKv(keyOf(projectId), list)
+    await save(projectId, list)
   })
 }
 

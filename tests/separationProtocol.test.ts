@@ -115,14 +115,13 @@ describe('separação: quando pode', () => {
   const ok: SeparationConditions = {
     desktop: true,
     sharedBuffers: true,
-    mode: 'edit',
     playing: false,
     running: false,
     hasAudio: true,
     duration: 240,
   }
 
-  it('pode: app de Windows, modo edição, silêncio e áudio de até 15 min', () => {
+  it('pode: app de Windows, silêncio e áudio de até 15 min', () => {
     expect(separationBlock(ok)).toBeNull()
     expect(separationBlock({ ...ok, duration: 15 * 60 })).toBeNull()
   })
@@ -135,8 +134,7 @@ describe('separação: quando pode', () => {
     expect(separationBlock({ ...ok, sharedBuffers: false })).toBe('Atualize o WebView2 Runtime para separar a voz')
   })
 
-  it('ao vivo, tocando, outra separação ou sem áudio: não', () => {
-    expect(separationBlock({ ...ok, mode: 'live' })).toBe('Só no modo edição')
+  it('tocando, outra separação ou sem áudio: não', () => {
     expect(separationBlock({ ...ok, playing: true })).toMatch(/Pare o som/)
     expect(separationBlock({ ...ok, running: true })).toBe('Já há uma separação em andamento')
     expect(separationBlock({ ...ok, hasAudio: false })).toBe('Escolha o áudio da faixa primeiro')

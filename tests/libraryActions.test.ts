@@ -28,7 +28,7 @@ beforeEach(() => {
 afterEach(async () => {
   releaseLibrary()
   useProjectStore.setState({ project: null, assets: {}, history: EMPTY_HISTORY })
-  useUiStore.setState({ mode: 'edit', library: null, dialog: null, editingPadId: null, toasts: [] })
+  useUiStore.setState({ library: null, dialog: null, editingPadId: null, toasts: [] })
   await closeDb()
   await deleteDB(DB_NAME)
 })
@@ -175,20 +175,10 @@ describe('sons de arquivo da biblioteca', () => {
 })
 
 describe('janela da biblioteca', () => {
-  it('só abre no modo edição; fecha ao entrar no ao vivo e ao abrir outra janela', () => {
+  it('abre com o destino pedido e fecha ao abrir outra janela', () => {
     const ui = useUiStore.getState()
-    ui.setMode('live')
-    ui.openLibrary({ kind: 'cue' })
-    expect(useUiStore.getState().library).toBeNull()
-
-    ui.setMode('edit')
     ui.openLibrary({ kind: 'pad', bank: 'A', slot: 2 })
     expect(useUiStore.getState().library).toEqual({ kind: 'pad', bank: 'A', slot: 2 })
-    ui.setMode('live')
-    expect(useUiStore.getState().library).toBeNull()
-
-    ui.setMode('edit')
-    ui.openLibrary({ kind: 'cue' })
     ui.openDialog('events')
     expect(useUiStore.getState().library).toBeNull()
   })
@@ -249,17 +239,6 @@ describe('"Usar" que termina depois de a situação mudar', () => {
     finish()
     expect((await use).kind).toBe('pad')
     expect(pads()[0]).toMatchObject({ name: 'Aplausos lentos' })
-  })
-
-  it('entrou no ao vivo no meio: desiste sem gravar o som nem criar o efeito', async () => {
-    const projectId = store().project?.id ?? ''
-    const { sound: slow, finish } = slowSound()
-    const use = assignLibrarySound(slow, { kind: 'pad', bank: 'A', slot: 0 })
-    useUiStore.getState().setMode('live')
-    finish()
-    await expect(use).rejects.toThrow('“Aplausos lentos” não entrou: o modo ao vivo entrou')
-    expect(pads()).toEqual([])
-    expect(await getProjectAssets(projectId)).toEqual([])
   })
 
   it('trocou de evento no meio: o som não entra em nenhum dos dois', async () => {

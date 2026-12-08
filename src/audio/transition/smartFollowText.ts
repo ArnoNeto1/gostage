@@ -157,7 +157,7 @@ const described = new WeakMap<AnalyzedRhythm, { duration: number; text: string }
 
 /** A situação da análise das batidas de uma faixa, em uma frase. */
 export function describeRhythm(rhythm: AssetRhythm | null | undefined, duration: number): string {
-  if (!rhythm) return 'Esperando a análise das batidas (roda no modo edição, com tudo em silêncio).'
+  if (!rhythm) return 'Esperando a análise das batidas (roda com tudo em silêncio).'
   if (rhythm.status === 'skipped') return 'Longa demais para a análise das batidas.'
   if (rhythm.status === 'failed') return 'Não deu para analisar as batidas desta música.'
   const cached = described.get(rhythm)

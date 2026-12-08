@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { createChannelTiming } from '../../audio/types'
-import { canStartSeek, seekFraction, seekTarget } from './seekDrag'
+import { seekFraction, seekTarget } from './seekDrag'
 
 /** O que a barra mostra durante o arraste: onde vai cair (fração da barra) e o tempo desde o Trim In (s). */
 export interface SeekPreview {
@@ -19,9 +19,9 @@ interface Drag {
 /**
  * Arrastar na barra da faixa que está tocando: o marcador mostra o destino e a música só pula ao soltar,
  * uma vez. Clique simples é um arraste sem movimento. Esc (sem Shift), toque cancelado ou a faixa sair
- * desistem sem pular; Shift+Esc segue para o PARAR TUDO. No ao vivo, só começa com Alt (como o clique).
+ * desistem sem pular; Shift+Esc segue para o PARAR TUDO.
  */
-export function useSeekDrag(channelId: string, live: boolean) {
+export function useSeekDrag(channelId: string) {
   const timing = useMemo(() => createChannelTiming(), [])
   const drag = useRef<Drag | null>(null)
   const [preview, setPreview] = useState<SeekPreview | null>(null)
@@ -44,10 +44,9 @@ export function useSeekDrag(channelId: string, live: boolean) {
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return
-    // Todo aperto que começa na barra termina nela, mesmo sem arraste (ao vivo sem Alt): sem a captura,
-    // soltar fora da barra mandaria o clique para a linha, que trocaria a próxima do TOCAR.
+    // Todo aperto que começa na barra termina nela, mesmo sem arraste (faixa sem duração conhecida): sem a
+    // captura, soltar fora da barra mandaria o clique para a linha, que trocaria a próxima do TOCAR.
     event.currentTarget.setPointerCapture(event.pointerId)
-    if (!canStartSeek(live, event.altKey, event.button)) return
     if (!AudioEngine.get().readChannelTiming(channelId, timing) || seekTarget(0, timing) === null) return
     event.stopPropagation()
     const rect = event.currentTarget.getBoundingClientRect()

@@ -6,7 +6,7 @@ import { BackupError } from './format'
 export const AUTO_COPY = {
   /** A cópia sai uns 2 minutos depois da última mudança no evento. */
   debounceMs: 2 * 60_000,
-  /** Silêncio (e modo edição) firme antes de começar: não copia entre uma faixa e outra do ensaio. */
+  /** Silêncio firme antes de começar: não copia entre uma faixa e outra do ensaio. */
   quietMs: 15_000,
   /** Primeira nova tentativa depois de uma falha; dobra a cada falha seguida, até `maxRetryMs`. */
   retryMs: 60_000,
@@ -103,12 +103,11 @@ export interface CopyCheckInput {
   now: number
   /** Pasta escolhida e autorizada. */
   folderReady: boolean
-  mode: 'edit' | 'live'
   /** Faixas, efeitos e prévia tocando agora (microfone aberto conta como um). */
   activeCount: number
   /** Outra cópia em andamento. */
   copying: boolean
-  /** Desde quando está tudo em silêncio e no modo edição (ms). */
+  /** Desde quando está tudo em silêncio (ms). */
   calmSince: number
   /** Depois de uma falha, a próxima tentativa só a partir daqui (ms). */
   retryAt: number
@@ -122,21 +121,20 @@ export type CopyDecision =
   | { action: 'copy'; projectId: string }
   /** Ainda não: mudança recente, silêncio recente ou nova tentativa marcada. */
   | { action: 'later'; at: number; projectId: string }
-  /** Esperando o som parar, o modo edição voltar ou a outra cópia terminar. */
-  | { action: 'blocked'; reason: 'live' | 'playing' | 'copying' }
+  /** Esperando o som parar ou a outra cópia terminar. */
+  | { action: 'blocked'; reason: 'playing' | 'copying' }
   /** Nada a copiar (ou a pasta não está pronta). */
   | { action: 'none' }
 
 /**
- * Quando copiar. Só com a pasta autorizada, no modo edição, com NADA tocando (prévia incluída), sem
- * outra cópia em andamento e com o evento mudado desde a última cópia; e só depois de 2 min da
- * última mudança e de 15 s de calma. Nunca no ao vivo.
+ * Quando copiar. Só com a pasta autorizada, com NADA tocando (prévia incluída), sem outra cópia em
+ * andamento e com o evento mudado desde a última cópia; e só depois de 2 min da última mudança e de
+ * 15 s de calma.
  */
 export function decideCopy(input: CopyCheckInput): CopyDecision {
   const stale = input.pending.filter((item) => isStale(input.log[item.projectId], item.updatedAt))
   if (!input.folderReady || stale.length === 0) return { action: 'none' }
   if (input.copying) return { action: 'blocked', reason: 'copying' }
-  if (input.mode !== 'edit') return { action: 'blocked', reason: 'live' }
   if (input.activeCount > 0) return { action: 'blocked', reason: 'playing' }
   const debounce = input.debounceMs ?? AUTO_COPY.debounceMs
   const quiet = input.quietMs ?? AUTO_COPY.quietMs
@@ -201,7 +199,7 @@ export interface AutoCopyViewInput {
   /** 0–1 */
   progress: number
   error: string | null
-  blocked: 'live' | 'playing' | null
+  blocked: 'playing' | null
   dueAt: number | null
   /** Última cópia do evento aberto. */
   record: BackupRecord | null
@@ -244,7 +242,6 @@ export function describeAutoCopy(input: AutoCopyViewInput): AutoCopyView {
   }
   if (input.stale) {
     if (input.blocked === 'playing') return { tone: 'warn', label: 'Ativa', text: 'Há mudanças para copiar: esperando o silêncio.' }
-    if (input.blocked === 'live') return { tone: 'warn', label: 'Ativa', text: 'Há mudanças para copiar: esperando o modo edição.' }
     if (input.dueAt !== null) {
       return { tone: 'ok', label: 'Ativa', text: `Há mudanças: a próxima cópia sai por volta das ${clock(input.dueAt)}.` }
     }

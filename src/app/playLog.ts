@@ -5,7 +5,6 @@ import type { Pad } from '../domain/types'
 import { newId } from '../lib/ids'
 import { appendEntry, updateEntry } from '../services/playLogStore'
 import { useProjectStore } from '../store/projectStore'
-import { useUiStore } from '../store/uiStore'
 
 // O registro do que tocou em cada evento, para o relatório do ECAD. Cada execução real entra uma vez, na
 // ordem em que aconteceu. O motor não sabe disto: aqui só se observam as fotos dele (que chegam quando um
@@ -23,8 +22,6 @@ export interface PlayLogEntry {
   authors: string
   /** Tempo tocado, em ms (pausa não conta). Efeito: 0. */
   playedMs: number
-  /** Estava no modo Ao vivo quando a linha nasceu. */
-  live: boolean
   /** O áudio da faixa ou do efeito quando a linha nasceu; ausente nas linhas antigas. */
   assetId?: string | null
   /** Escolha do operador no relatório: `true` = fora, `false` = dentro; ausente = ainda sem escolha. */
@@ -52,7 +49,6 @@ export interface PlayLogDeps {
   setTimer(fn: () => void, ms: number): unknown
   clearTimer(handle: unknown): void
   projectId(): string | null
-  isLive(): boolean
   describeCue(cueId: string): CueDescription | null
   sink: {
     append(projectId: string, entry: PlayLogEntry): void
@@ -104,7 +100,6 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
       title: info?.title.trim() || t.name,
       authors: info?.authors.trim() ?? '',
       playedMs: Math.round(playedNow(t)),
-      live: deps.isLive(),
       assetId: info?.assetId ?? null,
     }
     t.entryId = entry.id
@@ -182,7 +177,6 @@ export function createPlayLogger(deps: PlayLogDeps): PlayLogger {
         title: pad.songTitle.trim() || pad.name,
         authors: pad.songAuthors.trim(),
         playedMs: 0,
-        live: deps.isLive(),
         assetId: pad.assetId,
       })
     },
@@ -202,7 +196,6 @@ export function connectPlayLog(): () => void {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     projectId: () => useProjectStore.getState().project?.id ?? null,
-    isLive: () => useUiStore.getState().mode === 'live',
     describeCue: (cueId) => {
       const { project, assets } = useProjectStore.getState()
       const cue = project?.cues.find((c) => c.id === cueId)

@@ -16,7 +16,6 @@ const entry = (id: string, over: Partial<PlayLogEntry> = {}): PlayLogEntry => ({
   title: 'Ave Maria',
   authors: 'Schubert',
   playedMs: 10_000,
-  live: true,
   ...over,
 })
 
@@ -56,11 +55,28 @@ describe('registro guardado no kv', () => {
       null,
       { id: 1 },
       { ...entry('y'), kind: 'zzz' },
-      entry('z', { live: 'sim' as never }),
     ])
     expect((await readLog('p1')).map((e) => e.id)).toEqual(['ok'])
     appendEntry('p1', entry('novo'))
     expect((await readLog('p1')).map((e) => e.id)).toEqual(['ok', 'novo'])
+  })
+
+  it('linha sem a marca do modo ao vivo (que saiu do app) é lida; a marca antiga é ignorada', async () => {
+    await setKv('playLog:p1', [entry('nova'), { ...entry('antiga'), live: false }])
+    const log = await readLog('p1')
+    expect(log.map((e) => e.id)).toEqual(['nova', 'antiga'])
+    expect(log.some((e) => 'live' in e)).toBe(false)
+  })
+
+  it('cada linha gravada vai com live: true, para o 0.10.0 (que só lê linhas com a marca) não perder o registro', async () => {
+    await setKv('playLog:p1', [{ ...entry('antiga'), live: false }])
+    appendEntry('p1', entry('nova'))
+    await playLogWrites()
+    const raw = (await getKv('playLog:p1')) as { id: string; live: unknown }[]
+    expect(raw.map((e) => [e.id, e.live])).toEqual([
+      ['antiga', true],
+      ['nova', true],
+    ])
   })
 
   it('duração negativa (relógio que voltou) é lida como 0, a linha não some', async () => {

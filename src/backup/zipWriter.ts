@@ -138,7 +138,7 @@ export interface ZipSink {
 }
 
 export interface WriteOptions {
-  /** Interrompe entre um pedaço e outro (o som começou, o ao vivo entrou). */
+  /** Interrompe entre um pedaço e outro (o som começou). */
   signal?: AbortSignal
   /** Bytes gravados até agora e o total. */
   onProgress?: (written: number, total: number) => void

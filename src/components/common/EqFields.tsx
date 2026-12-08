@@ -29,7 +29,7 @@ interface EqFieldsProps {
   legend?: string
   /** Sem legenda: nome do grupo para leitores de tela. */
   label?: string
-  /** Sem legenda: Zerar em dois toques (no Geral muda o som da sala inteira, e no ao vivo não há Desfazer). */
+  /** Sem legenda: Zerar em dois toques (no Geral muda o som da sala inteira). */
   confirmReset?: boolean
 }
 

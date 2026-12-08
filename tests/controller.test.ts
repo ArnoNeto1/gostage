@@ -44,7 +44,7 @@ beforeEach(() => {
     createCue({ id: 'b', name: 'B', assetId: 'x', autoFollow: true }),
     createCue({ id: 'c', name: 'C', assetId: 'x', autoFollow: true }),
   ])
-  useUiStore.setState({ selectedCueId: 'a', mode: 'live' })
+  useUiStore.setState({ selectedCueId: 'a' })
 })
 
 afterEach(() => {
@@ -280,7 +280,7 @@ describe('pads pelo teclado', () => {
     expect(selected()).toBe('a')
   })
 
-  it('Ctrl+P abre o Imprimir roteiro (também no ao vivo); com outra janela ou editor aberto, só é engolido', () => {
+  it('Ctrl+P abre o Imprimir roteiro; com outra janela ou editor aberto, só é engolido', () => {
     useUiStore.setState({ dialog: null, editingCueId: null, editingPadId: null })
     controller.dispatchKeyAction('print')
     expect(useUiStore.getState().dialog).toBe('print')

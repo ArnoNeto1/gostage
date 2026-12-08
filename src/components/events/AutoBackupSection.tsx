@@ -135,8 +135,8 @@ export function AutoBackupSection() {
 
       {access !== 'unsupported' && (
         <p className="text-xs text-faint">
-          Uma cópia por evento por dia (o arquivo do dia é atualizado), guardando os {KEEP_DAYS} dias mais recentes. Só copia
-          no modo edição, com tudo em silêncio. Da pasta, só as cópias antigas deste evento são apagadas.
+          Uma cópia por evento por dia (o arquivo do dia é atualizado), guardando os {KEEP_DAYS} dias mais recentes. Só copia com
+          tudo em silêncio. Da pasta, só as cópias antigas deste evento são apagadas.
         </p>
       )}
     </section>

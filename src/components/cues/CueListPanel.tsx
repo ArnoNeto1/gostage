@@ -23,11 +23,10 @@ const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
 const CUE_TARGET: LibraryTarget = { kind: 'cue' }
 
-/** Painel esquerdo: roteiro em sequência (arrastável e aceitando arquivos do PC no modo edição). O TOCAR fica no topo. */
+/** Painel esquerdo: roteiro em sequência (arrastável e aceitando arquivos do PC). O TOCAR fica no topo. */
 export function CueListPanel() {
   const cues = useProjectStore((s) => s.project?.cues ?? EMPTY_CUES)
   const assets = useProjectStore((s) => s.assets)
-  const live = useUiStore((s) => s.mode === 'live')
   const selectedId = useUiStore((s) => s.selectedCueId)
   const listRef = useRef<HTMLOListElement>(null)
   const dragDepth = useRef(0)
@@ -53,14 +52,6 @@ export function CueListPanel() {
     row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedId])
 
-  // Entrou no ao vivo no meio de um arraste: some com o aviso de soltar.
-  useEffect(() => {
-    if (live) {
-      dragDepth.current = 0
-      setDropping(false)
-    }
-  }, [live])
-
   const summary = `${cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, ${formatDuration(totalSeconds)} no total`
 
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
@@ -74,33 +65,31 @@ export function CueListPanel() {
     if (files.length > 0 && progress === null) void addCuesFromFiles(files, setProgress)
   }
 
-  // Arquivos do PC soltos no roteiro viram cues no fim da lista (só no modo edição).
-  const fileDrop = live
-    ? {}
-    : {
-        onDragEnter: (event: DragEvent) => {
-          if (!hasFiles(event)) return
-          dragDepth.current += 1
-          setDropping(true)
-        },
-        onDragOver: (event: DragEvent) => {
-          if (!hasFiles(event)) return
-          event.preventDefault()
-          event.dataTransfer.dropEffect = 'copy'
-        },
-        onDragLeave: (event: DragEvent) => {
-          if (!hasFiles(event)) return
-          dragDepth.current = Math.max(0, dragDepth.current - 1)
-          if (dragDepth.current === 0) setDropping(false)
-        },
-        onDrop: (event: DragEvent) => {
-          if (!hasFiles(event)) return
-          event.preventDefault()
-          dragDepth.current = 0
-          setDropping(false)
-          importFiles(Array.from(event.dataTransfer.files))
-        },
-      }
+  // Arquivos do PC soltos no roteiro viram cues no fim da lista.
+  const fileDrop = {
+    onDragEnter: (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      dragDepth.current += 1
+      setDropping(true)
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    },
+    onDragLeave: (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setDropping(false)
+    },
+    onDrop: (event: DragEvent) => {
+      if (!hasFiles(event)) return
+      event.preventDefault()
+      dragDepth.current = 0
+      setDropping(false)
+      importFiles(Array.from(event.dataTransfer.files))
+    },
+  }
 
   return (
     <section
@@ -115,24 +104,23 @@ export function CueListPanel() {
         {/* Em tela estreita o resumo vira dica do título: os botões cabem na mesma linha. */}
         <span className="hidden text-sm text-dim xl:inline">{summary}</span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {!live && <UndoRedoButtons />}
-          {!live && <ResetPlayedButton />}
-          {/* O botão mostra o estado; no ao vivo ele só aparece ligado, para desligar. */}
-          <SequenceControls live={live} />
+          <UndoRedoButtons />
+          <ResetPlayedButton />
+          <SequenceControls />
           <PrintButton />
-          {!live && <EcadButton compactBelow="2xl" />}
-          {!live && <LibraryButton target={CUE_TARGET} compactBelow="wide" />}
-          {!live && <AddAudioButton progress={progress} onFiles={importFiles} />}
+          <EcadButton compactBelow="2xl" />
+          <LibraryButton target={CUE_TARGET} compactBelow="wide" />
+          <AddAudioButton progress={progress} onFiles={importFiles} />
         </div>
       </div>
       {cues.length === 0 ? (
-        <EmptyState live={live} progress={progress} onFiles={importFiles} />
+        <EmptyState progress={progress} onFiles={importFiles} />
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ol ref={listRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
               {cues.map((cue, index) => (
-                <CueRow key={cue.id} cue={cue} index={index} selected={cue.id === selectedId} live={live} />
+                <CueRow key={cue.id} cue={cue} index={index} selected={cue.id === selectedId} />
               ))}
             </ol>
           </SortableContext>
@@ -176,7 +164,7 @@ function AddAudioButton({ progress, onFiles }: { progress: string | null; onFile
 }
 
 /**
- * Desfazer/Refazer (modo edição). Só os ícones, para o cabeçalho caber numa linha num notebook de
+ * Desfazer/Refazer. Só os ícones, para o cabeçalho caber numa linha num notebook de
  * 1366 px; o nome do botão e a dica dizem o que será desfeito ou refeito.
  */
 function UndoRedoButtons() {
@@ -217,31 +205,28 @@ function ResetPlayedButton() {
   )
 }
 
-function EmptyState({ live, progress, onFiles }: { live: boolean; progress: string | null; onFiles: (files: File[]) => void }) {
+function EmptyState({ progress, onFiles }: { progress: string | null; onFiles: (files: File[]) => void }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
       <ListMusic size={40} className="text-faint" aria-hidden />
       <p className="max-w-sm text-dim">
-        {live
-          ? 'O roteiro está vazio. Volte ao modo edição para adicionar os áudios do evento.'
-          : 'O roteiro está vazio. Adicione os áudios na ordem em que vão tocar, ou arraste os arquivos do computador para cá.'}
+        O roteiro está vazio. Adicione os áudios na ordem em que vão tocar, ou arraste os arquivos do computador para cá.
       </p>
-      {!live && <AddAudioButton progress={progress} onFiles={onFiles} />}
+      <AddAudioButton progress={progress} onFiles={onFiles} />
     </div>
   )
 }
 
 /**
  * "Tocar em sequência" liga a emenda de todas as faixas; ligado, o botão fica verde e vira "Desligar
- * sequência (N s)" — o texto diz o que o clique faz (as duas mudanças entram no Desfazer). No ao vivo
- * ele só aparece ligado, para desligar: ligar fica no modo edição, junto da engrenagem dos ajustes
- * (segundos, troca e "Aplicar a todas"). Ligar com uma faixa tocando vale a partir da próxima: a que
- * toca segue o ajuste de quando começou; desligar vale na hora (o controlador confere ao emendar).
+ * sequência (N s)" — o texto diz o que o clique faz (as duas mudanças entram no Desfazer). A engrenagem
+ * ao lado abre os ajustes (segundos, troca e "Aplicar a todas"). Ligar com uma faixa tocando vale a partir
+ * da próxima: a que toca segue o ajuste de quando começou; desligar vale na hora (o controlador confere
+ * ao emendar).
  */
-function SequenceControls({ live }: { live: boolean }) {
+function SequenceControls() {
   const on = useProjectStore((s) => s.project?.settings.sequenceFollow ?? false)
   const label = useProjectStore((s) => (s.project ? sequenceToggleLabel(s.project.settings) : 'Tocar em sequência'))
-  if (live && !on) return null
   const toggle = (): void => {
     const settings = useProjectStore.getState().project?.settings
     if (settings) useProjectStore.getState().updateSettings({ sequenceFollow: !settings.sequenceFollow })
@@ -257,11 +242,9 @@ function SequenceControls({ live }: { live: boolean }) {
       >
         {label}
       </TextButton>
-      {!live && (
-        <IconButton label="Ajustes da sequência" onClick={() => useUiStore.getState().openDialog('sequence')}>
-          <SlidersHorizontal size={16} aria-hidden />
-        </IconButton>
-      )}
+      <IconButton label="Ajustes da sequência" onClick={() => useUiStore.getState().openDialog('sequence')}>
+        <SlidersHorizontal size={16} aria-hidden />
+      </IconButton>
     </div>
   )
 }

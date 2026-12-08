@@ -61,7 +61,7 @@ beforeEach(() => {
   vi.spyOn(engine, 'notice').mockImplementation(() => undefined)
   const cues = ['A', 'B', 'C'].map((name) => createCue({ id: name.toLowerCase(), name, assetId: 'x', autoFollow: true }))
   useProjectStore.setState({ project: { ...createProject('Teste'), cues }, revision: 0 })
-  useUiStore.setState({ selectedCueId: 'a', mode: 'live' })
+  useUiStore.setState({ selectedCueId: 'a' })
 })
 
 afterEach(() => {

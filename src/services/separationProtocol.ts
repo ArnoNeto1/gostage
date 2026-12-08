@@ -1,5 +1,3 @@
-import type { OperationMode } from '../store/uiStore'
-
 // Separação de voz e instrumental (app de Windows): as mensagens entre a página e o app
 // (desktop/Separation/SeparationBridge.cs) e as regras de quando ela pode rodar. Funções puras.
 //
@@ -126,7 +124,6 @@ export interface SeparationConditions {
    * áudio vai e volta neles, então sem eles não há separação.
    */
   sharedBuffers: boolean
-  mode: OperationMode
   /** Algo tocando (faixa, efeito ou prévia). */
   playing: boolean
   /** Outra separação aberta ou em andamento. */
@@ -141,7 +138,6 @@ export function separationBlock(c: SeparationConditions): string | null {
   if (!c.desktop) return 'Disponível no app de Windows'
   if (!c.sharedBuffers) return 'Atualize o WebView2 Runtime para separar a voz'
   if (c.running) return 'Já há uma separação em andamento'
-  if (c.mode !== 'edit') return 'Só no modo edição'
   if (c.playing) return 'Pare o som para separar (nada pode estar tocando)'
   if (!c.hasAudio) return 'Escolha o áudio da faixa primeiro'
   return durationProblem(c.duration)

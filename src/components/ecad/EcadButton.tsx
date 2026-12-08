@@ -3,7 +3,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { TextButton, type CompactBelow } from '../common/buttons'
 
-/** Abre o relatório do ECAD do evento aberto (só no modo edição). */
+/** Abre o relatório do ECAD do evento aberto. */
 export function EcadButton({ compactBelow }: { compactBelow?: CompactBelow }) {
   const hasProject = useProjectStore((s) => s.project !== null)
   return (

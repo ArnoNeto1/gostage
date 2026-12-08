@@ -43,7 +43,7 @@ export async function folderAccess(folder: FolderHandle): Promise<PermissionStat
 }
 
 export interface FolderCopyOptions {
-  /** Interrompe a cópia (o som começou, o ao vivo entrou): o arquivo anterior fica intacto. */
+  /** Interrompe a cópia (o som começou): o arquivo anterior fica intacto. */
   signal?: AbortSignal
   /** Fração gravada (0–1). */
   onProgress?: (fraction: number) => void

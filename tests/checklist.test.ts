@@ -292,7 +292,7 @@ describe('checagem antes do evento', () => {
     expect(item(on([true, false, true], true), 'smartFollow')).toMatchObject({
       tone: 'warn',
       text: '2 trocas inteligentes ainda sem análise: "Faixa 0" e "Faixa 2". Até lá, usam a emenda comum.',
-      detail: 'A análise corre sozinha no modo edição, com tudo em silêncio.',
+      detail: 'A análise corre sozinha com tudo em silêncio.',
     })
     expect(item(on([true], true), 'smartFollow').text).toBe('1 troca inteligente ainda sem análise: "Faixa 0". Até lá, usa a emenda comum.')
     expect(item(on([false, false], true), 'smartFollow')).toMatchObject({ tone: 'ok', text: 'As 2 trocas inteligentes estão prontas.' })

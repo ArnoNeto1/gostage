@@ -35,7 +35,7 @@ function applyUpdates(updates: readonly SongUpdate[]): void {
   }
 }
 
-/** Relatório do ECAD: o que tocou num dia, conferido e pronto para a planilha do formulário ou para o papel. Só no modo edição. */
+/** Relatório do ECAD: o que tocou num dia, conferido e pronto para a planilha do formulário ou para o papel. */
 export function EcadDialog() {
   const open = useUiStore((s) => s.dialog === 'ecad')
   return open ? <EcadDialogBody /> : null

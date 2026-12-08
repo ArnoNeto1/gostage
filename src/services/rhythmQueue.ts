@@ -9,7 +9,6 @@ import { getAsset, saveAssetRhythm, toAssetMeta } from '../persistence/assetRepo
 import { deleteKv, getKv, setKv } from '../persistence/db'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
-import { useUiStore } from '../store/uiStore'
 import { BeatHostError, createBeatModelRunner, type BeatModelRunner } from './beatModelHost'
 import { needsAnalysis, sanitizePendingAnalysis, useLoudnessQueue, type PendingAnalysis } from './loudnessQueue'
 import { desktopSeparationHost, insideDesktopApp } from './separationHost'
@@ -90,8 +89,8 @@ export function needsRhythm(meta: AssetMeta): boolean {
 
 /**
  * O editor de uma faixa com a troca inteligente (ou com o Repetir trecho) abriu: os áudios dela (e da
- * próxima) vão para a frente da fila, no próximo passo (as regras continuam: só no modo edição, com tudo
- * em silêncio e só os áudios que a fila analisaria). Vale o pedido mais novo. Retorna a função que desfaz o pedido.
+ * próxima) vão para a frente da fila, no próximo passo (as regras continuam: só com tudo em silêncio e
+ * só os áudios que a fila analisaria). Vale o pedido mais novo. Retorna a função que desfaz o pedido.
  */
 export function prioritizeRhythm(assetIds: readonly string[]): () => void {
   const priority = [...assetIds]
@@ -141,8 +140,8 @@ function desktopModel(): BeatModelRunner | null {
 /**
  * Fila da análise das batidas (Emendar inteligente), no app de Windows: um áudio por vez, os das
  * faixas com a troca inteligente e os das faixas logo depois delas (o do editor aberto passa na
- * frente), depois que a fila de medição deixou o volume e a forma de onda prontos. Só roda no modo
- * edição, com tudo em silêncio, sem a separação de voz aberta e com a fila de medição parada: se algo
+ * frente), depois que a fila de medição deixou o volume e a forma de onda prontos. Só roda com tudo
+ * em silêncio, sem a separação de voz aberta e com a fila de medição parada: se algo
  * muda, a análise em curso é largada (o áudio volta para a fila) e a fila espera a calma voltar.
  * Nunca atrapalha o evento. Cada análise é marcada no banco antes de decodificar (trava contra
  * queda): o áudio que derruba o app duas vezes seguidas fica sem ritmo, e o que ficou sem medição
@@ -170,7 +169,6 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
 
   // Microfone aberto conta como som. A separação aberta e a medição do volume têm a vez.
   const busy = (): boolean =>
-    useUiStore.getState().mode !== 'edit' ||
     isSoundLive(AudioEngine.get()) ||
     useStemSeparation.getState().phase !== 'idle' ||
     useLoudnessQueue.getState().current !== null
@@ -190,7 +188,7 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
     }, delay)
   }
 
-  /** Algo começou (som, ao vivo, separação, medição) ou o evento foi trocado: larga o que estiver analisando. */
+  /** Algo começou (som, separação, medição) ou o evento foi trocado: larga o que estiver analisando. */
   const pause = (): void => {
     cancelTimer()
     job?.abort()
@@ -336,9 +334,6 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
   }
 
   const onActivity = (): void => (busy() ? pause() : schedule())
-  const offUi = useUiStore.subscribe((state, prev) => {
-    if (state.mode !== prev.mode) onActivity()
-  })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
     const micChanged = hasOpenInput(state.engine.inputs) !== hasOpenInput(prev.engine.inputs)
     if (micChanged || state.engine.activeCount !== prev.engine.activeCount) onActivity()
@@ -361,7 +356,6 @@ export function startRhythmQueue(options: Partial<RhythmQueueOptions> = {}): () 
   return () => {
     stopped = true
     pause()
-    offUi()
     offPlayback()
     offSeparation()
     offLoudness()

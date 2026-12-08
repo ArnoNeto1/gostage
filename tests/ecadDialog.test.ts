@@ -50,7 +50,7 @@ const project = (): Project =>
     pads: [{ id: 'p1', assetId: 'a3', songTitle: '', songAuthors: 'Fulano' }],
   }) as unknown as Project
 
-const line = (kind: 'cue' | 'pad', refId: string): EcadLine => ({ entryId: `e-${kind}-${refId}`, at: '', kind, refId, title: '', authors: '', live: true, checked: true })
+const line = (kind: 'cue' | 'pad', refId: string): EcadLine => ({ entryId: `e-${kind}-${refId}`, at: '', kind, refId, title: '', authors: '', checked: true })
 
 describe('editar título e autores volta para a faixa ou o efeito', () => {
   it('faixa e efeito pelo tipo e id', () => {

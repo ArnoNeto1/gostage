@@ -58,7 +58,7 @@ const MODES: ReadonlyArray<ChoiceOption<PadMode>> = [
   },
 ]
 
-/** Edição de um pad (só no modo edição). Mudanças valem na hora e são salvas sozinhas. */
+/** Edição de um pad. Mudanças valem na hora e são salvas sozinhas. */
 export function PadEditor() {
   const editingId = useUiStore((s) => s.editingPadId)
   const pad = useProjectStore((s) => (editingId ? s.project?.pads.find((p) => p.id === editingId) : undefined))

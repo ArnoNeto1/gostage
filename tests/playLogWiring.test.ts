@@ -7,7 +7,6 @@ import { createPad, createProject } from '../src/domain/defaults'
 import { DB_NAME, closeDb } from '../src/persistence/db'
 import { playLogWrites, readLog } from '../src/services/playLogStore'
 import { useProjectStore } from '../src/store/projectStore'
-import { useUiStore } from '../src/store/uiStore'
 
 const engine = AudioEngine.get()
 
@@ -24,7 +23,6 @@ describe('ligação do registro com o controle', () => {
   it('disparo aceito de efeito com a chave ligada entra no registro; sem chave ou recusado, não', async () => {
     const off = connectPlayLog()
     const accepted = vi.spyOn(engine, 'triggerPad').mockReturnValue('start')
-    useUiStore.setState({ mode: 'live' })
     controller.triggerPad(createPad('A', 0, { id: 'p-on', name: 'Hino', assetId: 'x', ecad: true, songTitle: 'Hino Nacional', songAuthors: 'Duque' }))
     controller.triggerPad(createPad('A', 1, { id: 'p-off', name: 'Sino', assetId: 'y', ecad: false }))
     accepted.mockReturnValue(false)
@@ -32,9 +30,8 @@ describe('ligação do registro com o controle', () => {
     await playLogWrites()
     const log = await readLog(projectId())
     expect(log).toHaveLength(1)
-    expect(log[0]).toMatchObject({ kind: 'pad', refId: 'p-on', title: 'Hino Nacional', authors: 'Duque', live: true })
+    expect(log[0]).toMatchObject({ kind: 'pad', refId: 'p-on', title: 'Hino Nacional', authors: 'Duque' })
     off()
-    useUiStore.setState({ mode: 'edit' })
   })
 
   it('efeito liga/desliga: a tecla que desliga não vira linha; no modo recomeçar cada disparo conta', async () => {

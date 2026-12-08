@@ -9,7 +9,6 @@ function setup(over: Partial<PlayLogDeps> = {}) {
   let nextTimer = 1
   const entries: PlayLogEntry[] = []
   const updates: { projectId: string; id: string; playedMs: number }[] = []
-  let live = false
   const cues: Record<string, { title: string; authors: string; regionSec: number | null; assetId?: string | null }> = {
     a: { title: 'Ave Maria', authors: 'Schubert', regionSec: 200, assetId: 'A1' },
   }
@@ -25,7 +24,6 @@ function setup(over: Partial<PlayLogDeps> = {}) {
       if (i >= 0) timers.splice(i, 1)
     },
     projectId: () => 'p1',
-    isLive: () => live,
     describeCue: (id) => cues[id] ?? null,
     sink: {
       append: (_p, entry) => void entries.push(entry),
@@ -48,7 +46,7 @@ function setup(over: Partial<PlayLogDeps> = {}) {
   }
   const ch = (status: string, id = 'c1', cueId = 'a', name = 'Faixa') => ({ id, cueId, name, status })
   const snap = (...channels: ReturnType<typeof ch>[]) => logger.observe({ channels: channels as never })
-  return { logger, advance, entries, updates, ch, snap, cues, setLive: (v: boolean) => (live = v), timers, jump: (ms: number) => void (t += ms) }
+  return { logger, advance, entries, updates, ch, snap, cues, timers, jump: (ms: number) => void (t += ms) }
 }
 
 describe('registro do que tocou', () => {
@@ -85,8 +83,8 @@ describe('registro do que tocou', () => {
       title: 'Ave Maria',
       authors: 'Schubert',
       playedMs: 10_000,
-      live: false,
     })
+    expect('live' in s.entries[0]).toBe(false)
     expect(new Date(s.entries[0].at).getTime()).toBe(1_000_000)
     expect(s.updates).toEqual([])
   })
@@ -191,15 +189,6 @@ describe('registro do que tocou', () => {
     expect(s.entries[0].authors).toBe('X')
   })
 
-  it('a foto é do momento da criação: ao vivo vale o modo daquela hora', () => {
-    const s = setup()
-    s.setLive(true)
-    s.snap(s.ch('playing'))
-    s.advance(10_000)
-    s.setLive(false)
-    expect(s.entries[0].live).toBe(true)
-  })
-
   it('sem evento aberto, nada é registrado', () => {
     const s = setup({ projectId: () => null })
     s.snap(s.ch('playing'))
@@ -209,12 +198,11 @@ describe('registro do que tocou', () => {
 
   it('efeito com chave ligada vira uma linha na hora; sem chave, nada', () => {
     const s = setup()
-    s.setLive(true)
     s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: '', songAuthors: '', ecad: false })
     expect(s.entries).toEqual([])
     s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: ' Hino ', songAuthors: 'Fulano', ecad: true })
     expect(s.entries).toHaveLength(1)
-    expect(s.entries[0]).toMatchObject({ kind: 'pad', refId: 'pd', title: 'Hino', authors: 'Fulano', playedMs: 0, live: true })
+    expect(s.entries[0]).toMatchObject({ kind: 'pad', refId: 'pd', title: 'Hino', authors: 'Fulano', playedMs: 0 })
     s.logger.padPlayed({ id: 'pd', name: 'Aplausos', assetId: null, songTitle: '', songAuthors: '', ecad: true })
     expect(s.entries[1].title).toBe('Aplausos')
   })

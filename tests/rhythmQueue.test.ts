@@ -20,7 +20,6 @@ import { HostSilentError } from '../src/services/separationHost'
 import { useStemSeparation } from '../src/services/stemSeparation'
 import { usePlaybackStore } from '../src/store/playbackStore'
 import { useProjectStore } from '../src/store/projectStore'
-import { useUiStore } from '../src/store/uiStore'
 import { cfg } from './fakeInputAudio'
 
 const engine = AudioEngine.get()
@@ -118,7 +117,6 @@ beforeEach(async () => {
   order = []
   setActive(0)
   vi.spyOn(engine, 'getActiveCount').mockImplementation(() => active)
-  useUiStore.setState({ mode: 'edit' })
   useLoudnessQueue.setState({ current: null, failed: {}, priority: null })
   useRhythmQueue.setState({ current: null, failed: {}, unavailable: null, priority: [] })
   useStemSeparation.setState({ phase: 'idle' })
@@ -229,7 +227,7 @@ describe('fila de ritmo: quando analisa', () => {
     await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
   })
 
-  it('com som tocando, microfone aberto ou no ao vivo, não começa; volta com o silêncio no modo edição', async () => {
+  it('com som tocando ou microfone aberto, não começa; volta com o silêncio', async () => {
     setActive(1)
     start()
     await sleep(40)
@@ -238,11 +236,7 @@ describe('fila de ritmo: quando analisa', () => {
     setMic(true)
     await sleep(40)
     expect(order).toEqual([])
-    useUiStore.setState({ mode: 'live' })
     setMic(false)
-    await sleep(40)
-    expect(order).toEqual([])
-    useUiStore.setState({ mode: 'edit' })
     await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
   })
 

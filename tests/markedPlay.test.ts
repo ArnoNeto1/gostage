@@ -79,7 +79,7 @@ describe('tocar juntas: a ação', () => {
     vi.spyOn(engine, 'armCue').mockImplementation(() => undefined)
     vi.spyOn(engine, 'notice').mockImplementation(() => undefined)
     useProjectStore.setState({ project: { ...createProject('Teste'), cues: roteiro() }, revision: 0 })
-    useUiStore.setState({ selectedCueId: 'a', mode: 'live', markedCueIds: [] })
+    useUiStore.setState({ selectedCueId: 'a', markedCueIds: [] })
   })
 
   afterEach(() => {

@@ -12,7 +12,7 @@ import { SwitchField } from '../common/fields'
 
 const [MIN_SECONDS, MAX_SECONDS] = LIMITS.autoFollow
 
-/** "Sequência do roteiro" (modo edição): um ajuste só de emenda para o roteiro inteiro. */
+/** "Sequência do roteiro": um ajuste só de emenda para o roteiro inteiro. */
 export function SequenceDialog() {
   const open = useUiStore((s) => s.dialog === 'sequence')
   return open ? <SequenceBody /> : null

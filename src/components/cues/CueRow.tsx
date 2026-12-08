@@ -85,15 +85,14 @@ interface CueRowProps {
   cue: Cue
   index: number
   selected: boolean
-  live: boolean
 }
 
 /**
  * Uma cue do roteiro. Parada, ocupa uma linha (nome, deixa, duração); tocando, ganha
  * contador regressivo, barra de progresso e os controles do disparo.
  */
-export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRowProps) {
-  const sortable = useSortable({ id: cue.id, disabled: live })
+export const CueRow = memo(function CueRow({ cue, index, selected }: CueRowProps) {
+  const sortable = useSortable({ id: cue.id })
   const channels = useCueChannels(cue.id)
   const channel = channels.length > 0 ? channels[channels.length - 1] : null
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
@@ -130,9 +129,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
       aria-current={selected ? 'step' : undefined}
       style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
       onClick={() => selectCue(cue.id)}
-      onDoubleClick={() => {
-        if (!live) useUiStore.getState().openEditor(cue.id)
-      }}
+      onDoubleClick={() => useUiStore.getState().openEditor(cue.id)}
       className={`group relative flex shrink-0 overflow-hidden rounded-lg border-2 ${frame} ${selected ? 'bg-select/10' : 'bg-panel-2'} ${
         sortable.isDragging ? 'z-10 opacity-90 shadow-2xl shadow-black/60' : ''
       }`}
@@ -140,19 +137,17 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
       <span aria-hidden className="w-2 shrink-0" style={{ backgroundColor: tag.color }} />
       <div className="flex min-w-0 flex-1 flex-col gap-2 py-2 pr-3 pl-1.5">
         <div className="flex items-center gap-2">
-          {!live && (
-            <button
-              type="button"
-              ref={sortable.setActivatorNodeRef}
-              {...sortable.attributes}
-              {...sortable.listeners}
-              onClick={keepRow}
-              aria-label={`Arrastar ${cue.name} para outra posição`}
-              className="cursor-grab touch-none rounded p-0.5 text-faint hover:text-ink active:cursor-grabbing"
-            >
-              <GripVertical size={18} aria-hidden />
-            </button>
-          )}
+          <button
+            type="button"
+            ref={sortable.setActivatorNodeRef}
+            {...sortable.attributes}
+            {...sortable.listeners}
+            onClick={keepRow}
+            aria-label={`Arrastar ${cue.name} para outra posição`}
+            className="cursor-grab touch-none rounded p-0.5 text-faint hover:text-ink active:cursor-grabbing"
+          >
+            <GripVertical size={18} aria-hidden />
+          </button>
           {/* Marcar para "Tocar juntas": não seleciona a linha nem abre o editor (o arraste é só da alça). */}
           <input
             type="checkbox"
@@ -176,7 +171,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
             {cue.note && <p className="mt-0.5 line-clamp-2 text-[15px] leading-snug text-[#f2d9a8]">{cue.note}</p>}
           </div>
 
-          {!channel && !live && <RowActions cue={cue} selected={selected} />}
+          {!channel && <RowActions cue={cue} selected={selected} />}
 
           <div className="flex w-[7.5rem] shrink-0 flex-col items-end">
             <span className={`flex items-center gap-1 text-sm font-semibold ${STATUS_CLASS[status]}`}>
@@ -201,7 +196,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, live }: CueRo
         </div>
 
         {channel && (
-          <ChannelControls channel={channel} live={live} fillRef={fillRef} elapsedRef={elapsedRef} total={region.length} />
+          <ChannelControls channel={channel} fillRef={fillRef} elapsedRef={elapsedRef} total={region.length} />
         )}
       </div>
     </li>
@@ -255,7 +250,7 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
   )
 }
 
-/** Modo edição, cue parada: tocar fora da sequência, editar, duplicar, excluir. */
+/** Cue parada: tocar fora da sequência, editar, duplicar, excluir. */
 function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
   const store = useProjectStore.getState
   return (
@@ -290,18 +285,17 @@ function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
 
 interface ChannelControlsProps {
   channel: ChannelInfo
-  live: boolean
   fillRef: RefObject<HTMLDivElement | null>
   elapsedRef: RefObject<HTMLSpanElement | null>
   total: number
 }
 
 /** Controles do disparo em andamento: pausar, fade, parar, loop e volume ao vivo. */
-function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelControlsProps) {
+function ChannelControls({ channel, fillRef, elapsedRef, total }: ChannelControlsProps) {
   const engine = AudioEngine.get()
   const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
-  // Clicar ou arrastar na barra pula ao soltar; no ao vivo, só com Alt (um clique perdido não pula a música).
-  const seek = useSeekDrag(channel.id, live)
+  // Clicar ou arrastar na barra pula ao soltar.
+  const seek = useSeekDrag(channel.id)
   const paused = channel.status === 'paused'
   const lower = lowerButton(channel)
 
@@ -311,8 +305,8 @@ function ChannelControls({ channel, live, fillRef, elapsedRef, total }: ChannelC
       <div
         {...seek.bind}
         tabIndex={-1}
-        title={live ? 'Alt + clique ou arraste para pular para este ponto' : 'Clique ou arraste para pular para este ponto'}
-        className={`relative -my-1.5 touch-none py-1.5 outline-none ${live ? '' : 'cursor-pointer'}`}
+        title="Clique ou arraste para pular para este ponto"
+        className="relative -my-1.5 cursor-pointer touch-none py-1.5 outline-none"
       >
         <div className="relative h-3 overflow-hidden rounded-full bg-base ring-1 ring-line">
           <div

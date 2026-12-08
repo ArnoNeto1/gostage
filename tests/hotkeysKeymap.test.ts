@@ -22,7 +22,6 @@ const context = (extra: Partial<HotkeyContext> = {}): HotkeyContext => ({
   focus: 'other',
   modalOpen: false,
   editorOpen: false,
-  live: false,
   duckMode: 'toggle',
   presenterRemote: false,
   ...extra,
@@ -131,7 +130,7 @@ describe('teclas do operador: o despachante usa o mapa', () => {
     const capturing = context({ capturing: true })
     expect(resolveKeyAction(press('Escape', { shiftKey: true }), capturing)).toBeNull()
     expect(resolveKeyAction(press('Space'), capturing)).toBeNull()
-    expect(resolveKeyAction(press('F5', { key: 'F5' }), { ...capturing, live: true })).toBeNull()
+    expect(resolveKeyAction(press('F5', { key: 'F5' }), { ...capturing, presenterRemote: true })).toBeNull()
   })
 })
 
@@ -145,7 +144,7 @@ describe('Parar tudo num campo de texto: só se a tecla dele não escreve nem ed
     expect(resolveKeyAction(shiftP, withPanic(bind('KeyP', { shift: true }), { focus: 'text', modalOpen: true, editorOpen: true }))).toBeNull()
     expect(resolveKeyAction(shiftP, withPanic(bind('KeyP', { shift: true })))).toBe('panic')
     expect(resolveKeyAction(shiftP, withPanic(bind('KeyP', { shift: true }), { modalOpen: true }))).toBe('panic')
-    expect(resolveKeyAction(shiftP, withPanic(bind('KeyP', { shift: true }), { live: true, focus: 'range' }))).toBe('panic')
+    expect(resolveKeyAction(shiftP, withPanic(bind('KeyP', { shift: true }), { focus: 'range' }))).toBe('panic')
 
     const backspace = press('Backspace', { key: 'Backspace' })
     expect(resolveKeyAction(backspace, withPanic(bind('Backspace'), { focus: 'text' }))).toBeNull()
@@ -209,7 +208,7 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     const others: string[] = []
     const off = installHotkeys(
       (action) => actions.push(action),
-      () => ({ modalOpen: true, editorOpen: false, live: false, duckMode: 'push', presenterRemote: false, capturing }),
+      () => ({ modalOpen: true, editorOpen: false, duckMode: 'push', presenterRemote: false, capturing }),
       (pressed) => captured.push(`${pressed.shiftKey ? 'Shift+' : ''}${pressed.code}`),
     )
     // Quem ouve depois dos atalhos (a janela que fecha com Esc, o botão focado) não recebe a tecla da troca.
@@ -243,7 +242,7 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     const actions: string[] = []
     const off = installHotkeys(
       (action) => actions.push(action),
-      () => ({ modalOpen: capturing, editorOpen: false, live: false, duckMode: 'push', presenterRemote: false, keymap, capturing }),
+      () => ({ modalOpen: capturing, editorOpen: false, duckMode: 'push', presenterRemote: false, keymap, capturing }),
       (pressed) => {
         // A janela de troca: G vira a tecla do Microfone.
         if (pressed.code !== 'KeyG') return
@@ -287,7 +286,7 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     let cancels = 0
     const off = installHotkeys(
       () => undefined,
-      () => ({ modalOpen: true, editorOpen: false, live: false, duckMode: 'toggle', presenterRemote: false, capturing: true }),
+      () => ({ modalOpen: true, editorOpen: false, duckMode: 'toggle', presenterRemote: false, capturing: true }),
       () => undefined,
       () => cancels++,
     )
@@ -307,7 +306,7 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     const actions: string[] = []
     const off = installHotkeys(
       (action) => actions.push(action),
-      () => ({ modalOpen: false, editorOpen: false, live: true, duckMode: 'toggle', presenterRemote: false, keymap }),
+      () => ({ modalOpen: false, editorOpen: false, duckMode: 'toggle', presenterRemote: false, keymap }),
     )
     // O efeito focado ouve a tecla depois dos atalhos (o React fica embaixo da janela) e toca com Enter.
     const focusedPad: string[] = []
@@ -334,7 +333,7 @@ describe('installHotkeys: trocando a tecla de um atalho', () => {
     const actions: string[] = []
     const off = installHotkeys(
       (action) => actions.push(action),
-      () => ({ modalOpen: false, editorOpen: false, live: false, duckMode: 'toggle', presenterRemote: false, keymap, capturing }),
+      () => ({ modalOpen: false, editorOpen: false, duckMode: 'toggle', presenterRemote: false, keymap, capturing }),
       () => {
         capturing = false
       },

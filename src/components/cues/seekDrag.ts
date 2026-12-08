@@ -12,8 +12,3 @@ export function seekTarget(fraction: number, timing: Pick<ChannelTiming, 'region
   const clamped = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0
   return timing.regionStart + clamped * timing.length
 }
-
-/** Só o botão principal começa a buscar; no ao vivo, só com Alt (um clique perdido não pula a música). */
-export function canStartSeek(live: boolean, altKey: boolean, button: number): boolean {
-  return button === 0 && (!live || altKey)
-}

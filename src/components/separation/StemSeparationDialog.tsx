@@ -18,7 +18,7 @@ const secondaryButton = 'h-10 rounded-md border border-line px-5 font-semibold t
 
 /**
  * Separação de voz: a confirmação e os erros são janelas; enquanto separa, um painel no canto que
- * não bloqueia nada — o operador pode tocar ou entrar no ao vivo a qualquer momento (e isso
+ * não bloqueia nada — o operador pode tocar a qualquer momento (e isso
  * cancela a separação na hora: o show vem antes).
  */
 export function StemSeparationDialog() {
@@ -101,7 +101,7 @@ function Confirm({ name, emends }: { name: string; emends: boolean }) {
       )}
       <p className="text-sm text-dim">
         Leva alguns minutos (uma música de 4 min leva de 1 a 5 min, conforme o computador) e usa bastante o
-        processador. Só roda no modo edição, com tudo em silêncio: tocar algo ou entrar no ao vivo cancela na hora.
+        processador. Só roda com tudo em silêncio: tocar algo cancela na hora.
       </p>
     </div>
   )
@@ -133,7 +133,7 @@ function ProgressPanel({ state }: { state: SeparationState }) {
         Separando voz e instrumental
       </h2>
       <p className="text-sm">
-        {quoted(state.cueName)}. Tocar algo ou entrar no ao vivo cancela a separação.
+        {quoted(state.cueName)}. Tocar algo cancela a separação.
       </p>
       <div
         role="progressbar"

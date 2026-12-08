@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canStartSeek, seekFraction, seekTarget } from '../src/components/cues/seekDrag'
+import { seekFraction, seekTarget } from '../src/components/cues/seekDrag'
 
 describe('arrastar na barra da faixa: ponto do ponteiro → fração da barra', () => {
   it('converte a posição do ponteiro na fração da barra', () => {
@@ -32,20 +32,5 @@ describe('arrastar na barra da faixa: fração → ponto da música', () => {
   it('não dá ponto quando a duração do trecho é desconhecida ou zero', () => {
     expect(seekTarget(0.5, { regionStart: 0, length: Number.POSITIVE_INFINITY })).toBeNull()
     expect(seekTarget(0.5, { regionStart: 0, length: 0 })).toBeNull()
-  })
-})
-
-describe('arrastar na barra da faixa: quando pode começar', () => {
-  it('no modo edição, o botão principal começa', () => {
-    expect(canStartSeek(false, false, 0)).toBe(true)
-  })
-
-  it('no ao vivo, só com Alt (a mesma proteção do clique)', () => {
-    expect(canStartSeek(true, false, 0)).toBe(false)
-    expect(canStartSeek(true, true, 0)).toBe(true)
-  })
-
-  it('outro botão do mouse não começa', () => {
-    expect(canStartSeek(false, false, 2)).toBe(false)
   })
 })

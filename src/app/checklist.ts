@@ -242,7 +242,7 @@ function levelingItem({ levelMusic, cues }: ChecklistInput): CheckItem {
       ...base,
       tone: 'warn',
       text: `${count(waiting, 'faixa toca', 'faixas tocam')} sem ajuste até a medição terminar.`,
-      detail: 'A medição corre sozinha no modo edição, com tudo em silêncio.',
+      detail: 'A medição corre sozinha com tudo em silêncio.',
     }
   }
   return { ...base, tone: 'ok', text: 'Todas as faixas estão medidas e niveladas.' }
@@ -268,7 +268,7 @@ function smartFollowItem({ cues, storage }: ChecklistInput): CheckItem | null {
       ...base,
       tone: 'warn',
       text: `${one ? '1 troca inteligente ainda sem análise' : `${pending.length} trocas inteligentes ainda sem análise`}: ${listNames(pending.map((cue) => cue.name))}. Até lá, ${one ? 'usa' : 'usam'} a emenda comum.`,
-      detail: 'A análise corre sozinha no modo edição, com tudo em silêncio.',
+      detail: 'A análise corre sozinha com tudo em silêncio.',
     }
   }
   return {

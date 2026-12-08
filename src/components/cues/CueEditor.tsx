@@ -54,7 +54,7 @@ const TRANSITIONS: ReadonlyArray<ChoiceOption<TransitionMode>> = [
   },
 ]
 
-/** Edição rápida de uma cue (só no modo edição). As mudanças valem na hora e são salvas sozinhas. */
+/** Edição rápida de uma cue. As mudanças valem na hora e são salvas sozinhas. */
 export function CueEditor() {
   const editingId = useUiStore((s) => s.editingCueId)
   const cue = useProjectStore((s) => (editingId ? s.project?.cues.find((c) => c.id === editingId) : undefined))

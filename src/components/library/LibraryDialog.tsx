@@ -21,7 +21,7 @@ const LISTEN = `${rowButton} border-line bg-panel text-ink hover:border-line-str
 const STOP = `${rowButton} border-stop/50 bg-stop/10 text-stop hover:bg-stop/20`
 const USE = `${rowButton} border-select/70 bg-select/20 text-ink hover:bg-select/30`
 
-/** Biblioteca de efeitos (só no modo edição): sons prontos com prévia e "Usar". */
+/** Biblioteca de efeitos: sons prontos com prévia e "Usar". */
 export function LibraryDialog() {
   const target = useUiStore((s) => s.library)
   // Outro destino é outra janela: o "Usar" que a anterior ainda gravava fica abandonado.
@@ -50,9 +50,9 @@ function LibraryWindow({ target }: { target: LibraryTarget }) {
   const abortRef = useRef<AbortController | null>(null)
   const where = target.kind === 'pad' ? `no efeito ${target.bank}${padHotkey(target.slot)}` : 'no fim do roteiro'
 
-  // Ao fechar (Usar, Fechar, Esc, modo ao vivo): para a prévia e solta a memória dos sons gerados.
+  // Ao fechar (Usar, Fechar, Esc): para a prévia e solta a memória dos sons gerados.
   useEffect(() => releaseLibrary, [])
-  // Fechou (Esc, X, Fechar, ao vivo, outra janela) no meio de um "Usar": ele desiste sem pôr o som.
+  // Fechou (Esc, X, Fechar, outra janela) no meio de um "Usar": ele desiste sem pôr o som.
   useEffect(() => {
     const controller = new AbortController()
     abortRef.current = controller

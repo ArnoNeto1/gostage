@@ -12,12 +12,11 @@ import { ChecklistButton } from '../checklist/ChecklistDialog'
 import { IconButton } from '../common/buttons'
 import { GoButton } from '../cues/GoButton'
 import { MarkedBar } from '../cues/MarkedBar'
-import { ModeSwitch } from './ModeSwitch'
 import { SettingsPopover } from './SettingsPopover'
 import { TransportControls } from './TransportControls'
 import { VuMeter } from './VuMeter'
 
-/** Barra de controle master: evento, estado, master, VU e relógio em cima; modo, TOCAR e emergências embaixo. */
+/** Barra de controle master: evento, estado, master, VU e relógio em cima; TOCAR e emergências embaixo. */
 export function MasterHeader() {
   return (
     <header className="shrink-0 border-b border-line bg-panel">
@@ -36,10 +35,9 @@ export function MasterHeader() {
         <Clock />
         <SettingsPopover />
       </div>
-      {/* Os botões do ao vivo numa fileira: TOCAR (e o Tocar juntas) junto dos de emergência, a pedido do usuário.
-          Cabe numa linha a partir de ~1536 px; abaixo disso, os de emergência passam para uma 2ª fileira inteiros. */}
+      {/* Os botões de tocar numa fileira: TOCAR (e o Tocar juntas) junto dos de emergência, a pedido do usuário.
+          Cabe numa linha a partir de ~1300 px; abaixo disso, os de emergência passam para uma 2ª fileira inteiros. */}
       <div className="flex flex-wrap items-center gap-2 px-4 pt-2 pb-3">
-        <ModeSwitch />
         <div className="flex min-w-[28rem] flex-1 items-stretch gap-2">
           <GoButton />
           <MarkedBar />
@@ -58,8 +56,6 @@ export function MasterHeader() {
 }
 
 function EventsButton() {
-  const live = useUiStore((s) => s.mode === 'live')
-  if (live) return null
   return (
     <IconButton label="Eventos: abrir, criar, exportar e importar" onClick={() => useUiStore.getState().openDialog('events')}>
       <FolderOpen size={18} aria-hidden />
@@ -70,8 +66,6 @@ function EventsButton() {
 function EventName() {
   const name = useProjectStore((s) => s.project?.name ?? '')
   const rename = useProjectStore((s) => s.renameProject)
-  const live = useUiStore((s) => s.mode === 'live')
-  if (live) return <span className="truncate font-display text-xl font-medium text-dim">{name}</span>
   return (
     <input
       aria-label="Nome do evento"
@@ -252,8 +246,7 @@ function StatusStrip() {
 /** Cópia automática ligada mas falhando ou sem permissão: aviso discreto que abre a seção dela em Eventos. */
 function AutoBackupStatus() {
   const problem = useAutoBackup((s) => autoCopyProblem(s.access, s.error))
-  const live = useUiStore((s) => s.mode === 'live')
-  if (!problem || live) return null
+  if (!problem) return null
   return (
     <Status
       tone="warn"

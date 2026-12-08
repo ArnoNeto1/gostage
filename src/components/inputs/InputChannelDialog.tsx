@@ -17,7 +17,7 @@ const LATENCY_HINT = 'O som passa pelo computador e chega às caixas uns 20 a 50
 
 const close = (): void => useUiStore.getState().closeDialog()
 
-/** Janela do canal de entrada: nova entrada, renomear/remover (modo edição) ou trocar o aparelho. */
+/** Janela do canal de entrada: nova entrada, renomear/remover ou trocar o aparelho. */
 export function InputChannelDialog() {
   const open = useUiStore((s) => s.dialog === 'input')
   const target = useUiStore((s) => s.inputDialog)

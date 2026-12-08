@@ -1,5 +1,5 @@
 import type { DuckMode } from '../domain/types'
-import type { DialogId, LibraryTarget, OperationMode } from '../store/uiStore'
+import type { DialogId, LibraryTarget } from '../store/uiStore'
 import { DEFAULT_KEYMAP, findShortcut, type KeyMap, type ShortcutId } from './keymap'
 import { letterOf, worksWhileTyping } from './keyRules'
 
@@ -68,8 +68,6 @@ export interface HotkeyContext {
   modalOpen: boolean
   /** A janela aberta é o editor de uma faixa ou de um efeito: lá Desfazer/Refazer também valem. */
   editorOpen: boolean
-  /** Modo ao vivo: nada muda o roteiro, então Desfazer/Refazer não agem. */
-  live: boolean
   duckMode: DuckMode
   /** Passador de slides ligado nesta máquina: as teclas dele (PageDown e PageUp no padrão) tocam e voltam. */
   presenterRemote: boolean
@@ -81,7 +79,6 @@ export interface HotkeyContext {
 
 /** O que os atalhos olham na tela (o estado da interface, em `useUiStore`). */
 export interface HotkeyScreen {
-  mode: OperationMode
   editingCueId: string | null
   editingPadId: string | null
   dialog: DialogId | null
@@ -102,7 +99,6 @@ export function hotkeyContext(screen: HotkeyScreen, duckMode: DuckMode): Omit<Ho
   return {
     modalOpen: editing || other,
     editorOpen: editing && !other,
-    live: screen.mode === 'live',
     duckMode,
     presenterRemote: screen.presenterRemote,
   }
@@ -127,9 +123,8 @@ export function captureActive(capturing: ShortcutId | null, dialog: DialogId | n
  *   a ação dela, se o Shift + tecla não for de outra (`findShortcut`). AltGr (Ctrl+Alt) nunca é atalho, menos o
  *   Parar tudo numa tecla que não escreve (AltGr + Shift + Esc para tudo, como sempre); as outras teclas com
  *   Ctrl/Alt/Cmd que não são do operador ficam com o navegador (Ctrl+F, Ctrl+D...).
- * - Teclas fixas, fora do mapa: Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac), só no
- *   modo edição; num campo de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de
- *   faixa/efeito os deixa valer (é onde a maioria das edições acontece, e os sliders de lá não têm
+ * - Teclas fixas, fora do mapa: Desfazer (Ctrl+Z) e Refazer (Ctrl+Y ou Ctrl+Shift+Z; Cmd no Mac); num
+ *   campo de texto fica o Ctrl+Z do próprio campo; das janelas, só o editor de faixa/efeito os deixa valer (é onde a maioria das edições acontece, e os sliders de lá não têm
  *   desfazer próprio). Imprimir (Ctrl+P). O guia (F1 ou ?).
  * - Passador de slides (PageDown/PageUp no padrão) só age com a opção ligada; desligada, a tecla fica com
  *   o navegador.
@@ -137,8 +132,8 @@ export function captureActive(capturing: ShortcutId | null, dialog: DialogId | n
  *   passador (o clique do passador nunca mexe num volume por engano).
  * - O teclado numérico toca os 10 primeiros efeitos, menos a tecla Num que o operador deu a outra ação.
  * - Recarregar a página (F5, Shift+F5, Ctrl+R, Ctrl+Shift+R, Cmd+R e a tecla de recarregar): com o
- *   passador ligado ou no ao vivo, a tecla é só engolida ('swallow'), com qualquer foco e janela. No
- *   modo edição sem passador, fica com o navegador.
+ *   passador ligado, a tecla é só engolida ('swallow'), com qualquer foco e janela. Sem passador, fica
+ *   com o navegador.
  */
 export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction | null {
   const keymap = ctx.keymap ?? DEFAULT_KEYMAP
@@ -150,10 +145,10 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
   }
   if (ctx.capturing) return null
   // O botão de apresentação dos passadores comuns (Logitech R400/R500 e genéricos) manda F5 ou
-  // Shift+F5. Recarregar desliga o motor; no ao vivo, o "Recarregar o site?" do navegador congela a
-  // página, e com ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla. Nunca é
-  // outro atalho (nem o Parar tudo com Ctrl junto).
-  if (isReloadKey(e)) return ctx.presenterRemote || ctx.live ? 'swallow' : null
+  // Shift+F5. Recarregar desliga o motor, e o "Recarregar o site?" do navegador congela a página, e com
+  // ela o relógio do motor (cortes de fim, emendas). Vale até segurando a tecla. Nunca é outro atalho
+  // (nem o Parar tudo com Ctrl junto).
+  if (isReloadKey(e)) return ctx.presenterRemote ? 'swallow' : null
   // Ctrl+Alt é o AltGr do Windows (caracteres especiais): nunca é Desfazer/Refazer.
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const letter = letterOf(e)
@@ -162,7 +157,7 @@ export function resolveKeyAction(e: KeyEventLike, ctx: HotkeyContext): KeyAction
     // que espera o silêncio. Vale com qualquer foco e janela (o controlador decide se abre).
     if (letter === 'p') return 'print'
     if (letter === 'z' || letter === 'y') {
-      if (ctx.live || ctx.focus === 'text' || e.repeat || (ctx.modalOpen && !ctx.editorOpen)) return null
+      if (ctx.focus === 'text' || e.repeat || (ctx.modalOpen && !ctx.editorOpen)) return null
       return letter === 'z' && !e.shiftKey ? 'undo' : 'redo'
     }
   }

@@ -78,7 +78,7 @@ const defaultDeps = (): SeparationDeps => ({
   hostTimeoutMs: HOST_TIMEOUT_MS,
 })
 
-/** Parada pelo operador (`reason` = null) ou pela regra (som, ao vivo, evento trocado). */
+/** Parada pelo operador (`reason` = null) ou pela regra (som, evento trocado). */
 class SeparationCanceled extends Error {
   readonly reason: string | null
 
@@ -108,7 +108,6 @@ function blockFor(cue: Cue | undefined, host: SeparationHost | null): string | n
   return separationBlock({
     desktop: host !== null || insideDesktopApp(),
     sharedBuffers: host !== null,
-    mode: useUiStore.getState().mode,
     playing: AudioEngine.get().getActiveCount() > 0,
     running: job !== null,
     hasAudio: meta !== undefined,
@@ -144,9 +143,8 @@ export function cancelSeparation(reason: string | null = null): void {
 
 /**
  * "Separar": decodifica o áudio da faixa a 44,1 kHz, entrega ao app, acompanha o progresso e cria as
- * duas faixas novas logo depois da original (um passo de Desfazer). Só no modo edição, com tudo em
- * silêncio: entrar no ao vivo, tocar algo ou trocar de evento cancela na hora. Erros viram uma frase
- * na janela; nada trava.
+ * duas faixas novas logo depois da original (um passo de Desfazer). Só com tudo em silêncio: tocar
+ * algo ou trocar de evento cancela na hora. Erros viram uma frase na janela; nada trava.
  */
 export async function startSeparation(overrides: Partial<SeparationDeps> = {}): Promise<void> {
   const state = useStemSeparation.getState()
@@ -340,15 +338,11 @@ function describe(err: unknown): string {
   return `A separação falhou: ${err instanceof Error ? err.message : String(err)}`
 }
 
-/** Som começou, o ao vivo entrou ou o evento foi trocado: a separação para na hora. */
+/** Som começou ou o evento foi trocado: a separação para na hora. */
 function watchActivity(stop: (reason: string) => void): () => void {
   const check = (): void => {
-    if (useUiStore.getState().mode !== 'edit') stop('o modo ao vivo entrou')
-    else if (AudioEngine.get().getActiveCount() > 0) stop('começou a tocar um som')
+    if (AudioEngine.get().getActiveCount() > 0) stop('começou a tocar um som')
   }
-  const offUi = useUiStore.subscribe((state, prev) => {
-    if (state.mode !== prev.mode) check()
-  })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
     if (state.engine.activeCount !== prev.engine.activeCount) check()
   })
@@ -356,7 +350,6 @@ function watchActivity(stop: (reason: string) => void): () => void {
     if (state.project?.id !== prev.project?.id) stop('o evento foi trocado')
   })
   return () => {
-    offUi()
     offPlayback()
     offProject()
   }

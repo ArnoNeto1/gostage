@@ -56,8 +56,8 @@ function RowButton({ tone, onClick, children }: { tone: Tone; onClick: () => voi
   )
 }
 
-/** Uma entrada: nome, medidor, fader com %, Cortar e (modo edição) o lápis. Caída, mostra o motivo e como religar. */
-export function InputChannelRow({ channel, editing }: { channel: InputChannelState; editing: boolean }) {
+/** Uma entrada: nome, medidor, fader com %, Cortar e o lápis. Caída, mostra o motivo e como religar. */
+export function InputChannelRow({ channel }: { channel: InputChannelState }) {
   const problem = channel.connection === 'desconectado' || channel.connection === 'erro'
   const monoPick = channel.channel === 1 && channel.deviceChannels === 1
   const cutLabel = channel.cut ? `Soltar ${channel.name}` : `Cortar ${channel.name}`
@@ -98,17 +98,15 @@ export function InputChannelRow({ channel, editing }: { channel: InputChannelSta
         >
           {channel.cut ? 'Cortado' : 'Cortar'}
         </button>
-        {editing && (
-          <button
-            type="button"
-            aria-label={`Editar ${channel.name}`}
-            title={`Editar ${channel.name}`}
-            onClick={() => useUiStore.getState().openInputDialog({ kind: 'edit', channelId: channel.id })}
-            className={`flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md border transition-colors ${TONE.neutral}`}
-          >
-            <Pencil size={14} aria-hidden />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={`Editar ${channel.name}`}
+          title={`Editar ${channel.name}`}
+          onClick={() => useUiStore.getState().openInputDialog({ kind: 'edit', channelId: channel.id })}
+          className={`flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-md border transition-colors ${TONE.neutral}`}
+        >
+          <Pencil size={14} aria-hidden />
+        </button>
       </div>
       {problem && (
         <div className="flex items-center gap-1.5 pb-1">

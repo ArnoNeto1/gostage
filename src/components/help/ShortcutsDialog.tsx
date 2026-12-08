@@ -17,7 +17,6 @@ import { KeyCaps } from './KeyCaps'
 export function ShortcutsDialog() {
   const open = useUiStore((s) => s.dialog === 'shortcuts')
   const close = useUiStore((s) => s.closeDialog)
-  const live = useUiStore((s) => s.mode === 'live')
   const settings = useProjectStore((s) => s.project?.settings) ?? DEFAULT_SETTINGS
   const presenterRemote = useUiStore((s) => s.presenterRemote)
   const map = useKeymapStore((s) => s.map)
@@ -36,13 +35,9 @@ export function ShortcutsDialog() {
       footer={
         <>
           <p className="text-sm text-faint">F1 ou ? abre este guia.</p>
-          {live ? (
-            <p className="text-sm text-dim">Para trocar as teclas, volte ao modo edição.</p>
-          ) : (
-            <TextButton icon={<Keyboard size={15} aria-hidden />} onClick={() => useUiStore.getState().openDialog('keys')}>
-              Trocar teclas
-            </TextButton>
-          )}
+          <TextButton icon={<Keyboard size={15} aria-hidden />} onClick={() => useUiStore.getState().openDialog('keys')}>
+            Trocar teclas
+          </TextButton>
         </>
       }
     >
@@ -80,8 +75,8 @@ export function ShortcutsDialog() {
           <Row keys={['Mouse']}>O efeito toca ao apertar o botão, sem esperar soltar</Row>
         </Group>
         <Group title="Teclas fixas">
-          <Row keys={['Ctrl', 'Z']}>Desfazer (só no modo edição): volta a última mudança no roteiro, nos efeitos, no nome ou nos ajustes do evento</Row>
-          <Row keys={['Ctrl', 'Y']}>Refazer o que foi desfeito, só no modo edição (também Ctrl + Shift + Z)</Row>
+          <Row keys={['Ctrl', 'Z']}>Desfazer: volta a última mudança no roteiro, nos efeitos, no nome ou nos ajustes do evento</Row>
+          <Row keys={['Ctrl', 'Y']}>Refazer o que foi desfeito (também Ctrl + Shift + Z)</Row>
           <Row keys={['Ctrl', 'P']}>Imprimir roteiro (a folha com as faixas e os efeitos)</Row>
           <Row keys={['F1']}>Este guia (também ?)</Row>
         </Group>
@@ -93,12 +88,7 @@ export function ShortcutsDialog() {
           <li>Segurar uma tecla não toca de novo.</li>
           <li>Dois toques no Tocar em menos de {doubleTap} s tocam uma faixa só.</li>
           <li>{escapeNote(map)}</li>
-          <li>Com o passador ligado ou ao vivo, F5 e Ctrl+R não recarregam a página (o botão de apresentação do passador manda F5).</li>
-          <li>
-            Ao vivo, a edição fica travada, Desfazer e Refazer também. Para voltar a editar, segure o botão &quot;Segure para
-            editar&quot; por 1 s.
-          </li>
-          <li>Ao vivo, mudar a posição de uma faixa que está tocando exige Alt + clique na barra.</li>
+          <li>Com o passador ligado, F5 e Ctrl+R não recarregam a página (o botão de apresentação do passador manda F5).</li>
           <li>{modifierNote(map)}</li>
           <li>O volume Geral não entra no Desfazer: é ajuste da hora, não edição do evento.</li>
         </ul>

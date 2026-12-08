@@ -96,7 +96,7 @@ beforeEach(async () => {
   order = []
   setActive(0)
   vi.spyOn(engine, 'getActiveCount').mockImplementation(() => active)
-  useUiStore.setState({ mode: 'edit', toasts: [] })
+  useUiStore.setState({ toasts: [] })
   usePlaybackStore.setState({ played: {} })
   useLoudnessQueue.setState({ current: null, failed: {}, priority: null })
   const project = createProject('Formatura')
@@ -129,16 +129,12 @@ describe('fila de medição do volume', () => {
     expect(useProjectStore.getState().assets.pad.loudness).toBeNull()
   })
 
-  it('com som tocando ou no ao vivo, não começa; retoma quando volta o silêncio no modo edição', async () => {
+  it('com som tocando, não começa; retoma quando volta o silêncio', async () => {
     setActive(1)
     start()
     await sleep(40)
     expect(order).toEqual([])
-    useUiStore.setState({ mode: 'live' })
     setActive(0)
-    await sleep(40)
-    expect(order).toEqual([])
-    useUiStore.setState({ mode: 'edit' })
     await vi.waitFor(() => expect(order).toEqual(['a1', 'a2']))
   })
 

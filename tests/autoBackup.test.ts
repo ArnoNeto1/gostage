@@ -92,7 +92,7 @@ const storedLog = async (): Promise<Record<string, unknown>> => ((await getKv('b
 beforeEach(() => {
   setActive(0)
   vi.spyOn(engine, 'getActiveCount').mockImplementation(() => active)
-  useUiStore.setState({ mode: 'edit', toasts: [], dialog: null })
+  useUiStore.setState({ toasts: [], dialog: null })
   useAutoBackup.setState({ log: {}, error: null, reveal: false })
   folder = new FakeFolder()
   saved = []
@@ -111,7 +111,7 @@ afterEach(async () => {
 })
 
 describe('cópia automática (serviço)', () => {
-  it('copia sozinha depois da mudança (2 min no app), no modo edição e em silêncio, e registra no kv', async () => {
+  it('copia sozinha depois da mudança (2 min no app), em silêncio, e registra no kv', async () => {
     const project = await openEvent()
     start()
     // Evento nunca copiado: entra na fila.
@@ -129,16 +129,10 @@ describe('cópia automática (serviço)', () => {
     expect(await cueNames(renamed)).toEqual(['Entrada'])
   })
 
-  it('no ao vivo e com som tocando não copia; volta o silêncio no modo edição, copia', async () => {
+  it('com som tocando não copia; volta o silêncio, copia', async () => {
     await openEvent()
-    useUiStore.setState({ mode: 'live' })
-    start()
-    await sleep(120)
-    expect(folder.names()).toEqual([])
-    expect(useAutoBackup.getState().blocked).toBe('live')
-
     setActive(1)
-    useUiStore.setState({ mode: 'edit' })
+    start()
     await sleep(80)
     expect(folder.names()).toEqual([])
     expect(useAutoBackup.getState().blocked).toBe('playing')

@@ -138,7 +138,7 @@ beforeEach(() => {
   imported = []
   setActive(0)
   vi.spyOn(engine, 'getActiveCount').mockImplementation(() => active)
-  useUiStore.setState({ mode: 'edit', toasts: [], editingCueId: 'c1' })
+  useUiStore.setState({ toasts: [], editingCueId: 'c1' })
   useStemSeparation.setState({ phase: 'idle', cueId: null, cueName: '', done: 0, total: 0, startedAt: null, error: null })
   const project = createProject('Formatura')
   original = createCue({
@@ -303,32 +303,20 @@ describe('separação de voz: gravação em fatias', () => {
 })
 
 describe('separação de voz: quando pode e quando cancela', () => {
-  it('entrar no ao vivo no meio cancela: avisa o app, solta o buffer e não cria nada', async () => {
+  it('começar a tocar cancela na hora (a CPU fica para o som): avisa o app, solta o buffer e não cria nada', async () => {
     fakeApp({ hold: true })
     openSeparation('c1')
     const run = startSeparation(deps())
     await vi.waitFor(() => expect(useStemSeparation.getState().phase).toBe('separating'))
     expect(isSeparating()).toBe(true)
-    useUiStore.getState().setMode('live')
+    setActive(1)
     await run
     expect(useStemSeparation.getState().phase).toBe('idle')
     expect(sentTypes().at(-1)).toBe('stagecue:separate:cancel')
     expect(host.released).toHaveLength(1)
-    expect(useUiStore.getState().toasts[0]).toMatchObject({ level: 'warning', message: 'Separação cancelada: o modo ao vivo entrou.' })
+    expect(useUiStore.getState().toasts[0]).toMatchObject({ level: 'warning', message: 'Separação cancelada: começou a tocar um som.' })
     expect(names()).toEqual(['Hino', 'Encerramento'])
     expect(imported).toHaveLength(0)
-  })
-
-  it('começar a tocar cancela na hora (a CPU fica para o som)', async () => {
-    fakeApp({ hold: true })
-    openSeparation('c1')
-    const run = startSeparation(deps())
-    await vi.waitFor(() => expect(useStemSeparation.getState().phase).toBe('separating'))
-    setActive(1)
-    await run
-    expect(sentTypes().at(-1)).toBe('stagecue:separate:cancel')
-    expect(useUiStore.getState().toasts[0]?.message).toBe('Separação cancelada: começou a tocar um som.')
-    expect(names()).toEqual(['Hino', 'Encerramento'])
   })
 
   it('Cancelar do operador: volta ao normal, sem aviso', async () => {
@@ -449,7 +437,7 @@ describe('separação de voz: pico dos áudios separados', () => {
 describe('separação de voz: pausa entre as fatias', () => {
   it('cancelado: rejeita com o motivo do cancelamento', async () => {
     const controller = new AbortController()
-    const reason = new Error('o modo ao vivo entrou')
+    const reason = new Error('começou a tocar um som')
     controller.abort(reason)
     await expect(slicePacer(controller.signal)()).rejects.toBe(reason)
   })

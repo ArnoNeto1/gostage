@@ -32,7 +32,7 @@ internal sealed class MainForm : Form
         "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "undo", "redo", "emoji",
     };
 
-    private sealed record CloseState(bool Playing, bool Live, bool Separating);
+    private sealed record CloseState(bool Playing, bool Separating);
 
     private readonly SeparationBridge _separation;
     private readonly BeatBridge _beats;
@@ -192,7 +192,7 @@ internal sealed class MainForm : Form
             }
             // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
             if (type != "stagecue:close-state") return;
-            _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "live"), IsTrue(root, "separating")));
+            _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "separating")));
         }
         catch (JsonException)
         {
@@ -238,8 +238,8 @@ internal sealed class MainForm : Form
     }
 
     /// <summary>
-    /// Fechar a janela: a página grava o que estiver pendente e diz se há som tocando, modo ao vivo ou
-    /// separação de voz em andamento; nesses casos o operador confirma antes. Sem resposta em 3 s
+    /// Fechar a janela: a página grava o que estiver pendente e diz se há som tocando ou separação de
+    /// voz em andamento; nesses casos o operador confirma antes. Sem resposta em 3 s
     /// (página travada), fecha — mas uma separação rodando aqui ainda pede confirmação.
     /// </summary>
     protected override async void OnFormClosing(FormClosingEventArgs e)
@@ -260,13 +260,11 @@ internal sealed class MainForm : Form
         var state = finished == answer.Task ? await answer.Task : null;
 
         var separating = _separation.Busy || state?.Separating == true;
-        if ((state is not null && (state.Playing || state.Live)) || separating)
+        if (state?.Playing == true || separating)
         {
             var text = state?.Playing == true
                 ? "Tem som tocando. Fechar o GoStage agora corta o som.\n\nFechar mesmo assim?"
-                : state?.Live == true
-                    ? "O GoStage está no modo ao vivo.\n\nFechar mesmo assim?"
-                    : "A separação de voz está em andamento. Fechar agora cancela a separação.\n\nFechar mesmo assim?";
+                : "A separação de voz está em andamento. Fechar agora cancela a separação.\n\nFechar mesmo assim?";
             var choice = MessageBox.Show(this, text, "GoStage", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2);
             if (choice != DialogResult.Yes) return;

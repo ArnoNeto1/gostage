@@ -88,7 +88,7 @@ beforeEach(() => {
     assets: { x: meta('x', 120), y: meta('y', 120) },
     revision: 0,
   })
-  useUiStore.setState({ selectedCueId: 'b', mode: 'live' })
+  useUiStore.setState({ selectedCueId: 'b' })
   setChannels([])
   useSmartFollow.setState({ plans: {} })
   stop = startSmartFollowSync()

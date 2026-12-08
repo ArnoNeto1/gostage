@@ -65,7 +65,7 @@ export function needsAnalysis(meta: AssetMeta): boolean {
 
 /**
  * O editor de uma faixa abriu sem a forma de onda: o áudio dela vai para a frente da fila, no próximo
- * passo (as regras continuam: só no modo edição, com tudo em silêncio e depois de 2 s de calma; se
+ * passo (as regras continuam: só com tudo em silêncio e depois de 2 s de calma; se
  * ele precisa de análise, a fila não está parada). Retorna a função que desfaz o pedido.
  */
 export function prioritizeAnalysis(assetId: string): () => void {
@@ -111,8 +111,8 @@ const markFailed = (id: string): void => useLoudnessQueue.setState((s) => ({ fai
  * Fila de análise dos áudios do roteiro: numa decodificação só, mede o volume ("Nivelar o volume das
  * músicas") e calcula a forma de onda do editor. Um áudio por vez, na ordem do roteiro (o do editor
  * aberto passa na frente): os recém-importados e, ao abrir um evento, os antigos sem medição ou sem
- * forma de onda. Só roda no modo edição e com tudo em silêncio: se algo começa a tocar (faixa,
- * efeito, prévia ou microfone aberto) ou o ao vivo entra, a análise em curso é largada (o áudio
+ * forma de onda. Só roda com tudo em silêncio: se algo começa a tocar (faixa, efeito, prévia ou
+ * microfone aberto), a análise em curso é largada (o áudio
  * volta para a fila e a memória dele é solta) e a fila espera o silêncio voltar. Nunca atrapalha o
  * evento. Cada análise é marcada no banco antes de decodificar (trava contra queda): o áudio que
  * derruba o app duas vezes seguidas fica sem medição. Retorna a função que desliga.
@@ -130,7 +130,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
   let unfinished: PendingAnalysis | null = null
 
   // Microfone aberto conta como som: decodificar pesa no computador e não roda com uma entrada ao vivo.
-  const busy = (): boolean => useUiStore.getState().mode !== 'edit' || isSoundLive(AudioEngine.get())
+  const busy = (): boolean => isSoundLive(AudioEngine.get())
 
   const cancelTimer = (): void => {
     if (timer === null) return
@@ -147,7 +147,7 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
     }, delay)
   }
 
-  /** Algo começou a tocar, o ao vivo entrou ou o evento foi trocado: larga o que estiver analisando. */
+  /** Algo começou a tocar ou o evento foi trocado: larga o que estiver analisando. */
   const pause = (): void => {
     cancelTimer()
     job?.abort()
@@ -286,9 +286,6 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
   }
 
   const onActivity = (): void => (busy() ? pause() : schedule())
-  const offUi = useUiStore.subscribe((state, prev) => {
-    if (state.mode !== prev.mode) onActivity()
-  })
   const offPlayback = usePlaybackStore.subscribe((state, prev) => {
     const micChanged = hasOpenInput(state.engine.inputs) !== hasOpenInput(prev.engine.inputs)
     if (micChanged || state.engine.activeCount !== prev.engine.activeCount) onActivity()
@@ -305,7 +302,6 @@ export function startLoudnessQueue(options: Partial<LoudnessQueueOptions> = {}):
   return () => {
     stopped = true
     pause()
-    offUi()
     offPlayback()
     offProject()
   }
