@@ -10,7 +10,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useStepStore } from '../../store/stepStore'
 import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
-import { WaitLine } from './WaitText'
+import { WaitLine, WaitTarget } from './WaitText'
 
 const KIND_LOOK: Record<StepKind, { Icon: LucideIcon; text: string; bg: string }> = {
   volume: { Icon: Volume1, text: 'text-select', bg: 'bg-select' },
@@ -70,6 +70,7 @@ export const StepRow = memo(function StepRow({ cue, index, selected, inGroup }: 
         <look.Icon size={20} className={`shrink-0 ${look.text}`} aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="truncate font-display text-xl font-semibold leading-tight">{text}</p>
+          <WaitTarget cueId={cue.id} className="block truncate text-sm font-semibold leading-tight text-warn" />
           {cue.note && <p className="truncate text-sm leading-snug text-[#f2d9a8]">{cue.note}</p>}
         </div>
         <StepActions cue={cue} runnable={runnable} waiting={waiting} selected={selected} />
