@@ -35,6 +35,7 @@ import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { FollowMarker } from './FollowMarker'
 import { countdownSlot, vampBadge } from './liveText'
+import { WaitTarget } from './WaitText'
 import { useSeekDrag } from './useSeekDrag'
 import { canStep, stepVolume } from './volumeStep'
 import { ConfirmButton, IconButton, TextButton } from '../common/buttons'
@@ -85,13 +86,17 @@ interface CueRowProps {
   cue: Cue
   index: number
   selected: boolean
+  /** A linha está dentro de um Tocar juntas: recuo e barra do grupo. */
+  inGroup: boolean
+  /** A linha de baixo é um passo: a faixa não emenda nele, então o selo some. */
+  nextIsStep: boolean
 }
 
 /**
  * Uma cue do roteiro. Parada, ocupa uma linha (nome, deixa, duração); tocando, ganha
  * contador regressivo, barra de progresso e os controles do disparo.
  */
-export const CueRow = memo(function CueRow({ cue, index, selected }: CueRowProps) {
+export const CueRow = memo(function CueRow({ cue, index, selected, inGroup, nextIsStep }: CueRowProps) {
   const sortable = useSortable({ id: cue.id })
   const channels = useCueChannels(cue.id)
   const channel = channels.length > 0 ? channels[channels.length - 1] : null
@@ -130,11 +135,11 @@ export const CueRow = memo(function CueRow({ cue, index, selected }: CueRowProps
       style={{ transform: CSS.Transform.toString(sortable.transform), transition: sortable.transition }}
       onClick={() => selectCue(cue.id)}
       onDoubleClick={() => useUiStore.getState().openEditor(cue.id)}
-      className={`group relative flex shrink-0 overflow-hidden rounded-lg border-2 ${frame} ${selected ? 'bg-select/10' : 'bg-panel-2'} ${
+      className={`group relative flex shrink-0 overflow-hidden rounded-lg border-2 ${frame} ${selected ? 'bg-select/10' : 'bg-panel-2'} ${inGroup ? 'ml-5' : ''} ${
         sortable.isDragging ? 'z-10 opacity-90 shadow-2xl shadow-black/60' : ''
       }`}
     >
-      <span aria-hidden className="w-2 shrink-0" style={{ backgroundColor: tag.color }} />
+      <span aria-hidden className={`w-2 shrink-0 ${inGroup ? 'border-l-4 border-vamp' : ''}`} style={{ backgroundColor: tag.color }} />
       <div className="flex min-w-0 flex-1 flex-col gap-2 py-2 pr-3 pl-1.5">
         <div className="flex items-center gap-2">
           <button
@@ -166,8 +171,9 @@ export const CueRow = memo(function CueRow({ cue, index, selected }: CueRowProps
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2">
               <h3 className="min-w-0 truncate font-display text-2xl font-semibold leading-tight">{cue.name}</h3>
-              <CueBadges cue={cue} tagLabel={tag.label} tagColor={tag.color} />
+              <CueBadges cue={cue} tagLabel={tag.label} tagColor={tag.color} nextIsStep={nextIsStep} />
             </div>
+            <WaitTarget cueId={cue.id} className="block text-sm font-semibold leading-tight text-warn" />
             {cue.note && <p className="mt-0.5 line-clamp-2 text-[15px] leading-snug text-[#f2d9a8]">{cue.note}</p>}
           </div>
 
@@ -212,7 +218,7 @@ function Badge({ icon, title, children }: { icon?: ReactNode; title?: string; ch
   )
 }
 
-function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; tagColor: string }) {
+function CueBadges({ cue, tagLabel, tagColor, nextIsStep }: { cue: Cue; tagLabel: string; tagColor: string; nextIsStep: boolean }) {
   const trimmed = cue.trimIn > 0 || cue.trimOut !== null
   const settings = useProjectStore((s) => s.project?.settings)
   const follow = settings ? effectiveFollow(cue, settings) : cue
@@ -230,7 +236,7 @@ function CueBadges({ cue, tagLabel, tagColor }: { cue: Cue; tagLabel: string; ta
       )}
       {cue.loop && <Badge icon={<Repeat size={12} aria-hidden />}>Repetir</Badge>}
       {vamp && <Badge icon={<IterationCcw size={12} aria-hidden />}>{vamp}</Badge>}
-      {follow.autoFollow && !cue.loop && (
+      {follow.autoFollow && !cue.loop && !nextIsStep && (
         <Badge icon={<CornerRightDown size={12} aria-hidden />}>Emenda na próxima {seconds(follow.autoFollowSeconds)}</Badge>
       )}
       {cue.transition === 'fadeOutOthers' && (

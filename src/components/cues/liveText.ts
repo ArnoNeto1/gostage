@@ -1,5 +1,6 @@
 import type { ChannelInfo, VampState } from '../../audio/types'
 import type { Cue } from '../../domain/types'
+import type { PendingWaitView } from '../../store/stepStore'
 
 // Textos do ao vivo que mudam com o estado (funções puras, testadas em tests/vampLive.test.ts): o botão TOCAR e o
 // Repetir trecho na linha do roteiro.
@@ -11,6 +12,8 @@ export interface GoButtonState {
   hasCue: boolean
   index: number
   total: number
+  /** A linha selecionada é música ou passo (muda só a legenda). Sem isso, música. */
+  kind?: 'music' | 'step'
   /** Repetir trecho nas faixas que tocam (`liveVampState`). */
   vamp: VampState
 }
@@ -23,9 +26,9 @@ export interface GoButtonText {
   enabled: boolean
 }
 
-function nextCaption({ ready, hasCue, index, total }: GoButtonState): string {
+function nextCaption({ ready, hasCue, index, total, kind }: GoButtonState): string {
   if (!ready) return 'Ative o áudio para começar'
-  if (hasCue) return `Próxima: faixa ${String(index + 1).padStart(2, '0')} de ${total}`
+  if (hasCue) return `Próxima: ${kind === 'step' ? 'passo' : 'faixa'} ${String(index + 1).padStart(2, '0')} de ${total}`
   return total > 0 ? 'Fim do roteiro' : 'Roteiro vazio'
 }
 
@@ -52,3 +55,21 @@ export const vampBadge = (cue: Pick<Cue, 'vamp'>): string | null => (cue.vamp ? 
  */
 export const countdownSlot = (channel: Pick<ChannelInfo, 'vamp'> | null): string | null =>
   channel?.vamp === 'repeating' ? 'repetindo trecho' : null
+
+/** Segundos que faltam para `fireAt`, arredondados para cima e nunca menos de 0. */
+const remaining = (fireAt: number | null, now: number): number =>
+  fireAt === null ? 0 : Math.max(0, Math.ceil((fireAt - now) / 1000))
+
+const secondsBr = (value: number): string => String(value).replace('.', ',')
+
+/** Na linha da Esperar enquanto a espera está armada. `now` em ms (performance.now). */
+export function waitLineText(view: PendingWaitView, now: number): string {
+  if (view.phase === 'end') return `Espera «${view.aboveName}» acabar`
+  return `Esperando: faltam ${remaining(view.fireAt, now)} s`
+}
+
+/** Na linha que vai tocar sozinha e no TOCAR. */
+export function waitTargetText(view: PendingWaitView, now: number): string {
+  if (view.phase === 'end') return `Toca ${secondsBr(view.seconds)} s depois que «${view.aboveName}» acabar`
+  return `Toca sozinha em ${remaining(view.fireAt, now)} s`
+}

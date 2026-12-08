@@ -5,7 +5,10 @@ import { useKeymapStore } from '../../store/keymapStore'
 import { usePlaybackStore } from '../../store/playbackStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
+import { isStep, stepLineText } from '../../domain/steps'
+import { useStepStore } from '../../store/stepStore'
 import { goButtonText } from './liveText'
+import { WaitTarget } from './WaitText'
 
 /**
  * TOCAR: toca a faixa selecionada e avança para a seguinte (atalho: a tecla do Tocar, Espaço no padrão). Com uma
@@ -18,10 +21,19 @@ export function GoButton() {
   const vamp = usePlaybackStore((s) => liveVampState(s.engine.channels))
   const selectedId = useUiStore((s) => s.selectedCueId)
   const index = useProjectStore((s) => (selectedId ? (s.project?.cues.findIndex((c) => c.id === selectedId) ?? -1) : -1))
-  const name = useProjectStore((s) => (index >= 0 ? s.project?.cues[index]?.name : undefined))
+  // Passo selecionado: o texto do passo no lugar do nome (string no store, sem re-render por frame).
+  const name = useProjectStore((s) => {
+    const cue = index >= 0 ? s.project?.cues[index] : undefined
+    return cue && isStep(cue) ? stepLineText(cue, s.project?.cues ?? []) : cue?.name
+  })
+  const isStepSelected = useProjectStore((s) => {
+    const cue = index >= 0 ? s.project?.cues[index] : undefined
+    return cue !== undefined && isStep(cue)
+  })
+  const waiting = useStepStore((s) => s.pending !== null)
   const total = useProjectStore((s) => s.project?.cues.length ?? 0)
   const hasCue = index >= 0 && name !== undefined
-  const text = goButtonText({ ready, hasCue, index, total, vamp })
+  const text = goButtonText({ ready, hasCue, index, total, vamp, kind: isStepSelected ? 'step' : 'music' })
   const goKey = useKeymapStore((s) => s.map.go)
 
   return (
@@ -36,7 +48,9 @@ export function GoButton() {
         {text.action}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-xs font-semibold leading-tight opacity-75">{text.caption}</span>
+        <span className="truncate text-xs font-semibold leading-tight opacity-75">
+          {waiting ? <WaitTarget /> : text.caption}
+        </span>
         <span className="truncate font-display text-xl font-semibold leading-tight">{hasCue ? name : '—'}</span>
       </span>
       {/* Com o botão estreito (menos de 20rem), a tecla some: o nome da próxima faixa fica com o espaço. */}

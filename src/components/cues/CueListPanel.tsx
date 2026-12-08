@@ -7,6 +7,7 @@ import { hasFiles } from '../../app/dropGuard'
 import { addCuesFromFiles } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
 import type { Cue } from '../../domain/types'
+import { groupOwners, isStep } from '../../domain/steps'
 import { sequenceToggleLabel } from '../../domain/sequence'
 import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
@@ -18,6 +19,7 @@ import { LibraryButton } from '../library/LibraryButton'
 import { EcadButton } from '../ecad/EcadButton'
 import { PrintButton } from '../print/PrintDialog'
 import { CueRow } from './CueRow'
+import { StepRow } from './StepRow'
 
 const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
@@ -35,9 +37,13 @@ export function CueListPanel() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const ids = useMemo(() => cues.map((c) => c.id), [cues])
 
+  const owners = useMemo(() => groupOwners(cues), [cues])
+  const musicCount = useMemo(() => cues.filter((c) => !isStep(c)).length, [cues])
+
   const totalSeconds = useMemo(
     () =>
       cues.reduce((sum, cue) => {
+        if (isStep(cue)) return sum
         const duration = cue.assetId ? (assets[cue.assetId]?.duration ?? 0) : 0
         const { length } = playRegion(duration, cue.trimIn, cue.trimOut)
         return Number.isFinite(length) ? sum + length : sum
@@ -52,7 +58,7 @@ export function CueListPanel() {
     row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedId])
 
-  const summary = `${cues.length === 1 ? '1 faixa' : `${cues.length} faixas`}, ${formatDuration(totalSeconds)} no total`
+  const summary = `${musicCount === 1 ? '1 faixa' : `${musicCount} faixas`}, ${formatDuration(totalSeconds)} no total`
 
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
     if (!over || active.id === over.id) return
@@ -119,9 +125,23 @@ export function CueListPanel() {
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
             <ol ref={listRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
-              {cues.map((cue, index) => (
-                <CueRow key={cue.id} cue={cue} index={index} selected={cue.id === selectedId} />
-              ))}
+              {cues.map((cue, index) => {
+                const selected = cue.id === selectedId
+                const inGroup = owners.has(cue.id)
+                const next = cues[index + 1]
+                return isStep(cue) ? (
+                  <StepRow key={cue.id} cue={cue} index={index} selected={selected} inGroup={inGroup} />
+                ) : (
+                  <CueRow
+                    key={cue.id}
+                    cue={cue}
+                    index={index}
+                    selected={selected}
+                    inGroup={inGroup}
+                    nextIsStep={next !== undefined && isStep(next)}
+                  />
+                )
+              })}
             </ol>
           </SortableContext>
         </DndContext>

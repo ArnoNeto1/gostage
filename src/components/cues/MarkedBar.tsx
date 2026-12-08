@@ -1,5 +1,6 @@
 import { Play, X } from 'lucide-react'
 import { playMarked } from '../../app/controller'
+import { isStep } from '../../domain/steps'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { IconButton, TONE } from '../common/buttons'
@@ -20,8 +21,9 @@ function markedStatus(count: number): string {
 export function MarkedBar() {
   const marked = useUiStore((s) => s.markedCueIds)
   const cues = useProjectStore((s) => s.project?.cues)
-  if (!cues || cues.length < 2) return null
-  const count = cues.filter((cue) => marked.includes(cue.id)).length
+  // Passos não contam: a barra só aparece com duas ou mais músicas.
+  if (!cues || cues.filter((cue) => !isStep(cue)).length < 2) return null
+  const count = cues.filter((cue) => !isStep(cue) && marked.includes(cue.id)).length
   const ready = count >= 2
   return (
     <div
