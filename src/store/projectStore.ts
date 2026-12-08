@@ -3,7 +3,7 @@ import { DEFAULT_ECAD, PADS_PER_BANK, createCue, createPad } from '../domain/def
 import type { AssetMeta, Cue, EcadSettings, Pad, PadBank, Project, ProjectSettings, ProjectSummary } from '../domain/types'
 import { normalizeCue, normalizePad, normalizeSettings, sanitizeEcad } from '../domain/validation'
 import { newId } from '../lib/ids'
-import { APPLY_FOLLOW_EDIT, changedFields, cueEdit, padEdit, padRef, quoted, settingsEdit } from './editLabels'
+import { APPLY_FOLLOW_EDIT, changedFields, cueEdit, itemNoun, padEdit, padRef, quoted, settingsEdit } from './editLabels'
 import {
   EMPTY_HISTORY,
   applyContent,
@@ -187,7 +187,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
           cues.splice(at, 0, cue)
           return { ...p, cues }
         },
-        { label: `Adicionar faixa ${quoted(cue.name)}` },
+        { label: `Adicionar ${itemNoun(cue)} ${quoted(cue.name)}` },
       )
       return cue
     },
@@ -222,7 +222,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
           const cues = p.cues.filter((c) => c.id !== id)
           return cues.length === p.cues.length ? null : { ...p, cues }
         },
-        { label: `Excluir faixa ${quoted(cue.name)}` },
+        { label: `Excluir ${itemNoun(cue)} ${quoted(cue.name)}` },
       )
     },
 
@@ -233,7 +233,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
           const cues = arrayMove(p.cues, fromIndex, toIndex)
           return cues.every((c, i) => c === p.cues[i]) ? null : { ...p, cues }
         },
-        { label: `Mover faixa ${quoted(cue?.name ?? '')}` },
+        { label: `Mover ${cue ? itemNoun(cue) : 'faixa'} ${quoted(cue?.name ?? '')}` },
       )
     },
 
@@ -242,14 +242,14 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       const index = project ? project.cues.findIndex((c) => c.id === id) : -1
       if (!project || index < 0) return null
       const source = project.cues[index]
-      const copy = normalizeCue({ ...source, id: newId(), name: `${source.name} (cópia)` })
+      const copy = normalizeCue({ ...source, id: newId(), name: source.step ? source.name : `${source.name} (cópia)` })
       mutate(
         (p) => {
           const cues = p.cues.slice()
           cues.splice(index + 1, 0, copy)
           return { ...p, cues }
         },
-        { label: `Duplicar faixa ${quoted(source.name)}` },
+        { label: `Duplicar ${itemNoun(source)} ${quoted(source.name)}` },
       )
       return copy
     },
@@ -324,8 +324,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       if (!project) return 0
       const { sequenceFollowSeconds: autoFollowSeconds, sequenceSmartFollow: smartFollow } = project.settings
       const target = { autoFollow: true, autoFollowSeconds, smartFollow }
-      // Faixa com Repetir fica fora da sequência: não é mudada nem contada.
-      const cues = project.cues.map((c) => (c.loop ? c : normalizeCue({ ...c, ...target })))
+      // Faixa com Repetir e passo ficam fora da sequência: não são mudados nem contados.
+      const cues = project.cues.map((c) => (c.loop || c.step ? c : normalizeCue({ ...c, ...target })))
       const changedCount = cues.filter((c, i) => changedFields(project.cues[i], c).length > 0).length
       if (changedCount === 0) return 0
       mutate((p) => ({ ...p, cues }), APPLY_FOLLOW_EDIT)

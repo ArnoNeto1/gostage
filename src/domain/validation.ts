@@ -1,4 +1,5 @@
 import { DEFAULT_ECAD, DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
+import { normalizeStep, sanitizeStep } from './steps'
 import type {
   AssetLoudness,
   Cue,
@@ -191,7 +192,17 @@ function normalizeVamp(
 /** Tamanho máximo do título e dos autores da música. */
 export const SONG_TEXT_MAX = 200
 
+const STEP_CUE_FIELDS = {
+  assetId: null,
+  loop: false,
+  vamp: false,
+  autoFollow: false,
+  smartFollow: false,
+} as const
+
 export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
+  // Passo: linha sem áudio nem emenda (steps.ts). `step` ausente = música, sem a chave.
+  if (cue.step) return { ...cue, ...STEP_CUE_FIELDS, step: normalizeStep(cue.step), name: cue.name.slice(0, 200) }
   const trim = normalizeTrim(cue.trimIn, cue.trimOut)
   return {
     ...cue,
@@ -294,6 +305,7 @@ export function sanitizeEq(raw: unknown): EqBands {
 export function sanitizeCue(raw: unknown): Cue | null {
   if (!isObj(raw)) return null
   const base = createCue()
+  const step = sanitizeStep(raw.step)
   return normalizeCue({
     id: readStr(raw, 'id', '', 100) || base.id,
     assetId: typeof raw.assetId === 'string' ? raw.assetId : null,
@@ -318,6 +330,7 @@ export function sanitizeCue(raw: unknown): Cue | null {
     autoFollowSeconds: readNum(raw, 'autoFollowSeconds', base.autoFollowSeconds),
     smartFollow: readBool(raw, 'smartFollow', false),
     eq: sanitizeEq(raw.eq),
+    ...(step ? { step } : {}),
   })
 }
 

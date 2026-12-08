@@ -36,6 +36,8 @@ const CONTINUOUS_FIELDS: ReadonlySet<string> = new Set([
   'eq',
   'masterEq',
   'sequenceFollowSeconds',
+  // O passo (Volume, Esperar, Tocar juntas) é editado por sliders e campos: arrastar vale um passo só.
+  'step',
 ])
 
 /** Campos com várias faixas (os equalizadores): cada faixa (Graves, Médios, Agudos) é um controle. */
@@ -95,9 +97,12 @@ function groupKey(target: string, changed: readonly PropertyKey[], before?: obje
 const verbFor = (changed: readonly PropertyKey[]): string =>
   changed.length === 1 && changed[0] === 'name' ? 'Renomear' : 'Editar'
 
+/** Como a linha do roteiro aparece nos rótulos: "passo" (Volume, Esperar, Tocar juntas) ou "faixa". */
+export const itemNoun = (cue: Pick<Cue, 'step'>): 'passo' | 'faixa' => (cue.step ? 'passo' : 'faixa')
+
 /** Edição de uma faixa (pelo nome de antes): "Editar faixa “Entrada”", "Renomear faixa “Hino”". */
 export function cueEdit(cue: Cue, changed: ReadonlyArray<keyof Cue>, next?: Cue): EditInfo {
-  return { label: `${verbFor(changed)} faixa ${quoted(cue.name)}`, key: groupKey(`faixa:${cue.id}`, changed, cue, next) }
+  return { label: `${verbFor(changed)} ${itemNoun(cue)} ${quoted(cue.name)}`, key: groupKey(`faixa:${cue.id}`, changed, cue, next) }
 }
 
 /** Edição de um efeito existente: trocar o áudio, renomear ou editar. */

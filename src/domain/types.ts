@@ -79,7 +79,40 @@ export interface Cue {
    * Vale também na prévia do editor. Evento de versão anterior (sem o campo) = 0 dB.
    */
   eq: EqBands
+  /**
+   * Passo programado (Volume, Esperar, Tocar juntas): a linha não é música, não tem áudio.
+   * Ausente = música; evento de versão anterior = só músicas.
+   */
+  step?: CueStep
 }
+
+/** Passo: muda o volume das músicas que tocam (`target` = id da música; `null` = todas). */
+export interface VolumeStep {
+  kind: 'volume'
+  target: string | null
+  /** Nível final, 0–1. */
+  level: number
+  /** Duração da mudança (s, 0–30); 0 = na hora. */
+  seconds: number
+  /** Com nível 0: para a música ao chegar lá. */
+  stopAtZero: boolean
+}
+
+/** Passo: espera antes de a linha de baixo entrar, contando do fim ou do começo da de cima. */
+export interface WaitStep {
+  kind: 'wait'
+  seconds: number
+  from: 'end' | 'start'
+}
+
+/** Passo: as `count` linhas logo abaixo tocam juntas. */
+export interface GroupStep {
+  kind: 'group'
+  count: number
+}
+
+export type CueStep = VolumeStep | WaitStep | GroupStep
+export type StepKind = CueStep['kind']
 
 /** Um botão da mesa de efeitos (Bus B). A tecla de atalho vem do `slot`, pelo mapa de teclas do operador. */
 export interface Pad {

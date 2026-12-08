@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createProject } from '../src/domain/defaults'
+import { createStepCue } from '../src/domain/steps'
 import { arrayMove, useProjectStore } from '../src/store/projectStore'
 
 const state = () => useProjectStore.getState()
@@ -151,5 +152,53 @@ describe('settings e projeto fechado', () => {
     state().updateSettings({ duckLevel: 0.5 })
     expect(state().project).toBeNull()
     expect(state().revision).toBe(0)
+  })
+})
+
+describe('passos no roteiro', () => {
+  const past = () => state().history.past
+
+  it('adicionar passo entra no Desfazer como passo', () => {
+    state().addCue({ name: 'A' })
+    state().addCue(createStepCue('volume'), 1)
+    expect(cueNames()).toEqual(['A', 'Volume'])
+    expect(past().at(-1)?.label).toBe('Adicionar passo “Volume”')
+    state().undo()
+    expect(cueNames()).toEqual(['A'])
+  })
+
+  it('duplicar passo mantém o nome', () => {
+    const wait = state().addCue(createStepCue('wait'))!
+    const copy = state().duplicateCue(wait.id)!
+    expect(copy.name).toBe('Esperar')
+    expect(copy.step).toEqual(wait.step)
+    expect(past().at(-1)?.label).toBe('Duplicar passo “Esperar”')
+  })
+
+  it('Emendar todas pula os passos', () => {
+    state().addCue({ name: 'Faixa' })
+    const stepCue = state().addCue(createStepCue('volume'))!
+    expect(state().applyFollowToAll()).toBe(1)
+    const saved = state().project!.cues.find((c) => c.id === stepCue.id)!
+    expect(saved.autoFollow).toBe(false)
+    expect(saved.step).toEqual(stepCue.step)
+  })
+
+  it('editar o passo: "Editar passo “Volume”", e o slider vira um passo só', () => {
+    const cue = state().addCue(createStepCue('volume'))!
+    const before = past().length
+    state().updateCue(cue.id, { step: { kind: 'volume', target: null, level: 0.5, seconds: 3, stopAtZero: true } })
+    state().updateCue(cue.id, { step: { kind: 'volume', target: null, level: 0.6, seconds: 3, stopAtZero: true } })
+    expect(past()).toHaveLength(before + 1)
+    expect(past().at(-1)?.label).toBe('Editar passo “Volume”')
+  })
+
+  it('remover e mover passo dizem passo', () => {
+    state().addCue({ name: 'A' })
+    const s = state().addCue(createStepCue('wait'))!
+    state().moveCue(1, 0)
+    expect(past().at(-1)?.label).toBe('Mover passo “Esperar”')
+    state().removeCue(s.id)
+    expect(past().at(-1)?.label).toBe('Excluir passo “Esperar”')
   })
 })

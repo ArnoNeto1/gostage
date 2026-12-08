@@ -353,3 +353,17 @@ describe('título e autores da música (campos novos)', () => {
     expect(normalizePad({ ...createPad('A', 0), songAuthors: long }).songAuthors).toHaveLength(200)
   })
 })
+
+describe('passos no roteiro', () => {
+  const rawOld = { id: 'c1', name: 'Antiga', autoFollow: false }
+
+  it('faixa de evento antigo continua igual: sem a chave step', () => {
+    expect('step' in sanitizeCue(rawOld)!).toBe(false)
+  })
+
+  it('passo é lido e a linha fica sem áudio', () => {
+    const cue = sanitizeCue({ ...rawOld, assetId: 'x', autoFollow: true, step: { kind: 'wait', seconds: 7 } })!
+    expect(cue.step).toEqual({ kind: 'wait', seconds: 7, from: 'end' })
+    expect([cue.assetId, cue.autoFollow, cue.loop, cue.vamp]).toEqual([null, false, false, false])
+  })
+})
