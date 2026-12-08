@@ -7,6 +7,7 @@ import { installDesktopBridge } from './app/desktopBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
 import { startSmartFollowSync } from './app/smartFollowSync'
+import { startVoiceDuck } from './app/voiceDuck'
 import { installUnloadGuard } from './app/unloadGuard'
 import { AudioEngine } from './audio/AudioEngine'
 import { startAutosave } from './persistence/autosave'
@@ -40,6 +41,8 @@ startLoudnessQueue()
 startRhythmQueue()
 // Cópia de segurança automática na pasta escolhida (só com tudo em silêncio).
 startAutoBackup()
+// Escuta as entradas ao vivo e abaixa a música quando alguém fala (só as entradas com a chave ligada).
+startVoiceDuck()
 installUnloadGuard()
 installDropGuard()
 installDesktopBridge()

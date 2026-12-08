@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AudioEngine } from '../src/audio/AudioEngine'
 import * as db from '../src/persistence/db'
 import { loadMachinePreferences } from '../src/services/session'
+import { useVoiceStore } from '../src/store/voiceStore'
 
 // Uma leitura das teclas que falha não pode pular a restauração da saída de áudio e do fone da prévia.
 
@@ -26,5 +27,29 @@ describe('loadMachinePreferences', () => {
     await loadMachinePreferences()
     expect(select).toHaveBeenCalledWith('saida-1', 'Caixas')
     expect(volume).toHaveBeenCalled()
+  })
+
+  it('abaixar com a voz: a configuração guardada vai para a store', async () => {
+    useVoiceStore.setState({ configs: {} })
+    const real = db.getKv
+    vi.spyOn(db, 'getKv').mockImplementation(async (key: Parameters<typeof real>[0]) => {
+      if (key === 'voiceDuck') return { mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } }
+      return real(key)
+    })
+    await loadMachinePreferences()
+    expect(useVoiceStore.getState().configs).toEqual({ mic: { enabled: true, thresholdDb: -30, holdSeconds: 2 } })
+  })
+
+  it('abaixar com a voz: leitura que falha não derruba as preferências', async () => {
+    useVoiceStore.setState({ configs: {} })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const real = db.getKv
+    vi.spyOn(db, 'getKv').mockImplementation(async (key: Parameters<typeof real>[0]) => {
+      if (key === 'voiceDuck') throw new Error('banco fora')
+      return real(key)
+    })
+    await expect(loadMachinePreferences()).resolves.toBeUndefined()
+    expect(useVoiceStore.getState().configs).toEqual({})
+    expect(error).toHaveBeenCalled()
   })
 })

@@ -5,13 +5,15 @@ import { listOutputDevices, requestDeviceLabels } from '../audio/outputDevices'
 import { getKv, setKv } from '../persistence/db'
 import { requestPersistentStorage } from '../persistence/storage'
 import { useUiStore } from '../store/uiStore'
+import { useVoiceStore } from '../store/voiceStore'
 import { loadInputChannels } from './inputPreferences'
 import { loadKeymap } from './keymapPreferences'
+import { loadVoiceDuck } from './voiceDuckPreferences'
 import { wakeLock } from './wakeLock'
 
 /**
  * Preferências desta máquina (passador de slides, teclas de atalho, saída de áudio, fone da prévia, mesa de
- * entradas), carregadas antes da ativação do motor.
+ * entradas, abaixar com a voz), carregadas antes da ativação do motor.
  */
 export async function loadMachinePreferences(): Promise<void> {
   // Só `true` liga: valor ausente ou estranho no banco = desligado.
@@ -27,6 +29,14 @@ export async function loadMachinePreferences(): Promise<void> {
   engine.preview.setDevice(sanitizePreviewDevice(await getKv('previewDeviceId')), typeof previewLabel === 'string' ? previewLabel : '')
   // Mesa de entradas: só guarda a configuração; os aparelhos abrem na ativação do áudio.
   await loadInputChannels()
+  // Abaixar com a voz: falha na leitura não atrapalha o resto (fica tudo desligado).
+  try {
+    const loaded = await loadVoiceDuck()
+    // O que a tela já mudou antes da leitura terminar vale mais que o guardado.
+    useVoiceStore.setState((s) => ({ configs: { ...loaded, ...s.configs } }))
+  } catch (err) {
+    console.error('[GoStage] falha ao ler o abaixar com a voz', err)
+  }
 }
 
 /** Teto da espera pela permissão de microfone na ativação (o app de Windows concede na hora). */
