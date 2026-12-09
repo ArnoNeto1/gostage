@@ -60,6 +60,19 @@ internal static class Program
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "remote.json");
 
     /// <summary>
+    /// Pasta dos vídeos do telão: %LOCALAPPDATA%\StageCue\midia (no teste, dentro da pasta de teste).
+    /// Fora da pasta do WebView2 e da cópia de segurança (.zip). Criada se ainda não existir.
+    /// </summary>
+    public static string MediaFolder()
+    {
+        var folder = TestDataFolder() is { } test
+            ? Path.Combine(test, "midia")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StageCue", "midia");
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    /// <summary>
     /// Pasta de teste em STAGECUE_DATA_DIR (caminho completo), ou <c>null</c>. Caminho inválido impede a
     /// abertura (exceção): um teste nunca cai na pasta real por engano.
     /// </summary>

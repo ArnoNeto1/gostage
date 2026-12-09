@@ -4,6 +4,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using GoStage.Desktop.Beats;
 using GoStage.Desktop.Midi;
+using GoStage.Desktop.Projector;
 using GoStage.Desktop.Remote;
 using GoStage.Desktop.Separation;
 
@@ -21,6 +22,12 @@ internal sealed class MainForm : Form
     /// </summary>
     private const string Host = "stagecue.example";
     private const string Origin = "https://" + Host + "/";
+
+    /// <summary>Endereço dos vídeos do telão (pasta midia). Interno, como o de cima: a página usa exatamente este.</summary>
+    private const string MediaHost = "midia.stagecue.example";
+
+    /// <summary>Mensagens do telão: vídeos (MediaBridge) e, depois, a janela do telão. Interno: não muda.</summary>
+    private const string ProjectorPrefix = "stagecue:projector:";
 
     private const uint EsContinuous = 0x80000000;
     private const uint EsSystemRequired = 0x00000001;
@@ -40,6 +47,7 @@ internal sealed class MainForm : Form
     private readonly BeatBridge _beats;
     private readonly RemoteBridge _remote;
     private readonly MidiBridge _midi;
+    private readonly MediaBridge _media;
     private WebView2 _web;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
@@ -61,10 +69,11 @@ internal sealed class MainForm : Form
             Path.Combine(AppContext.BaseDirectory, "web"), () => DateTime.UtcNow);
         // Controladoras MIDI: lidas aqui pela winmm, porque o WebView2 nega o Web MIDI à página.
         _midi = new MidiBridge(new WinMidi(), new RemotePage(this), () => !IsDisposed && IsHandleCreated);
+        _media = new MediaBridge(new MediaStore(Program.MediaFolder(), FreeBytes, () => DateTime.UtcNow), new RemotePage(this));
     }
 
     /// <summary>A página vista pelo controle do celular e pela ponte MIDI: tudo vai para a thread da janela.</summary>
-    private sealed class RemotePage : IRemotePage, IMidiPage
+    private sealed class RemotePage : IRemotePage, IMidiPage, IProjectorPage
     {
         private readonly MainForm _form;
 
@@ -99,6 +108,10 @@ internal sealed class MainForm : Form
     [DllImport("kernel32.dll")]
     private static extern uint SetThreadExecutionState(uint flags);
 
+    /// <summary>Espaço livre no disco da pasta (para a folga de 1 GB ao copiar um vídeo).</summary>
+    private static long FreeBytes(string folder) =>
+        new DriveInfo(Path.GetPathRoot(Path.GetFullPath(folder))!).AvailableFreeSpace;
+
     private static WebView2 CreateWebView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
 
     /// <summary>Outra tentativa de abrir o GoStage: traz esta janela para a frente.</summary>
@@ -122,6 +135,7 @@ internal sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _midi.Stop();
+        _media.CancelAll();
         _remote.Dispose();
         _separation.CancelAll();
         _beats.CancelAll();
@@ -173,6 +187,9 @@ internal sealed class MainForm : Form
 
         core.SetVirtualHostNameToFolderMapping(
             Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
+        // Vídeos do telão: a página os lê (com CORS, para o som passar pelo Web Audio) e nada mais.
+        core.SetVirtualHostNameToFolderMapping(
+            MediaHost, Program.MediaFolder(), CoreWebView2HostResourceAccessKind.Allow);
         // A janela só mostra o GoStage: link externo ou arquivo solto fora das áreas de soltar não navega.
         core.NavigationStarting += (_, e) =>
         {
@@ -186,6 +203,7 @@ internal sealed class MainForm : Form
             _beats.CancelAll();
             _remote.PageReloading();
             _midi.PageReloading();
+            _media.PageReloading();
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += OnPermissionRequested;
@@ -248,6 +266,11 @@ internal sealed class MainForm : Form
                 _midi.HandlePageMessage(type);
                 return;
             }
+            if (type.StartsWith(ProjectorPrefix, StringComparison.Ordinal))
+            {
+                HandleProjectorMessage(e, type, root);
+                return;
+            }
             // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
             if (type != "stagecue:close-state") return;
             _closeAnswer?.TrySetResult(new CloseState(IsTrue(root, "playing"), IsTrue(root, "separating")));
@@ -255,6 +278,16 @@ internal sealed class MainForm : Form
         catch (JsonException)
         {
             // Mensagem fora do formato: ignora.
+        }
+    }
+
+    /// <summary>Um ponto só para as mensagens do telão: cada verbo vai para a ponte que o conhece.</summary>
+    private void HandleProjectorMessage(CoreWebView2WebMessageReceivedEventArgs e, string type, JsonElement root)
+    {
+        if (MediaBridge.Handles(type))
+        {
+            var file = type == MediaBridge.ImportType ? MediaBridge.AttachedFilePath(e) : null;
+            _ = _media.Handle(type, root, file);
         }
     }
 
@@ -271,6 +304,7 @@ internal sealed class MainForm : Form
             _beats.CancelAll();
             _remote.PageReloading();
             _midi.PageReloading();
+            _media.PageReloading();
         }
         switch (e.ProcessFailedKind)
         {
