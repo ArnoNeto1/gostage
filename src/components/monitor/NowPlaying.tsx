@@ -14,6 +14,7 @@ import { useProjectorStore } from '../../store/projectorStore'
 import { useProjectStore } from '../../store/projectStore'
 import { IconButton, TextButton } from '../common/buttons'
 import { countdownSlot } from '../cues/liveText'
+import { ScreenItems, usePhotoEntries } from './ScreenItems'
 import { ScreenPreview } from './ScreenPreview'
 
 const EMPTY_PADS: Pad[] = []
@@ -37,7 +38,8 @@ export function NowPlaying() {
   const padVoices = usePlaybackStore((s) => s.engine.padVoices)
   const pads = useProjectStore((s) => s.project?.pads ?? EMPTY_PADS)
   const activePads = pads.filter((p) => (padVoices[p.id] ?? 0) > 0)
-  const total = channels.length + activePads.length
+  const screenItems = usePhotoEntries()
+  const total = channels.length + activePads.length + screenItems.length
   const screenOpen = useProjectorStore((s) => s.open) && isDesktopApp()
 
   return (
@@ -57,6 +59,7 @@ export function NowPlaying() {
           {activePads.map((pad) => (
             <PadItem key={pad.id} pad={pad} voices={padVoices[pad.id] ?? 0} />
           ))}
+          <ScreenItems entries={screenItems} />
         </ul>
       )}
     </section>

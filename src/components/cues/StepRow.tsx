@@ -18,7 +18,6 @@ const KIND_LOOK: Record<StepKind, { Icon: LucideIcon; text: string; bg: string }
   volume: { Icon: Volume1, text: 'text-select', bg: 'bg-select' },
   wait: { Icon: Timer, text: 'text-warn', bg: 'bg-warn' },
   group: { Icon: Layers, text: 'text-vamp', bg: 'bg-vamp' },
-  // Telão: a linha ainda não faz nada ao tocar (Tarefa 6); o editor vem na Tarefa 10.
   photo: { Icon: ImageIcon, text: 'text-go', bg: 'bg-go' },
   slideshow: { Icon: Images, text: 'text-go', bg: 'bg-go' },
 }
@@ -39,7 +38,7 @@ export const StepRow = memo(function StepRow({ cue, index, selected, inGroup }: 
   const sortable = useSortable({ id: cue.id })
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
   // O texto é uma string no store: a linha só re-renderiza quando ele muda.
-  const text = useProjectStore((s) => stepLineText(cue, s.project ? cuesOf(s.project, cue.listId) : []))
+  const text = useProjectStore((s) => stepLineText(cue, s.project ? cuesOf(s.project, cue.listId) : [], (id) => s.assets[id]?.name))
   const waiting = useStepStore((s) => waitWith(s.waits, cue.id) !== null)
   const look = KIND_LOOK[cue.step.kind]
   const runnable = cue.step.kind !== 'wait'

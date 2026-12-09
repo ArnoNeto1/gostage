@@ -1,5 +1,6 @@
 import { ListPlus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { isDesktopApp } from '../../app/desktopBridge'
 import { STEP_NAMES, createStepCue } from '../../domain/steps'
 import type { StepKind } from '../../domain/types'
 import { useProjectStore } from '../../store/projectStore'
@@ -10,7 +11,12 @@ const ITEMS: ReadonlyArray<{ kind: StepKind; description: string }> = [
   { kind: 'volume', description: 'Abaixar ou subir as músicas' },
   { kind: 'wait', description: 'Tocar a linha de baixo sozinha depois de um tempo' },
   { kind: 'group', description: 'Disparar as linhas de baixo no mesmo instante' },
+  { kind: 'photo', description: 'Mostrar uma foto no telão' },
+  { kind: 'slideshow', description: 'Passar várias fotos no telão, uma depois da outra' },
 ]
+
+/** Foto e Sequência só existem no app do Windows (o telão). */
+const SCREEN_KINDS: readonly StepKind[] = ['photo', 'slideshow']
 
 /** O passo entra logo abaixo da linha selecionada (ou no fim da lista aberta); a seleção não muda e o editor abre. */
 function addStep(kind: StepKind): void {
@@ -54,7 +60,7 @@ export function StepAddMenu() {
       <TextButton
         icon={<ListPlus size={16} aria-hidden />}
         compactBelow="2xl"
-        title="Adicionar passo: volume, espera ou tocar juntas"
+        title="Adicionar passo: volume, espera, tocar juntas ou fotos no telão"
         onClick={() => setOpen((v) => !v)}
       >
         Adicionar passo
@@ -65,7 +71,7 @@ export function StepAddMenu() {
           aria-label="Adicionar passo"
           className="absolute right-0 z-30 mt-1 flex w-72 flex-col gap-0.5 rounded-lg border border-line-strong bg-panel p-1 shadow-2xl shadow-black/60"
         >
-          {ITEMS.map(({ kind, description }) => (
+          {ITEMS.filter(({ kind }) => isDesktopApp() || !SCREEN_KINDS.includes(kind)).map(({ kind, description }) => (
             <button
               key={kind}
               type="button"

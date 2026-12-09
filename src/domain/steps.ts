@@ -127,7 +127,11 @@ export const lineNumber = (index: number): string => String(index + 1).padStart(
 const secondsText = (value: number): string => String(value).replace('.', ',')
 
 /** Texto da linha de passo no roteiro. */
-export function stepLineText(cue: Cue & { step: CueStep }, cues: readonly Cue[]): string {
+export function stepLineText(
+  cue: Cue & { step: CueStep },
+  cues: readonly Cue[],
+  assetName: (assetId: string) => string | undefined = () => undefined,
+): string {
   const step = cue.step
   if (step.kind === 'wait') {
     return `Esperar ${secondsText(step.seconds)} s depois que a de cima ${step.from === 'start' ? 'começar' : 'acabar'}`
@@ -137,11 +141,11 @@ export function stepLineText(cue: Cue & { step: CueStep }, cues: readonly Cue[])
     if (count === 0) return 'Tocar juntas: nenhuma linha abaixo'
     return count === 1 ? 'Tocar juntas: só 1 de baixo' : `Tocar juntas: as ${count} de baixo`
   }
-  if (step.kind === 'photo') return step.assetId ? 'Foto no telão' : 'Foto: nenhuma escolhida'
+  if (step.kind === 'photo') return `Foto: ${(step.assetId && assetName(step.assetId)) || 'nenhuma'}`
   if (step.kind === 'slideshow') {
     const count = step.assetIds.length
-    if (count === 0) return 'Sequência de fotos: nenhuma foto'
-    return `Sequência de fotos: ${count} ${count === 1 ? 'foto' : 'fotos'}, ${secondsText(step.seconds)} s cada`
+    if (count === 0) return 'Sequência: nenhuma foto'
+    return `Sequência: ${count} ${count === 1 ? 'foto' : 'fotos'} · ${secondsText(step.seconds)} s cada`
   }
   const targetIndex = step.target === null ? -1 : cues.findIndex((c) => c.id === step.target)
   const who =

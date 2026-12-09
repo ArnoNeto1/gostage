@@ -8,6 +8,7 @@ import { useUiStore } from '../../store/uiStore'
 import { ConfirmButton } from '../common/buttons'
 import { ChoiceCards, Field, SliderField, SwitchField, formatSeconds, textInputClass, type ChoiceOption } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { PhotoFields, SlideshowFields } from './ScreenStepFields'
 
 const EMPTY: readonly Cue[] = []
 
@@ -66,6 +67,8 @@ export function StepEditor() {
         {step.kind === 'volume' && <VolumeFields cue={cue} step={step} setStep={setStep} />}
         {step.kind === 'wait' && <WaitFields step={step} setStep={setStep} />}
         {step.kind === 'group' && <GroupFields cue={cue} step={step} setStep={setStep} />}
+        {step.kind === 'photo' && <PhotoFields cueId={cue.id} step={step} />}
+        {step.kind === 'slideshow' && <SlideshowFields cueId={cue.id} step={step} />}
         <Field label="Nota de deixa" hint="Aparece em destaque na linha durante o evento.">
           <textarea
             value={cue.note}
