@@ -3,9 +3,10 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import * as controller from './app/controller'
-import { installDesktopBridge } from './app/desktopBridge'
+import { installDesktopBridge, isDesktopApp } from './app/desktopBridge'
 import { installMidiBridge } from './app/midiBridge'
 import { installRemoteBridge } from './app/remoteBridge'
+import { installProjector } from './projector/installProjector'
 import { installScreenBridge } from './projector/screenBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
@@ -53,6 +54,8 @@ installRemoteBridge()
 installMidiBridge()
 // Telão: monitores do app de Windows; reabre o telão se estava aberto.
 installScreenBridge()
+// Telão: o que aparece nele (vídeos, imagens presas, fotos e sequências) e a prévia. Só no app de Windows.
+if (isDesktopApp()) installProjector()
 installHotkeys(
   controller.dispatchKeyAction,
   () => {

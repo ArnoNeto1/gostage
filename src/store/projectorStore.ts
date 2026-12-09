@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { ScreenApi } from '../projector/view'
+import type { ScreenEntry } from '../projector/screenStack'
+import type { ScreenApi, ScreenContent } from '../projector/view'
 
 /**
  * Telão (só no app de Windows): os monitores ligados (o app manda), o monitor escolhido e se o operador
@@ -64,6 +65,14 @@ export function onProjectorPrefsChange(listener: PrefsListener | null): void {
   onPrefs = listener
 }
 
+type ReadyListener = () => void
+let onReady: ReadyListener | null = null
+
+/** Avisa quando uma janela do telão nova fica pronta (ela começa preta: o controle mostra o que está à mostra). */
+export function onProjectorScreenReady(listener: ReadyListener | null): void {
+  onReady = listener
+}
+
 type TelaoWindow = Window & { gostageScreen?: ScreenApi }
 
 let popup: TelaoWindow | null = null
@@ -91,7 +100,12 @@ interface ProjectorState {
   open: boolean
   /** O operador quer o telão aberto (guardado; reabre ao recarregar ou quando o monitor volta). */
   prefOpen: boolean
+  /** Apagar telão ligado (o controle do telão mantém). */
   blank: boolean
+  /** O que está ativo no telão, do mais antigo ao de cima (o controle do telão mantém; Tocando agora lê). */
+  entries: ScreenEntry[]
+  /** O que está no telão agora (a prévia "No telão" mostra o mesmo). */
+  preview: ScreenContent
 
   setScreens(screens: ScreenInfo[], onlyOne: boolean): void
   /** Preferências lidas do armazenamento: não contam como troca. */
@@ -134,6 +148,8 @@ export const useProjectorStore = create<ProjectorState>()((set, get) => {
     open: false,
     prefOpen: false,
     blank: false,
+    entries: [],
+    preview: { kind: 'black' },
 
     setScreens: (screens, onlyOne) => set({ screens, onlyOne }),
     loadPrefs: (prefs) => set({ targetId: prefs.targetId, prefOpen: prefs.open }),
@@ -157,6 +173,7 @@ export const useProjectorStore = create<ProjectorState>()((set, get) => {
         const api = screenOf(w)
         if (api) {
           watchClosed(w)
+          onReady?.()
           return api
         }
         await new Promise((r) => setTimeout(r, READY_STEP_MS))
@@ -183,7 +200,16 @@ export const useProjectorStore = create<ProjectorState>()((set, get) => {
     reset: () => {
       stopPoll()
       popup = null
-      set({ screens: [], onlyOne: false, targetId: null, open: false, prefOpen: false, blank: false })
+      set({
+        screens: [],
+        onlyOne: false,
+        targetId: null,
+        open: false,
+        prefOpen: false,
+        blank: false,
+        entries: [],
+        preview: { kind: 'black' },
+      })
     },
   }
 })
