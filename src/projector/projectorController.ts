@@ -31,6 +31,8 @@ export interface ProjectorDeps {
   subscribeEngine(fn: (snapshot: { channels: readonly ChannelInfo[] }) => void): () => void
   addEndListener(fn: (cueId: string, channelId: string, cut: boolean) => void): () => void
   videoOf(channelId: string): HTMLVideoElement | null
+  /** Quanto falta do fade-out do som do canal (s; 0 = nenhum): a imagem sai junto. */
+  fadeLeftOf(channelId: string): number
   cueOf(cueId: string): Cue | undefined
   photoUrl(assetId: string): string | null
   releasePhotoUrl(assetId: string): void
@@ -184,8 +186,8 @@ export function createProjectorController(deps: ProjectorDeps): ProjectorControl
     render(fadeMs, false)
   }
 
-  /** Tira a entrada do canal (e solta o loop dele depois da fusão). */
-  const dropChannel = (channelId: string): boolean => {
+  /** Tira a entrada do canal (e solta o loop dele depois da fusão de `fadeMs`). */
+  const dropChannel = (channelId: string, fadeMs = PHOTO_FADE_MS): boolean => {
     finished.add(channelId)
     const id = tracked.get(channelId)
     if (id === undefined) return false
@@ -194,7 +196,7 @@ export function createProjectorController(deps: ProjectorDeps): ProjectorControl
     const loop = loops.get(id)
     if (loop) {
       loops.delete(id)
-      later(PHOTO_FADE_MS + RELEASE_SLACK_MS, () => loop.dispose())
+      later(fadeMs + RELEASE_SLACK_MS, () => loop.dispose())
     }
     return true
   }
@@ -224,28 +226,34 @@ export function createProjectorController(deps: ProjectorDeps): ProjectorControl
 
   const onSnapshot = (snapshot: { channels: readonly ChannelInfo[] }): void => {
     let dirty = false
-    let fade = PHOTO_FADE_MS
+    /** Fusão de quem entrou por cima (vale mais) e de quem saiu de cima (a do fade do som). */
+    let enterFade: number | null = null
+    let leaveFade = PHOTO_FADE_MS
+    const shownId = shownEntry?.id
     const present = new Set<string>()
     for (const c of snapshot.channels) {
       present.add(c.id)
       if (isPreviewId(c.cueId)) continue
       if (LEAVING.has(c.status)) {
-        if (dropChannel(c.id)) dirty = true
+        // A imagem sai junto com o som: o resto do fade dele (fim da faixa, Abaixar e parar), no mínimo 0,5 s.
+        const fade = Math.max(PHOTO_FADE_MS, deps.fadeLeftOf(c.id) * 1000)
+        if (tracked.get(c.id) === shownId) leaveFade = Math.max(leaveFade, fade)
+        if (dropChannel(c.id, fade)) dirty = true
         continue
       }
       if (c.status !== 'playing' || tracked.has(c.id) || finished.has(c.id)) continue
-      const enterFade = enter(c)
-      if (enterFade === null) {
+      const fade = enter(c)
+      if (fade === null) {
         finished.add(c.id) // sem imagem: não olha de novo
         continue
       }
       dirty = true
-      fade = enterFade
+      enterFade = fade
     }
     for (const id of tracked.keys()) if (!present.has(id) && dropChannel(id)) dirty = true
     for (const id of finished) if (!present.has(id)) finished.delete(id)
     for (const id of toasted) if (!present.has(id)) toasted.delete(id)
-    if (dirty) changed(fade)
+    if (dirty) changed(enterFade ?? leaveFade)
   }
 
   const offEngine = deps.subscribeEngine(onSnapshot)
@@ -264,10 +272,11 @@ export function createProjectorController(deps: ProjectorDeps): ProjectorControl
       else stack = removeEntry(stack, id)
       changed()
     },
-    clearAll() {
-      for (const channelId of tracked.keys()) dropChannel(channelId)
+    clearAll(fadeMs) {
+      const fade = Math.max(PHOTO_FADE_MS, fadeMs ?? 0)
+      for (const channelId of tracked.keys()) dropChannel(channelId, fade)
       stack = clearStack(stack)
-      changed()
+      changed(fade)
     },
     toggleBlank() {
       stack = toggleBlank(stack)

@@ -47,6 +47,8 @@ interface Fake {
   timers: Map<number, { fn: () => void; at: number }>
   loops: string[]
   loopDisposed: string[]
+  /** Quanto falta do fade do som de cada canal (s). */
+  fadeLeft: Map<string, number>
   snapshot(channels: ChannelInfo[]): void
   end(cueId: string, channelId: string): void
   /** Avança o relógio e dispara os timers vencidos. */
@@ -71,6 +73,7 @@ function fake(): Fake {
     timers: new Map(),
     loops: [],
     loopDisposed: [],
+    fadeLeft: new Map(),
     snapshot: (channels) => onSnapshot?.({ channels }),
     end: (cueId, channelId) => onEnd?.(cueId, channelId, false),
     advance: (ms) => {
@@ -93,6 +96,7 @@ function fake(): Fake {
         onEnd = fn
         return () => (onEnd = null)
       },
+      fadeLeftOf: (channelId) => f.fadeLeft.get(channelId) ?? 0,
       videoOf: (channelId) =>
         ({ captureStream: () => new FakeStream([track()]), id: channelId }) as unknown as HTMLVideoElement,
       cueOf: (id) => f.cues.get(id),
@@ -317,6 +321,63 @@ describe('controle do telão', () => {
     expect(f.shown).toEqual([])
     f.fixed = 'logo'
     ctl.update()
+    expect(last(f)).toEqual([image('blob:logo'), PHOTO_FADE_MS])
+  })
+
+  it('video image fades out with cue.fadeOut at the end', () => {
+    f.cues.set('v', video('v'))
+    ctl = createProjectorController(f.deps)
+    f.snapshot([ch('c1', 'v', 'playing')])
+    // Fim automático (ou Trim Out): o som entra no fade-out da faixa, 3 s.
+    f.fadeLeft.set('c1', 3)
+    f.snapshot([ch('c1', 'v', 'fading')])
+    expect(last(f)).toEqual([BLACK, 3000])
+    // A captura só para depois da fusão inteira.
+    const stream = (f.shown[0][0] as unknown as { stream: FakeStream }).stream
+    f.advance(2000)
+    expect(stream.tracks[0].stopped).toBe(false)
+    f.advance(2000)
+    expect(stream.tracks[0].stopped).toBe(true)
+  })
+
+  it('operator lower-stop fades image with manualFadeOut', () => {
+    f.cues.set('s', song('s', { screen: { kind: 'photo', assetId: 'p' } }))
+    ctl = createProjectorController(f.deps)
+    f.snapshot([ch('c1', 's', 'playing')])
+    f.fadeLeft.set('c1', 4) // Abaixar e parar: o fade do operador (manualFadeOut)
+    f.snapshot([ch('c1', 's', 'fading')])
+    expect(last(f)).toEqual([BLACK, 4000])
+  })
+
+  it('short sound fade still leaves with at least 0,5 s', () => {
+    f.cues.set('v', video('v'))
+    ctl = createProjectorController(f.deps)
+    f.snapshot([ch('c1', 'v', 'playing')])
+    f.fadeLeft.set('c1', 0.1)
+    f.snapshot([ch('c1', 'v', 'fading')])
+    expect(last(f)).toEqual([BLACK, PHOTO_FADE_MS])
+  })
+
+  it('fading channel under another entry does not change the screen', () => {
+    f.cues.set('v', video('v'))
+    f.cues.set('w', video('w'))
+    ctl = createProjectorController(f.deps)
+    f.snapshot([ch('c1', 'v', 'playing')])
+    // Crossfade: a nova entra por cima e a antiga sai por baixo, sem troca a mais.
+    f.fadeLeft.set('c1', 3)
+    f.snapshot([ch('c1', 'v', 'fading'), ch('c2', 'w', 'playing')])
+    expect(f.shown).toHaveLength(2)
+    expect(last(f)[0].kind).toBe('stream')
+  })
+
+  it('fadeAll clears with fadeAllDuration', () => {
+    f.fixed = 'logo'
+    ctl = createProjectorController(f.deps)
+    ctl.show({ kind: 'photo', id: 'p1', assetId: 'a' })
+    ctl.clearAll(6000)
+    expect(last(f)).toEqual([image('blob:logo'), 6000])
+    ctl.show({ kind: 'photo', id: 'p2', assetId: 'b' })
+    ctl.clearAll() // Parar tudo e Pânico
     expect(last(f)).toEqual([image('blob:logo'), PHOTO_FADE_MS])
   })
 })

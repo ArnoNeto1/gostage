@@ -245,6 +245,7 @@ export class AudioEngine {
   addChannelEndListener(fn: (cueId: string, channelId: string, cut: boolean) => void): () => void { return this.endListeners.add(fn) }
   /** O <video> de um disparo do roteiro (linha de vídeo); `null` se não for vídeo ou já acabou. */
   videoOf(channelId: string): HTMLVideoElement | null { return this.cues?.get(channelId)?.videoElement() ?? null }
+  fadeLeftOf(channelId: string): number { return this.cues?.get(channelId)?.fadeLeft() ?? 0 }
 
   /** Troca inteligente: o plano da emenda de um disparo do roteiro (`null` = a emenda de hoje, faltando N s). */
   setFollowPlan(channelId: string, plan: FollowPlan | null): void {

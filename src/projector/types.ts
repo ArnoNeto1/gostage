@@ -8,8 +8,8 @@ export interface ProjectorController {
   show(entry: ScreenEntry): void
   /** Tira do telão (acabou ou foi parada); volta o anterior ativo ou a tela fixa. */
   remove(id: string): void
-  /** Parar tudo, Pânico e Abaixar e parar tudo: o telão vai para a tela fixa. */
-  clearAll(): void
+  /** Parar tudo, Pânico e Abaixar e parar tudo: o telão vai para a tela fixa (`fadeMs`: a fusão; padrão 0,5 s). */
+  clearAll(fadeMs?: number): void
   /** Apagar telão: liga/desliga a tela fixa por cima de tudo. */
   toggleBlank(): void
 }

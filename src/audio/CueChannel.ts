@@ -127,6 +127,8 @@ export class CueChannel implements EntryChannel {
 
   /** O <video> desta linha (telão); `null` em música. */
   videoElement(): HTMLVideoElement | null { return this.disposed ? null : this.deck.video }
+  /** Quanto falta do fade-out em curso (s); 0 = sem fade (o telão tira a imagem junto com o som). */
+  fadeLeft(): number { return this.status === 'fading' ? Math.max(0, this.fade.endsAt - this.ctx.currentTime) : 0 }
 
   /** O start() já foi pedido (a pré-armada e a próxima da entrada alinhada esperam por ele). */
   get isStarted(): boolean { return this.started }

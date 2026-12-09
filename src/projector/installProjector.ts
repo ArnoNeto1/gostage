@@ -41,6 +41,7 @@ export function installProjector(): () => void {
     subscribeEngine: (fn) => engine.subscribe(fn),
     addEndListener: (fn) => engine.addChannelEndListener(fn),
     videoOf: (channelId) => engine.videoOf(channelId),
+    fadeLeftOf: (channelId) => engine.fadeLeftOf(channelId),
     cueOf: (cueId) => project()?.cues.find((c) => c.id === cueId),
     photoUrl: (assetId) => engine.registry.acquireUrl(assetId),
     releasePhotoUrl: (assetId) => engine.registry.releaseUrl(assetId),

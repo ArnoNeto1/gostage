@@ -218,7 +218,8 @@ export const duckRelease = (): void => engine().setDuck(false)
 export function fadeAll(): void {
   steps.cancel() // a Esperar cancela antes de o motor parar (também no Parar tudo)
   engine().fadeAll()
-  projector().clearAll() // vídeos e sequências saem: o telão vai para a tela fixa
+  // Vídeos e sequências saem: o telão vai para a tela fixa junto com o fade do som.
+  projector().clearAll((project()?.settings.fadeAllDuration ?? 0) * 1000)
 }
 export const lowerAll = (): void => engine().lowerAll()
 export const raiseAll = (): void => engine().raiseAll()
