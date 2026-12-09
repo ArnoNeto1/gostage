@@ -36,6 +36,14 @@ export function rowMedia(cue: Cue, registry: Pick<AssetRegistry, 'hasSource'>): 
   return registry.hasSource(videoKey(cue.video.file)) ? 'ready' : 'missingVideo'
 }
 
+/** Situação do arquivo de uma linha (`rowMedia`). */
+export type RowMedia = ReturnType<typeof rowMedia>
+
+/** Aviso da linha que o TOCAR (ou a emenda) pulou: sem arquivo, ou vídeo que não está neste computador. */
+export function skippedMediaText(cue: Cue, media: RowMedia): string {
+  return media === 'missingVideo' ? `"${cue.name}": o vídeo não está neste computador e foi pulado` : `"${cue.name}" não tem áudio e foi pulada`
+}
+
 /** Aviso do TOCAR numa linha cujo arquivo o motor não tem. */
 export function missingMediaText(cue: Cue): string {
   return cue.assetId === null && cue.video ? `"${cue.name}": o vídeo não está neste computador` : `"${cue.name}" não tem arquivo de áudio`

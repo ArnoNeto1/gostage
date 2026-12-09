@@ -1,6 +1,6 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { isAlignedPlan, type FollowDue } from '../audio/followPlan'
-import { mediaKeyOf } from '../audio/mediaSource'
+import { rowMedia, skippedMediaText } from '../audio/mediaSource'
 import { cuesOf, followTarget, loopsBack } from '../domain/lists'
 import { effectiveFollow } from '../domain/sequence'
 import { isStep } from '../domain/steps'
@@ -90,12 +90,14 @@ export function createFollow(deps: FollowDeps) {
     // tocando cancela a emenda dela, embora o motor tenha guardado o ajuste de quando ela começou.
     if (!effectiveFollow(step.cues[step.index], project.lists).autoFollow) return false
     const plan = due.plan?.nextCueId === next.id ? due.plan : null
-    if (plan && isAlignedPlan(plan) && mediaKeyOf(next)) {
+    // Vídeo que não está neste computador: pulado como música sem áudio (a emenda não trava nele).
+    const media = rowMedia(next, engine().registry)
+    if (plan && isAlignedPlan(plan) && media === 'ready') {
       return engine().playCue(deps.effective(next), { from: fromChannelId, crossfade: due.crossfade, plan }) !== null
     }
     if (!deps.takeGuard(step.listId)) return false
-    if (!mediaKeyOf(next)) {
-      engine().notice('warning', 'cue', `"${next.name}" não tem áudio e foi pulada`, next.id)
+    if (media !== 'ready') {
+      engine().notice('warning', 'cue', skippedMediaText(next, media), next.id)
       deps.steps.advanceAfter(step.listId, step.nextIndex, firedNow(next.name, null))
       return false
     }

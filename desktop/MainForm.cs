@@ -259,19 +259,40 @@ internal sealed class MainForm : Form
         var deferral = e.GetDeferral();
         try
         {
-            e.NewWindow = await _screens.Open(environment, _projector.TargetId);
+            // Janela fechada antes de ficar pronta, motor caindo ou qualquer outra falha: nada escapa deste
+            // async void (a caixa de exceção do .NET apareceria por cima do app); a página vê a janela fechada.
+            var core = await NewWindowGuard.OpenAsync(() => _screens.Open(environment, _projector.TargetId),
+                _screens.CloseWindow, LogProjectorError);
+            if (core is not null) e.NewWindow = core;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+        catch (Exception ex)
         {
-            // Janela fechada antes de ficar pronta ou motor caindo: a página vê a janela fechada.
-            _screens.CloseWindow();
+            LogProjectorError(ex);
+            try
+            {
+                _screens.CloseWindow();
+            }
+            catch (Exception closeError)
+            {
+                LogProjectorError(closeError);
+            }
         }
         finally
         {
-            e.Handled = true;
-            deferral.Complete();
+            try
+            {
+                e.Handled = true;
+                deferral.Complete();
+            }
+            catch (Exception ex)
+            {
+                LogProjectorError(ex);
+            }
         }
     }
+
+    private static void LogProjectorError(Exception ex) =>
+        System.Diagnostics.Trace.WriteLine($"[GoStage] telão: {ex.GetType().Name}: {ex.Message}");
 
     private static void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
     {

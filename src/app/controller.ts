@@ -1,4 +1,5 @@
 import { AudioEngine } from '../audio/AudioEngine'
+import { rowMedia } from '../audio/mediaSource'
 import { cuesOf, followTarget, loopsBack } from '../domain/lists'
 import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
@@ -63,6 +64,7 @@ const steps = new StepRunner({
   autoFire: (listId) => autoFire(listId),
   publish: (listId, view) => useStepStore.getState().setPending(listId, view),
   showOnScreen: (entry) => projector().show(entry),
+  media: (cue) => rowMedia(cue, engine().registry),
   listLabel: (listId) => {
     const lists = project()?.lists ?? []
     return lists.length > 1 ? lists.find((l) => l.id === listId)?.name.trim() || 'Lista' : undefined

@@ -18,6 +18,14 @@ export interface ScreenInfo {
   hasApp: boolean
 }
 
+/**
+ * Monitor do telão quando nenhum foi escolhido: o primeiro que não é o do app; senão o do app. A janela
+ * Telão marca este e o "Abrir telão" abre nele (`null` = o app ainda não mandou os monitores).
+ */
+export function defaultTarget(screens: readonly ScreenInfo[]): string | null {
+  return screens.find((s) => !s.hasApp)?.id ?? screens[0]?.id ?? null
+}
+
 /** O que fica guardado neste computador (kv `projector`). */
 export interface ProjectorPrefs {
   targetId: string | null
@@ -161,8 +169,11 @@ export const useProjectorStore = create<ProjectorState>()((set, get) => {
     openScreen: async () => {
       const ready = screenOf(popup)
       if (ready) return ready
-      // O app precisa saber o monitor antes do window.open (é nele que a janela nasce).
-      io.post({ type: 'stagecue:projector:target', id: get().targetId })
+      // O app precisa saber o monitor antes do window.open (é nele que a janela nasce). Nenhum escolhido:
+      // o padrão (o marcado na janela Telão), guardado, para o app avisar "desconectado" e "voltou".
+      const fallback = get().targetId === null ? defaultTarget(get().screens) : null
+      if (fallback !== null) get().setTarget(fallback)
+      else io.post({ type: 'stagecue:projector:target', id: get().targetId })
       const w = io.open(PAGE, WINDOW_NAME) as TelaoWindow | null
       if (!w) return null
       popup = w

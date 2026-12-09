@@ -3,7 +3,7 @@ import { AudioEngine } from '../../audio/AudioEngine'
 import { ONLY_ONE_HINT, screenLabel } from '../../app/projectorText'
 import { isPhotoFile, PHOTO_ACCEPT_ATTR } from '../../domain/screen'
 import { importPhotoFile } from '../../services/photoService'
-import { useProjectorStore } from '../../store/projectorStore'
+import { defaultTarget, useProjectorStore } from '../../store/projectorStore'
 import { useProjectStore } from '../../store/projectStore'
 import { useUiStore } from '../../store/uiStore'
 import { TextButton } from '../common/buttons'
@@ -22,7 +22,7 @@ function ProjectorDialogBody() {
   const targetId = useProjectorStore((s) => s.targetId)
   const isOpen = useProjectorStore((s) => s.open)
   const setTarget = useProjectorStore((s) => s.setTarget)
-  const chosen = targetId ?? screens.find((s) => !s.hasApp)?.id ?? screens[0]?.id ?? null
+  const chosen = targetId ?? defaultTarget(screens)
   return (
     <Modal title="Telão" onClose={close} size="md">
       <div className="flex flex-col gap-5">

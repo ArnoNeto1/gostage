@@ -8,6 +8,7 @@ import { installMidiBridge } from './app/midiBridge'
 import { installRemoteBridge } from './app/remoteBridge'
 import { installProjector } from './projector/installProjector'
 import { startMediaCleanup } from './projector/installMediaCleanup'
+import { restoreThenCleanMedia } from './projector/mediaCleanup'
 import { installScreenBridge } from './projector/screenBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
@@ -75,13 +76,10 @@ installHotkeys(
   () => useKeymapStore.getState().cancelCapture(),
 )
 loadMachinePreferences().catch(() => undefined)
-restoreLastSession()
-  // Terminou de abrir: limpa a pasta de vídeos do telão (só no app de Windows).
-  .then(() => startMediaCleanup())
-  .catch((err: unknown) => {
-    const reason = err instanceof Error ? err.message : String(err)
-    useProjectStore.getState().failLoading(`Não foi possível abrir o banco local: ${reason}`)
-  })
+// Terminou de abrir: limpa a pasta de vídeos do telão (só no app de Windows). Falha da limpeza só vai ao console.
+void restoreThenCleanMedia(restoreLastSession, startMediaCleanup, (reason) =>
+  useProjectStore.getState().failLoading(`Não foi possível abrir o banco local: ${reason}`),
+)
 
 // App instalável: o service worker guarda o app para abrir sem internet. Só no build final
 // (no desenvolvimento ele atrapalharia o recarregamento automático) e fora do app de Windows,

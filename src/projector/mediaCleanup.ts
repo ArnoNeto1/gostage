@@ -28,3 +28,22 @@ export async function runMediaCleanup(deps: MediaCleanupDeps): Promise<void> {
   }
   deps.cleanup(filesInUse(projects))
 }
+
+/**
+ * Abre a última sessão (`restore`) e só depois limpa a pasta "midia" (`clean`). A limpeza roda fora da
+ * abertura: uma falha dela vai só para o console e nunca troca o app pela tela de erro do banco (`fail`).
+ */
+export function restoreThenCleanMedia(
+  restore: () => Promise<void>,
+  clean: () => Promise<void>,
+  fail: (reason: string) => void,
+): Promise<void> {
+  return restore().then(
+    () => {
+      void Promise.resolve()
+        .then(clean)
+        .catch((err: unknown) => console.warn('[GoStage] a limpeza da pasta de vídeos falhou', err))
+    },
+    (err: unknown) => fail(err instanceof Error ? err.message : String(err)),
+  )
+}

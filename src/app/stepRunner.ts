@@ -1,4 +1,4 @@
-import { mediaKeyOf } from '../audio/mediaSource'
+import { mediaKeyOf, skippedMediaText, type RowMedia } from '../audio/mediaSource'
 import { OneShotTimer } from '../audio/oneShotTimer'
 import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { groupMembers, isStep } from '../domain/steps'
@@ -46,6 +46,11 @@ export interface StepDeps {
   restartId?(listId: string): string | null
   /** Põe no telão, por cima do que está (linha Foto ou Sequência). Não mexe no som. */
   showOnScreen(entry: ScreenEntry): void
+  /**
+   * O arquivo da linha (`rowMedia` com o motor): vídeo que não está neste computador é pulado como música
+   * sem áudio. Ausente = só olha se a linha tem arquivo.
+   */
+  media?(cue: Cue): RowMedia
 }
 
 /** A espera armada de uma lista: a vista da tela e o que ela ainda espera. */
@@ -64,7 +69,6 @@ const LIVE: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused'
 /** Disparo que ainda não acabou (o fim dele ainda vai chegar). */
 const NOT_ENDED: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading', 'stopping'])
 
-const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
 const noPhotoText = (cue: Cue): string => `"${cue.name}" não tem foto e foi pulada`
 const noPhotosText = (cue: Cue): string => `"${cue.name}" não tem fotos e foi pulada`
 const CHANGED_TEXT = 'A espera foi cancelada: o roteiro mudou'
@@ -282,9 +286,15 @@ export class StepRunner {
     this.deps.publish(listId, null)
   }
 
+  /** O arquivo da linha: `ready` toca; `none` e `missingVideo` são pulados com aviso. */
+  private mediaOf(cue: Cue): RowMedia {
+    return this.deps.media?.(cue) ?? (mediaKeyOf(cue) ? 'ready' : 'none')
+  }
+
   private fireMusic(listId: string, index: number, cue: Cue): boolean {
-    if (!mediaKeyOf(cue)) {
-      this.deps.notice('warning', skippedText(cue), cue.id)
+    const media = this.mediaOf(cue)
+    if (media !== 'ready') {
+      this.deps.notice('warning', skippedMediaText(cue, media), cue.id)
       this.advanceAfter(listId, index, this.nothing(cue))
       return false
     }
@@ -373,8 +383,9 @@ export class StepRunner {
         if (this.runScreen(cue, cue.step)) ranStep = true
       } else if (isStep(cue)) {
         continue
-      } else if (!mediaKeyOf(cue)) {
-        this.deps.notice('warning', skippedText(cue), cue.id)
+      } else if (this.mediaOf(cue) !== 'ready') {
+        const media = this.mediaOf(cue)
+        this.deps.notice('warning', skippedMediaText(cue, media), cue.id)
       } else {
         tried = true
         const channel = this.deps.playMusic(cue, fired.channels.length > 0)

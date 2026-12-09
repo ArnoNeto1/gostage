@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createCue, createProject } from '../src/domain/defaults'
 import type { Cue, Project } from '../src/domain/types'
-import { filesInUse, runMediaCleanup } from '../src/projector/mediaCleanup'
+import { filesInUse, restoreThenCleanMedia, runMediaCleanup } from '../src/projector/mediaCleanup'
 
 const withCues = (cues: Cue[]): Project => ({ ...createProject('Evento'), cues })
 
@@ -29,5 +29,44 @@ describe('limpeza da pasta midia', () => {
     const cleanup = vi.fn()
     await runMediaCleanup({ allProjects: () => Promise.reject(new Error('banco')), cleanup })
     expect(cleanup).not.toHaveBeenCalled()
+  })
+})
+
+describe('limpeza depois de abrir o app', () => {
+  it('uma falha da limpeza nunca vira "Não foi possível abrir o banco local"', async () => {
+    const fail = vi.fn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await restoreThenCleanMedia(
+      () => Promise.resolve(),
+      () => Promise.reject(new Error('post caiu')),
+      fail,
+    )
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fail).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('nem se a limpeza estourar na hora', async () => {
+    const fail = vi.fn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    await restoreThenCleanMedia(
+      () => Promise.resolve(),
+      () => {
+        throw new Error('cleanup')
+      },
+      fail,
+    )
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fail).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('falha ao abrir: avisa e não limpa', async () => {
+    const fail = vi.fn()
+    const clean = vi.fn(() => Promise.resolve())
+    await restoreThenCleanMedia(() => Promise.reject(new Error('banco')), clean, fail)
+    expect(fail).toHaveBeenCalledWith('banco')
+    expect(clean).not.toHaveBeenCalled()
   })
 })

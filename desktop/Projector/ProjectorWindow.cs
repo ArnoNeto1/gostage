@@ -7,7 +7,8 @@ namespace GoStage.Desktop.Projector;
 /// A janela do telão: a página projector.html, aberta pela principal (<c>window.open</c>) e posta pelo app no
 /// monitor escolhido. Em outro monitor: sem borda, tela cheia, sempre por cima e sem nunca tomar o foco
 /// (teclado, celular e controladora continuam no GoStage). No monitor do próprio GoStage (ensaio só com o
-/// notebook): janela comum de 1/4 da tela, centralizada, que dá para mover e fechar.
+/// notebook): janela comum de 1/4 da tela, no canto de baixo à direita (nunca no meio do app), que dá para
+/// mover e fechar.
 /// </summary>
 internal sealed class ProjectorWindow : Form
 {
@@ -32,16 +33,27 @@ internal sealed class ProjectorWindow : Form
         }
         else
         {
-            var area = target.WorkingArea;
-            var size = new Size(area.Width / 2, area.Height / 2);
-            Bounds = new Rectangle(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2,
-                size.Width, size.Height);
+            Bounds = WindowedBounds(target.WorkingArea);
         }
         Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Black };
         Controls.Add(Web);
     }
 
     public WebView2 Web { get; }
+
+    /// <summary>Margem da janela de 1/4 até a borda da área de trabalho (px).</summary>
+    private const int WindowedMargin = 16;
+
+    /// <summary>
+    /// A janela de 1/4 no monitor do GoStage: o quarto de baixo à direita da área de trabalho, com 16 px de
+    /// margem em volta. Nunca cobre o centro da tela, onde está a lista e o TOCAR.
+    /// </summary>
+    internal static Rectangle WindowedBounds(Rectangle area)
+    {
+        var left = area.X + area.Width / 2 + WindowedMargin;
+        var top = area.Y + area.Height / 2 + WindowedMargin;
+        return new Rectangle(left, top, area.Right - WindowedMargin - left, area.Bottom - WindowedMargin - top);
+    }
 
     /// <summary>Aparece sem tirar o foco da janela do GoStage.</summary>
     protected override bool ShowWithoutActivation => true;
