@@ -104,3 +104,14 @@ export function usesScreen(project: Project): boolean {
     project.cues.some((cue) => cue.video !== undefined || cue.screen !== undefined || cue.step?.kind === 'photo' || cue.step?.kind === 'slideshow')
   )
 }
+
+/** Fotos aceitas no telão. */
+export const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'] as const
+/** Atributo `accept` do seletor de fotos. */
+export const PHOTO_ACCEPT_ATTR = PHOTO_EXTENSIONS.join(',')
+
+/** O arquivo tem extensão de foto aceita (JPG, PNG ou WebP). */
+export function isPhotoFile(file: Pick<File, 'name'>): boolean {
+  const name = file.name.toLowerCase()
+  return PHOTO_EXTENSIONS.some((ext) => name.endsWith(ext))
+}
