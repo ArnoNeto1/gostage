@@ -8,6 +8,7 @@ import { rampTo, rampWith, rampWithAt, type RampCurve } from './ramp'
 import { ChannelLevels } from './channelLevels'
 import { ChannelFade, END_GUARD, fillTiming, type FadeKind } from './channelFades'
 import { ChannelLower } from './channelLower'
+import { mediaKeyOf } from './mediaSource'
 import type { ChannelHooks, CueChannelOptions } from './channelTypes'
 import { SegmentDeck } from './SegmentDeck'
 import type { ChannelInfo, ChannelStatus, ChannelTiming } from './types'
@@ -68,8 +69,8 @@ export class CueChannel implements EntryChannel {
 
   constructor(opts: CueChannelOptions) {
     const { ctx, cue, registry } = opts
-    if (!cue.assetId) throw new Error('Faixa sem arquivo de áudio')
-    const assetId = cue.assetId
+    const assetId = mediaKeyOf(cue) // áudio do banco ou vídeo da pasta "midia"
+    if (!assetId) throw new Error('Faixa sem arquivo de áudio')
     this.id = `ch${++sequence}`
     this.cueId = cue.id
     this.assetId = assetId
@@ -123,6 +124,9 @@ export class CueChannel implements EntryChannel {
   }
 
   get isDisposed(): boolean { return this.disposed }
+
+  /** O <video> desta linha (telão); `null` em música. */
+  videoElement(): HTMLVideoElement | null { return this.disposed ? null : this.deck.video }
 
   /** O start() já foi pedido (a pré-armada e a próxima da entrada alinhada esperam por ele). */
   get isStarted(): boolean { return this.started }

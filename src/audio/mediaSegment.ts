@@ -1,9 +1,9 @@
 const HAVE_METADATA = 1
 const HAVE_FUTURE_DATA = 3
 
-/** Um <audio> ligado ao grafo: <audio> → MediaElementSource → gain → destino. */
+/** Um <audio> (ou <video> do telão) ligado ao grafo: elemento → MediaElementSource → gain → destino. */
 export interface MediaSegment {
-  readonly el: HTMLAudioElement
+  readonly el: HTMLMediaElement
   readonly source: MediaElementAudioSourceNode
   readonly gain: GainNode
   /** 'loop' = pré-carregado para o próximo giro do loop ou a próxima volta do trecho (falha nele não é fatal). */
@@ -23,6 +23,8 @@ export interface OpenSegmentOptions {
   initialGain: number
   role: MediaSegment['role']
   timeoutMs: number
+  /** Vídeo do telão (pasta "midia" do app): abre num <video> em vez de <audio>. */
+  video?: boolean
   /** Erro de mídia depois de aberto (ex.: falha de decodificação no meio da faixa). */
   onError: (segment: MediaSegment) => void
 }
@@ -33,7 +35,7 @@ export interface OpenSegmentOptions {
  * Se falhar, o segmento já sai fechado (o chamador só libera o que ele mesmo adquiriu).
  */
 export async function openMediaSegment(opts: OpenSegmentOptions): Promise<MediaSegment> {
-  const el = new Audio()
+  const el = opts.video ? createVideoElement() : new Audio()
   el.preload = 'auto'
   const source = opts.ctx.createMediaElementSource(el)
   const gain = new GainNode(opts.ctx, { gain: opts.initialGain })
@@ -54,6 +56,18 @@ export async function openMediaSegment(opts: OpenSegmentOptions): Promise<MediaS
   segment.errorListener = onError
   el.addEventListener('error', onError)
   return segment
+}
+
+/**
+ * O <video> do telão: o som também passa pelo grafo. A pasta "midia" é outra origem, então
+ * `crossOrigin` vem antes do `src` (senão o MediaElementSource só entrega silêncio).
+ */
+function createVideoElement(): HTMLVideoElement {
+  const el = document.createElement('video')
+  el.crossOrigin = 'anonymous'
+  el.playsInline = true
+  el.muted = false
+  return el
 }
 
 /** Para e desliga o segmento, liberando o decodificador. `false` se já estava fechado. */

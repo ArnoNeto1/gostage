@@ -5,9 +5,10 @@ import { CUE_DEBOUNCE_MS } from './constants'
 import { CueChannel, type ChannelHooks } from './CueChannel'
 import { PREVIEW_PREFIX, createTriggerGuard, isPreviewId, planTransition, type OthersFade } from './decisions'
 import { isAlignedPlan, type FollowDue, type FollowPlan } from './followPlan'
+import { hasPlayableMedia, mediaKeyOf, missingMediaText } from './mediaSource'
 import { createChannelTiming, type ChannelInfo, type ChannelTiming, type EngineNotice } from './types'
 
-const standbyKey = (cue: Cue): string => `${cue.id}|${cue.assetId ?? ''}|${cue.trimIn}`
+const standbyKey = (cue: Cue): string => `${cue.id}|${mediaKeyOf(cue) ?? ''}|${cue.trimIn}`
 
 /** A pré-armada (aberta no Trim In) serve à emenda com plano se o plano parte até este tanto do Trim In (s). */
 const STANDBY_START_TOLERANCE = 0.02
@@ -88,10 +89,10 @@ export class CuePlayer {
    */
   arm(cue: Cue | null, scope?: (cueId: string) => boolean): void {
     this.cancelPending((pair) => pair.to.cueId !== cue?.id && (scope?.(pair.to.cueId) ?? true))
-    const key = cue?.assetId ? standbyKey(cue) : null
+    const key = cue && mediaKeyOf(cue) ? standbyKey(cue) : null
     if (this.standby && this.standby.key === key) return
     this.disposeStandby()
-    if (!cue?.assetId || !key || !this.opts.registry.hasBlob(cue.assetId)) {
+    if (!cue || !key || !hasPlayableMedia(cue, this.opts.registry)) {
       this.opts.onChange()
       return
     }
@@ -119,8 +120,8 @@ export class CuePlayer {
    */
   play(cue: Cue, follow?: FollowStart, from?: number, scope?: (cueId: string) => boolean): string | null {
     if (!follow) this.cancelPending((pair) => scope?.(pair.to.cueId) ?? true)
-    if (!cue.assetId || !this.opts.registry.hasBlob(cue.assetId)) {
-      this.opts.notice('error', `"${cue.name}" não tem arquivo de áudio`, cue.id)
+    if (!hasPlayableMedia(cue, this.opts.registry)) {
+      this.opts.notice('error', missingMediaText(cue), cue.id)
       return null
     }
     if (follow?.plan && isAlignedPlan(follow.plan)) return this.alignEntry(cue, follow, follow.plan)

@@ -1,3 +1,4 @@
+import { mediaKeyOf } from '../audio/mediaSource'
 import { OneShotTimer } from '../audio/oneShotTimer'
 import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { groupMembers, isStep } from '../domain/steps'
@@ -274,7 +275,7 @@ export class StepRunner {
   }
 
   private fireMusic(listId: string, index: number, cue: Cue): boolean {
-    if (!cue.assetId) {
+    if (!mediaKeyOf(cue)) {
       this.deps.notice('warning', skippedText(cue), cue.id)
       this.advanceAfter(listId, index, this.nothing(cue))
       return false
@@ -339,7 +340,7 @@ export class StepRunner {
         fired.busyUntil = Math.max(fired.busyUntil, this.runVolume(cue, cue.step, fired.channels).busyUntil)
       } else if (isStep(cue)) {
         continue
-      } else if (!cue.assetId) {
+      } else if (!mediaKeyOf(cue)) {
         this.deps.notice('warning', skippedText(cue), cue.id)
       } else {
         tried = true
@@ -361,7 +362,7 @@ export function firstMusicOf(cues: readonly Cue[], index: number): Cue | null {
   if (cue.step.kind !== 'group') return null
   for (const member of groupMembers(cues, index)) {
     const m = cues[member]
-    if (!isStep(m) && m.assetId) return m
+    if (!isStep(m) && mediaKeyOf(m)) return m
   }
   return null
 }

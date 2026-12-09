@@ -22,6 +22,8 @@ export class AssetRegistry {
   private readonly durations = new Map<string, number>()
   private readonly loudness = new Map<string, AssetLoudness>()
   private readonly urls = new Map<string, UrlEntry>()
+  /** Vídeos da pasta "midia" do app: URL fixa (sem ObjectURL, sem contagem). */
+  private readonly fixedUrls = new Map<string, string>()
   private readonly buffers = new Map<string, AudioBuffer>()
   private readonly decoding = new Map<string, Promise<AudioBuffer>>()
   /** Áudios de efeito cuja última decodificação falhou (o editor mostra, em vez de "carregando"). */
@@ -37,6 +39,17 @@ export class AssetRegistry {
 
   hasBlob(assetId: string): boolean {
     return this.blobs.has(assetId)
+  }
+
+  /** Vídeo da pasta "midia": toca direto da URL do app (chave `video:‹arquivo›`). */
+  setUrl(key: string, url: string, duration = 0): void {
+    this.fixedUrls.set(key, url)
+    if (duration > 0) this.durations.set(key, duration)
+  }
+
+  /** O motor tem o arquivo desta chave (Blob do banco ou URL da pasta "midia")? */
+  hasSource(key: string): boolean {
+    return this.blobs.has(key) || this.fixedUrls.has(key)
   }
 
   /** Duração conhecida (s); 0 se desconhecida. */
@@ -67,6 +80,8 @@ export class AssetRegistry {
 
   /** Pega a ObjectURL do asset (incrementa referências). Sempre pareie com `releaseUrl`. */
   acquireUrl(assetId: string): string | null {
+    const fixed = this.fixedUrls.get(assetId)
+    if (fixed) return fixed
     const blob = this.blobs.get(assetId)
     if (!blob) return null
     let entry = this.urls.get(assetId)
@@ -181,6 +196,7 @@ export class AssetRegistry {
 
   removeAsset(assetId: string): void {
     this.blobs.delete(assetId)
+    this.fixedUrls.delete(assetId)
     this.durations.delete(assetId)
     this.loudness.delete(assetId)
     this.buffers.delete(assetId)
@@ -192,6 +208,7 @@ export class AssetRegistry {
   /** Troca de evento: esquece tudo. URLs ainda em uso são revogadas no último releaseUrl. */
   clear(): void {
     this.blobs.clear()
+    this.fixedUrls.clear()
     this.durations.clear()
     this.loudness.clear()
     this.buffers.clear()

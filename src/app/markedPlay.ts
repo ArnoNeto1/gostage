@@ -1,3 +1,4 @@
+import { mediaKeyOf } from '../audio/mediaSource'
 import { isStep } from '../domain/steps'
 import type { Cue } from '../domain/types'
 
@@ -21,9 +22,9 @@ export interface MarkedPlan {
 export function planMarkedPlay(cues: readonly Cue[], marked: ReadonlySet<string>, selectedId: string | null): MarkedPlan {
   const inList = cues.filter((cue) => marked.has(cue.id) && !isStep(cue))
   if (inList.length < 2) return { play: [], skipped: [], nextSelectedId: undefined }
-  const withAudio = inList.filter((cue) => cue.assetId !== null)
+  const withAudio = inList.filter((cue) => mediaKeyOf(cue) !== null)
   const play = withAudio.map((cue, i) => (i === 0 ? cue : { ...cue, transition: 'overlap' as const }))
-  const skipped = inList.filter((cue) => cue.assetId === null)
+  const skipped = inList.filter((cue) => mediaKeyOf(cue) === null)
   let nextSelectedId: string | null | undefined
   if (selectedId !== null && marked.has(selectedId) && inList.some((cue) => cue.id === selectedId)) {
     const last = cues.indexOf(inList[inList.length - 1])

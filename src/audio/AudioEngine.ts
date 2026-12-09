@@ -10,6 +10,7 @@ import { buildEngineSnapshot, keepsPendingNotice } from './engineSnapshot'
 import type { FollowDue, FollowPlan } from './followPlan'
 import { InputMixer } from './InputMixer'
 import { createMasterChain, type MasterChain } from './masterChain'
+import { createEndListeners } from './mediaSource'
 import { OutputRouter } from './outputDevices'
 import { PadCommands } from './padCommands'
 import { PadPlayer } from './PadPlayer'
@@ -60,6 +61,7 @@ export class AudioEngine {
   private followHandler: ((cueId: string, channelId: string, due: FollowDue) => void) | null = null
   private followCommitHandler: ((cueId: string) => void) | null = null
   private channelEndHandler: ((cueId: string, channelId: string, cut: boolean) => void) | null = null
+  private readonly endListeners = createEndListeners()
   /** Saída de áudio do evento: escolha, nomes, devicechange e volta à saída padrão. */
   readonly outputs = new OutputRouter({
     getContext: () => this.ctx,
@@ -117,7 +119,7 @@ export class AudioEngine {
       notice: (level, message, refId) => this.notice(level, 'cue', message, refId),
       onFollowDue: (cueId, channelId, due) => this.followHandler?.(cueId, channelId, due),
       onFollowCommitted: (cueId) => this.followCommitHandler?.(cueId),
-      onChannelEnded: (cueId, channelId, cut) => this.channelEndHandler?.(cueId, channelId, cut),
+      onChannelEnded: (cueId, channelId, cut) => (this.channelEndHandler?.(cueId, channelId, cut), this.endListeners.emit(cueId, channelId, cut)),
     })
     this.pads = new PadPlayer(ctx, chain.sfxBus, () => this.queueNotify(), () => this.settings.loopCrossfade)
     primeParam(chain.duckGain.gain, this.duck.active ? this.settings.duckLevel : 1, ctx.currentTime)
@@ -239,6 +241,10 @@ export class AudioEngine {
 
   /** Fim de cada disparo do roteiro: sozinho ou cortado por um comando (`cut`). O Esperar pelo fim conta só o primeiro. */
   setChannelEndHandler(handler: ((cueId: string, channelId: string, cut: boolean) => void) | null): void { this.channelEndHandler = handler }
+  /** Mais quem ouve o fim dos disparos (o telão); todos são chamados. Devolve o cancelamento. */
+  addChannelEndListener(fn: (cueId: string, channelId: string, cut: boolean) => void): () => void { return this.endListeners.add(fn) }
+  /** O <video> de um disparo do roteiro (linha de vídeo); `null` se não for vídeo ou já acabou. */
+  videoOf(channelId: string): HTMLVideoElement | null { return this.cues?.get(channelId)?.videoElement() ?? null }
 
   /** Troca inteligente: o plano da emenda de um disparo do roteiro (`null` = a emenda de hoje, faltando N s). */
   setFollowPlan(channelId: string, plan: FollowPlan | null): void {

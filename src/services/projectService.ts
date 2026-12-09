@@ -1,10 +1,12 @@
 import { AudioEngine } from '../audio/AudioEngine'
+import { findProjectVideos, registerVideos } from '../audio/mediaSource'
 import { referencedAssetIds } from '../backup/format'
 import { createProject } from '../domain/defaults'
 import type { AssetRecord, Project } from '../domain/types'
 import { deleteAssets, getProjectAssets, toAssetMeta } from '../persistence/assetRepo'
 import { flushAutosave } from '../persistence/autosave'
 import { getKv, setKv } from '../persistence/db'
+import { listMediaFiles, mediaUrl } from '../projector/mediaBridge'
 import { deleteProject, getProject, listProjects, saveProject } from '../persistence/projectRepo'
 import { useProjectStore } from '../store/projectStore'
 import { clearBufferWaveforms } from './bufferWaveforms'
@@ -29,12 +31,15 @@ export async function openProject(id: string): Promise<boolean> {
     const records = await getProjectAssets(id)
     const used = referencedAssetIds(project)
     const loaded = records.filter((record) => used.has(record.id))
+    // Vídeos do telão: tocam da pasta "midia" do app (no navegador a lista vem vazia: nenhum). Lidos antes de trocar o motor.
+    const videos = await findProjectVideos(project.cues, { list: () => listMediaFiles(), url: mediaUrl })
     const engine = AudioEngine.get()
     engine.resetForProject()
     clearBufferWaveforms()
     const metas = loaded.map(toAssetMeta)
     for (const record of loaded) engine.registry.setBlob(record.id, record.blob, record.duration)
     for (const meta of metas) engine.registry.setLoudness(meta.id, meta.loudness)
+    registerVideos(engine.registry, videos)
     engine.preparePads(project.pads.flatMap((pad) => (pad.assetId ? [pad.assetId] : [])))
     store.setLoadedProject(project, metas)
     await setKv('lastProjectId', id)

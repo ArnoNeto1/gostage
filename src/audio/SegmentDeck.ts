@@ -1,6 +1,7 @@
 import type { AssetRegistry } from './AssetRegistry'
 import { LOOP_PRELOAD_LEAD, MEDIA_READY_TIMEOUT_MS, MICRO_FADE } from './constants'
 import { closeMediaSegment, describeMediaError, openMediaSegment, type MediaSegment } from './mediaSegment'
+import { isVideoKey } from './mediaSource'
 import { rampTo, rampWithAt } from './ramp'
 
 /** Se o evento `seeked` não vier, libera o deck mesmo assim (ms). */
@@ -56,6 +57,12 @@ export class SegmentDeck {
   /** Posição do segmento principal (s); `null` se ainda não abriu. */
   get position(): number | null {
     return this.current ? this.current.el.currentTime : null
+  }
+
+  /** O <video> do segmento principal (linha de vídeo do telão); `null` em música ou antes de abrir. */
+  get video(): HTMLVideoElement | null {
+    const el = this.current?.el
+    return el && isVideoKey(this.opts.assetId) ? (el as HTMLVideoElement) : null
   }
 
   get ended(): boolean {
@@ -225,6 +232,7 @@ export class SegmentDeck {
         initialGain,
         role,
         timeoutMs: MEDIA_READY_TIMEOUT_MS,
+        video: isVideoKey(assetId),
         onError: (s) => this.onSegmentError(s),
       })
       const duration = segment.el.duration
