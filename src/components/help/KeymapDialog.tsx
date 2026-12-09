@@ -3,11 +3,16 @@ import { useEffect, type ReactNode } from 'react'
 import { MAIN_SHORTCUT_IDS, PAD_SHORTCUT_IDS, shortcutName, type ShortcutId } from '../../app/keymap'
 import { keymapWarning } from '../../app/keymapText'
 import { keyParts } from '../../app/keyRules'
+import { isDesktopApp } from '../../app/desktopBridge'
+import { devicesLine } from '../../app/midiDialogText'
+import { MIDI_SHORTCUT_IDS } from '../../app/midiMap'
+import { useMidiStore } from '../../store/midiStore'
 import { useKeymapStore } from '../../store/keymapStore'
 import { useUiStore } from '../../store/uiStore'
 import { TextButton } from '../common/buttons'
 import { Modal } from '../common/Modal'
 import { KeyCaps } from './KeyCaps'
+import { MidiCell } from './MidiCell'
 
 const keys = () => useKeymapStore.getState()
 
@@ -29,6 +34,10 @@ function KeymapBody() {
 
   // A janela fechou (Fechar, Esc, outra janela): a troca em andamento acaba junto.
   useEffect(() => () => keys().finish(), [])
+  // Fechar a janela cancela o aprender (o mapa fica como está).
+  useEffect(() => () => useMidiStore.getState().cancelLearning(), [])
+  const desktop = isDesktopApp()
+  const devices = useMidiStore((s) => s.devices)
 
   return (
     <Modal
@@ -47,6 +56,11 @@ function KeymapBody() {
       }
     >
       <p className="text-dim">Clique em Trocar e aperte a nova tecla, sozinha ou com Shift, Ctrl ou Alt. Vale para todos os eventos neste computador.</p>
+      {desktop && (
+        <p className="mt-3 text-sm text-dim">
+          Controladora MIDI: <span className="text-ink">{devicesLine(devices)}</span>. Clique em Aprender e aperte um botão dela.
+        </p>
+      )}
       {warning && (
         <p role="alert" className="mt-3 rounded-lg border border-warn/50 bg-warn/10 px-3 py-2 font-semibold text-warn">
           {warning}
@@ -97,6 +111,7 @@ function KeyRow({ id }: { id: ShortcutId }) {
   const presenterOff = useUiStore((s) => !s.presenterRemote)
   const name = shortcutName(id)
   const remote = id === 'remoteGo' || id === 'remotePrev'
+  const showMidi = isDesktopApp() && !remote && MIDI_SHORTCUT_IDS.some((m) => m === id)
 
   return (
     <li className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
@@ -123,6 +138,12 @@ function KeyRow({ id }: { id: ShortcutId }) {
             Trocar
           </TextButton>
         </>
+      )}
+      {showMidi && (
+        <div className="flex w-full items-center gap-2 text-sm text-dim">
+          <span className="shrink-0">MIDI:</span>
+          <MidiCell id={id} name={name} />
+        </div>
       )}
     </li>
   )
