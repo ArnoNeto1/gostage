@@ -9,6 +9,7 @@ import { StepEditor } from './cues/StepEditor'
 import { CueListPanel } from './cues/CueListPanel'
 import { SequenceDialog } from './cues/SequenceDialog'
 import { EcadDialog } from './ecad/EcadDialog'
+import { ProjectorDialog } from './header/ProjectorDialog'
 import { RemoteDialog } from './header/RemoteDialog'
 import { EventsDialog } from './events/EventsDialog'
 import { MasterHeader } from './header/MasterHeader'
@@ -64,6 +65,7 @@ export function AppShell() {
       <PrintDialog />
       <EcadDialog />
       <RemoteDialog />
+      <ProjectorDialog />
       <ChecklistDialog />
       <SequenceDialog />
       <StemSeparationDialog />

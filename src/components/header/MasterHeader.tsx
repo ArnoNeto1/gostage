@@ -12,6 +12,7 @@ import { ChecklistButton } from '../checklist/ChecklistDialog'
 import { IconButton } from '../common/buttons'
 import { GoButton } from '../cues/GoButton'
 import { MarkedBar } from '../cues/MarkedBar'
+import { ProjectorButton } from './ProjectorButton'
 import { RemoteButton } from './RemoteButton'
 import { SettingsPopover } from './SettingsPopover'
 import { TransportControls } from './TransportControls'
@@ -48,6 +49,7 @@ export function MasterHeader() {
           <TransportControls />
           <ChecklistButton />
           <RemoteButton />
+          <ProjectorButton />
           <IconButton label="Atalhos e travas de segurança (F1)" onClick={() => useUiStore.getState().openDialog('shortcuts')}>
             <Keyboard size={18} aria-hidden />
           </IconButton>

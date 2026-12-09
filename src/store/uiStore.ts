@@ -8,7 +8,7 @@ export type ToastLevel = 'error' | 'warning' | 'info'
  * Janelas de apoio: gestão de eventos/backup, guia de atalhos, trocar as teclas, roteiro para imprimir e
  * checagem antes do evento.
  */
-export type DialogId = 'events' | 'shortcuts' | 'keys' | 'print' | 'checklist' | 'input' | 'sequence' | 'ecad' | 'remote'
+export type DialogId = 'events' | 'shortcuts' | 'keys' | 'print' | 'checklist' | 'input' | 'sequence' | 'ecad' | 'remote' | 'projector'
 
 /** O que a janela do canal de entrada faz: criar, renomear/remover ou trocar o aparelho. */
 export type InputDialogTarget = { kind: 'add' } | { kind: 'edit'; channelId: string } | { kind: 'swap'; channelId: string }

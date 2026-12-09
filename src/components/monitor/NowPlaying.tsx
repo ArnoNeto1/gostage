@@ -3,15 +3,18 @@ import { useRef, useState } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { isPreviewId } from '../../audio/decisions'
 import type { ChannelInfo, ChannelStatus } from '../../audio/types'
+import { isDesktopApp } from '../../app/desktopBridge'
 import { lowerButton, lowerLine } from '../../app/lowerText'
 import { PAD_COLORS, padHotkey } from '../../domain/defaults'
 import type { Pad } from '../../domain/types'
 import { useChannelTimeline } from '../../hooks/useChannelTimeline'
 import { useFrame } from '../../hooks/useFrame'
 import { usePlaybackStore } from '../../store/playbackStore'
+import { useProjectorStore } from '../../store/projectorStore'
 import { useProjectStore } from '../../store/projectStore'
 import { IconButton, TextButton } from '../common/buttons'
 import { countdownSlot } from '../cues/liveText'
+import { ScreenPreview } from './ScreenPreview'
 
 const EMPTY_PADS: Pad[] = []
 
@@ -35,6 +38,7 @@ export function NowPlaying() {
   const pads = useProjectStore((s) => s.project?.pads ?? EMPTY_PADS)
   const activePads = pads.filter((p) => (padVoices[p.id] ?? 0) > 0)
   const total = channels.length + activePads.length
+  const screenOpen = useProjectorStore((s) => s.open) && isDesktopApp()
 
   return (
     <section aria-label="Tocando agora" className="flex max-h-[45%] min-h-0 shrink-0 flex-col rounded-xl border border-line bg-panel">
@@ -42,6 +46,7 @@ export function NowPlaying() {
         <h2 className="font-display text-2xl font-semibold">Tocando agora</h2>
         <span className={`font-mono text-lg font-bold tabular-nums ${total > 0 ? 'text-go' : 'text-faint'}`}>{total}</span>
       </div>
+      {screenOpen && <ScreenPreview />}
       {total === 0 ? (
         <p className="px-4 py-3 text-sm text-faint">Nada tocando.</p>
       ) : (
