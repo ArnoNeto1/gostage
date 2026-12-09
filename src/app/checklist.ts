@@ -6,6 +6,7 @@ import { formatDuration } from '../lib/time'
 import { stepItems, type StepIssue } from './stepChecks'
 import type { WakeLockStatus } from '../services/wakeLock'
 import { PANIC_WITHOUT_KEY } from './keymapText'
+import { screenMediaItems, type MissingScreenMedia } from './screenChecks'
 
 // Checagem antes do evento (função pura, testada em tests/checklist.test.ts). A janela coleta a
 // entrada e reavalia enquanto está aberta; aqui só se decide o que mostrar. Linguagem curta e
@@ -30,6 +31,8 @@ export type CheckId =
   | 'backup'
   | 'battery'
   | 'screen'
+  | 'screenMedia'
+  | 'screenMediaPhoto'
   | 'master'
   | 'shortcuts'
 
@@ -81,10 +84,10 @@ export interface ChecklistInput {
     sharesEventOutput: boolean
     label: string | null
   }
-  /** `hasAudio`: tem arquivo e o áudio está carregado. `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
+  /** `hasAudio`: tem arquivo e o áudio (ou o vídeo) está carregado. `video`: linha de vídeo (o vídeo que falta vai no item do telão, não em "sem áudio"; sem medição de volume). `seconds`: duração do trecho que toca. `smartFollow`: a troca inteligente vale nesta faixa;
    * `smartPending`: ela vale e falta a análise das batidas desta faixa ou da próxima. `list`: o nome da lista, só com mais de uma lista no evento
    * (com `listId` e `listIndex`, a posição da aba: os avisos agrupam pelo id, na ordem das abas). */
-  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; vamp?: boolean; noAuthors?: boolean; list?: string; listId?: string; listIndex?: number }[]
+  cues: readonly { id: string; name: string; hasAudio: boolean; seconds: number; measured: boolean; smartFollow: boolean; smartPending: boolean; video?: boolean; vamp?: boolean; noAuthors?: boolean; list?: string; listId?: string; listIndex?: number }[]
   pads: readonly { id: string; name: string; state: PadReadiness }[]
   levelMusic: boolean
   storage: {
@@ -106,6 +109,8 @@ export interface ChecklistInput {
   idleLoops?: readonly { id: string; name: string }[]
   /** O nome da tecla do Parar tudo; `null` = sem tecla (aviso: é o botão de emergência). */
   panicKey: string | null
+  /** Vídeos e fotos do telão que faltam (`findMissingScreenMedia`). */
+  screen?: MissingScreenMedia
 }
 
 /** Abaixo disto de espaço livre estimado, avisa. */
@@ -204,7 +209,7 @@ function scriptItem({ cues }: ChecklistInput): CheckItem {
   if (cues.length === 0) return { ...base, tone: 'bad', text: 'O roteiro está vazio.' }
   const total = cues.reduce((sum, cue) => sum + (Number.isFinite(cue.seconds) && cue.seconds > 0 ? cue.seconds : 0), 0)
   const summary = `${count(cues.length, 'faixa', 'faixas')}, ${formatDuration(total)} no total.`
-  const missing = cues.filter((cue) => !cue.hasAudio)
+  const missing = cues.filter((cue) => !cue.hasAudio && !cue.video)
   if (missing.length > 0) {
     // Uma frase por lista (com mais de uma), pelo id (nomes iguais ficam separados) e na ordem das abas.
     const keyOf = (cue: (typeof missing)[number]): string | undefined => cue.listId ?? cue.list
@@ -255,7 +260,7 @@ function padsItem({ pads, audio }: ChecklistInput): CheckItem {
 function levelingItem({ levelMusic, cues }: ChecklistInput): CheckItem {
   const base = { id: 'leveling', title: 'Nivelar o volume' } as const
   if (!levelMusic) return { ...base, tone: 'info', text: 'Desligado: cada faixa toca com o volume do arquivo.' }
-  const waiting = cues.filter((cue) => cue.hasAudio && !cue.measured).length
+  const waiting = cues.filter((cue) => cue.hasAudio && !cue.video && !cue.measured).length
   if (waiting > 0) {
     return {
       ...base,
@@ -457,6 +462,7 @@ export function buildChecklist(input: ChecklistInput): CheckItem[] {
     ...vampItems(input),
     ...stepItems(input.steps),
     ...idleLoopItems(input),
+    ...screenMediaItems(input.screen),
     ecadItem(input),
     storageItem(input),
     backupItem(input),

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { smartFollowApplies, type ChecklistInput, type PadReadiness } from '../../app/checklist'
 import { findProjectStepIssues } from '../../app/stepChecks'
 import { followCueOf, listOf } from '../../domain/lists'
+import { findMissingScreenMedia } from '../../app/screenChecks'
+import { hasPlayableMedia, videoKey } from '../../audio/mediaSource'
 import { isStep } from '../../domain/steps'
 import type { AssetMeta, Cue, Project } from '../../domain/types'
 import { isDesktopApp } from '../../app/desktopBridge'
@@ -163,7 +165,8 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
       return [{
         id: cue.id,
         name: cue.name,
-        hasAudio: cue.assetId !== null && registry.hasBlob(cue.assetId),
+        hasAudio: hasPlayableMedia(cue, registry),
+        ...(cue.assetId === null && cue.video ? { video: true } : {}),
         seconds: Number.isFinite(length) ? length : 0,
         measured: meta?.loudness != null,
         smartFollow,
@@ -175,6 +178,7 @@ export function useChecklistInput(): { input: ChecklistInput; refreshStorage: ()
       }]
     }),
     steps: project ? findProjectStepIssues(project) : [],
+    screen: project ? findMissingScreenMedia(project, { hasVideo: (file) => registry.hasSource(videoKey(file)), hasPhoto: (id) => registry.hasBlob(id) }) : undefined,
     idleLoops: (project?.lists ?? []).filter((list) => list.loop && !list.sequenceFollow).map((list) => ({ id: list.id, name: list.name })),
     pads: (project?.pads ?? []).map((pad) => ({ id: pad.id, name: pad.name, state: padState(pad.assetId) })),
     levelMusic: project?.settings.levelMusic ?? true,
