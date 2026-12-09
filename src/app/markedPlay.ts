@@ -1,4 +1,4 @@
-import { mediaKeyOf } from '../audio/mediaSource'
+import { mediaKeyOf, type RowMedia } from '../audio/mediaSource'
 import { isStep } from '../domain/steps'
 import type { Cue } from '../domain/types'
 
@@ -19,12 +19,18 @@ export interface MarkedPlan {
  * depois da última marcada: o TOCAR seguinte não repete a música da entrada.
  * Linhas de passo (Volume, Esperar, Tocar juntas) marcadas não tocam nem contam.
  */
-export function planMarkedPlay(cues: readonly Cue[], marked: ReadonlySet<string>, selectedId: string | null): MarkedPlan {
+export function planMarkedPlay(
+  cues: readonly Cue[],
+  marked: ReadonlySet<string>,
+  selectedId: string | null,
+  /** Situação do arquivo da linha (`rowMedia` com o motor): vídeo que falta neste computador é pulado como música sem áudio. */
+  media: (cue: Cue) => RowMedia = (cue) => (mediaKeyOf(cue) !== null ? 'ready' : 'none'),
+): MarkedPlan {
   const inList = cues.filter((cue) => marked.has(cue.id) && !isStep(cue))
   if (inList.length < 2) return { play: [], skipped: [], nextSelectedId: undefined }
-  const withAudio = inList.filter((cue) => mediaKeyOf(cue) !== null)
+  const withAudio = inList.filter((cue) => media(cue) === 'ready')
   const play = withAudio.map((cue, i) => (i === 0 ? cue : { ...cue, transition: 'overlap' as const }))
-  const skipped = inList.filter((cue) => mediaKeyOf(cue) === null)
+  const skipped = inList.filter((cue) => media(cue) !== 'ready')
   let nextSelectedId: string | null | undefined
   if (selectedId !== null && marked.has(selectedId) && inList.some((cue) => cue.id === selectedId)) {
     const last = cues.indexOf(inList[inList.length - 1])

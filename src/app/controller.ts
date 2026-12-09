@@ -1,5 +1,5 @@
 import { AudioEngine } from '../audio/AudioEngine'
-import { rowMedia } from '../audio/mediaSource'
+import { rowMedia, skippedMediaText } from '../audio/mediaSource'
 import { cuesOf, followTarget, loopsBack } from '../domain/lists'
 import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
@@ -200,12 +200,12 @@ export function playStepNow(cueId: string): void {
  */
 export function playMarked(): boolean {
   const ui = useUiStore.getState()
-  const plan = planMarkedPlay(cuesIn(ui.activeListId), new Set(ui.markedCueIds), ui.selectedCueId)
+  const plan = planMarkedPlay(cuesIn(ui.activeListId), new Set(ui.markedCueIds), ui.selectedCueId, (cue) => rowMedia(cue, engine().registry))
   if (plan.play.length === 0 && plan.skipped.length === 0) return false
   // Mesma trava do TOCAR: um Espaço (ou o passador) logo depois não dispara a próxima por cima do
   // grupo, e o grupo não sai por cima de um TOCAR recém-apertado. Na trava, as marcas ficam.
   if (!guard.manual(ui.activeListId)) return false
-  for (const cue of plan.skipped) engine().notice('warning', 'cue', `"${cue.name}" não tem áudio e foi pulada`, cue.id)
+  for (const cue of plan.skipped) engine().notice('warning', 'cue', skippedMediaText(cue, rowMedia(cue, engine().registry)), cue.id)
   let started = false
   for (const cue of plan.play) if (engine().playCue(effective(cue), undefined, sameList(ui.activeListId)) !== null) started = true
   if (plan.nextSelectedId !== undefined) selectCue(plan.nextSelectedId)

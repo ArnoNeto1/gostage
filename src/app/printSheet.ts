@@ -134,7 +134,7 @@ function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets,
       duration: '',
       enters: '',
       exits: '',
-      step: stepLineText(cue, cues),
+      step: stepLineText(cue, cues, (id) => assets[id]?.name),
     }
   }
   const next = cues[index + 1]

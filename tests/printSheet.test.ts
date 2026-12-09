@@ -160,6 +160,13 @@ describe('folha do evento', () => {
 })
 
 describe('folha com passos', () => {
+  it('linha de Foto imprime o nome do arquivo da foto', () => {
+    const project = createProject('Evento')
+    project.cues.push(createCue({ name: 'Foto', step: { kind: 'photo', assetId: 'f1' } }))
+    const assets = { f1: { ...asset('f1', 0), name: 'foto1.png' } }
+    expect(buildPrintSheet(project, assets, new Date(2026, 5, 1)).cues[0].step).toBe('Foto: foto1.png')
+  })
+
   it('folha: passo sai como linha com o texto; "2 faixas" conta só músicas; faixa antes de passo não diz emenda', () => {
     const project = createProject('Evento')
     project.settings = { ...DEFAULT_SETTINGS, sequenceFollow: true, sequenceFollowSeconds: 4 }

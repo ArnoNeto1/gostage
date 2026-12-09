@@ -36,6 +36,18 @@ describe('tocar juntas: quem toca, em que ordem e com que transição', () => {
     expect(plan.skipped.map((c) => c.id)).toEqual(['d'])
   })
 
+  it('a marcada de vídeo que falta neste computador é pulada, como a do passo a passo', () => {
+    const cues = [
+      createCue({ id: 'a', name: 'A', assetId: 'x' }),
+      createCue({ id: 'v', name: 'V', assetId: null, video: { file: 'v.mp4', duration: 0 } }),
+      createCue({ id: 'c', name: 'C', assetId: 'x' }),
+    ]
+    const media = (cue: Cue) => (cue.assetId !== null ? ('ready' as const) : ('missingVideo' as const))
+    const plan = planMarkedPlay(cues, new Set(['a', 'v', 'c']), null, media)
+    expect(plan.play.map((c) => c.id)).toEqual(['a', 'c'])
+    expect(plan.skipped.map((c) => c.id)).toEqual(['v'])
+  })
+
   it('com menos de duas marcadas no roteiro não toca nada (ids de outro evento não contam)', () => {
     expect(planMarkedPlay(roteiro(), new Set(['a']), null).play).toEqual([])
     expect(planMarkedPlay(roteiro(), new Set(['a', 'de-outro-evento']), null).play).toEqual([])

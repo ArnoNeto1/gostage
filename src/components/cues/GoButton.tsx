@@ -35,7 +35,7 @@ export function GoButton() {
   const name = useProjectStore((s) => {
     const list = s.project ? cuesOf(s.project, activeListId) : []
     const cue = index >= 0 ? list[index] : undefined
-    return cue && isStep(cue) ? stepLineText(cue, list) : cue?.name
+    return cue && isStep(cue) ? stepLineText(cue, list, (id) => s.assets[id]?.name) : cue?.name
   })
   const isStepSelected = useProjectStore((s) => {
     const cue = index >= 0 && s.project ? cuesOf(s.project, activeListId)[index] : undefined
