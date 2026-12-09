@@ -18,8 +18,17 @@ public sealed class MidiBridgeTests
 
         public IReadOnlyList<string> Names() => Present.ToArray();
 
+        /// <summary>Se definido, o Open avisa que entrou e espera este sinal (driver travado).</summary>
+        public ManualResetEventSlim? Entered;
+        public ManualResetEventSlim? Release;
+
         public bool Open(int index, Action<int> onShort)
         {
+            if (Release is not null)
+            {
+                Entered?.Set();
+                Release.Wait();
+            }
             Opens.Add(index);
             if (FailOpen.Contains(index)) return false;
             Callbacks[index] = onShort;
@@ -222,6 +231,30 @@ public sealed class MidiBridgeTests
     private List<string> Notices() => _page.OfType("stagecue:midi:notice")
         .Select(n => n.GetProperty("kind").GetString() + " " + n.GetProperty("name").GetString())
         .ToList();
+
+    [Fact]
+    public async Task HelloNaoEsperaLeituraTravadaNoDriver()
+    {
+        _source.Present = new() { "Pad" };
+        _source.FailOpen.Add(0);
+        _bridge.Scan(); // Pad em uso, sem página ainda
+        _source.Present = new() { "Pad", "Outro" };
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _source.Entered = entered;
+        _source.Release = release;
+        var scan = Task.Run(_bridge.Scan);
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+
+        // A leitura está presa dentro do Open, segurando a trava dela: a janela não pode esperar.
+        var hello = Task.Run(() => _bridge.HandlePageMessage("stagecue:midi:hello"));
+        var respondeu = await Task.WhenAny(hello, Task.Delay(TimeSpan.FromSeconds(5))) == hello;
+        release.Set();
+        await scan.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(respondeu);
+        Assert.Contains("busy Pad", Notices());
+    }
 
     [Fact]
     public void EmUsoNaAberturaChegaNoHelloUmaVezSo()

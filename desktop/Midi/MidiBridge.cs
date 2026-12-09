@@ -54,9 +54,13 @@ internal sealed class MidiBridge
 
     /// <summary>
     /// A página já disse "hello" e ouve os avisos. Antes disso (abertura do app, recarga) os avisos se perderiam:
-    /// não saem, e o "hello" entrega os "busy" que ainda valem.
+    /// não saem, e o "hello" entrega os "busy" que ainda valem. 1 = pronta; lido e escrito com Interlocked
+    /// (sem a trava da leitura), para a janela nunca esperar um driver travado.
     /// </summary>
-    private bool _pageReady;
+    private int _pageReady;
+
+    /// <summary>Aparelhos em uso agora, publicado pela leitura (trocado inteiro) para o "hello" ler sem trava.</summary>
+    private IReadOnlyList<string> _busy = Array.Empty<string>();
 
     private System.Threading.Timer? _timer;
     private volatile bool _stopped;
@@ -107,18 +111,18 @@ internal sealed class MidiBridge
     {
         if (type != Prefix + "hello") return;
         // Página nova (ou recarregada): manda a lista de novo e os aparelhos ainda em uso por outro programa.
-        lock (_gate)
-        {
-            _pageReady = true;
-            Send(DevicesJson(_connected));
-            foreach (var name in _list.Busy) Send(NoticeJson(new MidiNotice("busy", name)));
-        }
+        // Sem a trava da leitura: roda na thread da janela, que não pode esperar um driver travado.
+        // Marca pronta antes de ler os "busy" (barreira completa); a leitura publica os "busy" antes de olhar se
+        // a página está pronta. Assim um aviso nunca se perde; no pior caso sai duas vezes.
+        Interlocked.Exchange(ref _pageReady, 1);
+        Send(DevicesJson(_connected));
+        foreach (var name in Volatile.Read(ref _busy)) Send(NoticeJson(new MidiNotice("busy", name)));
     }
 
     /// <summary>A página vai ser trocada: os avisos esperam o "hello" da nova.</summary>
     public void PageReloading()
     {
-        lock (_gate) _pageReady = false;
+        Interlocked.Exchange(ref _pageReady, 0);
     }
 
     /// <summary>Uma leitura da lista de aparelhos. O timer chama; os testes chamam direto.</summary>
@@ -157,7 +161,8 @@ internal sealed class MidiBridge
             }
             _lastRaw = raw;
 
-            if (_pageReady)
+            Interlocked.Exchange(ref _busy, _list.Busy);
+            if (Volatile.Read(ref _pageReady) == 1)
             {
                 foreach (var notice in scan.Notices)
                 {
