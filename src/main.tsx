@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
+import { installMidiBridge } from './app/midiBridge'
 import { installRemoteBridge } from './app/remoteBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
@@ -48,6 +49,7 @@ installUnloadGuard()
 installDropGuard()
 installDesktopBridge()
 installRemoteBridge()
+installMidiBridge()
 installHotkeys(
   controller.dispatchKeyAction,
   () => {

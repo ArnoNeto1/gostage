@@ -181,9 +181,16 @@ function shortcutAction(id: ShortcutId, e: KeyEventLike, ctx: HotkeyContext): Ke
   if (id === 'remoteGo') return ctx.presenterRemote ? 'go' : null
   if (id === 'remotePrev') return ctx.presenterRemote ? 'selectPrev' : null
   if (ctx.focus === 'range' && SLIDER_KEYS.has(e.code)) return null
-  if (id === 'duck') return ctx.duckMode === 'push' ? 'duckPress' : 'duckToggle'
-  // As outras têm o nome da ação de teclado (os efeitos são `pad:0`…`pad:11`).
-  return id
+  return plainShortcutAction(id, ctx.duckMode)
+}
+
+/**
+ * A ação de teclado de um atalho que não depende de passador nem de slider (a regra única do teclado e da
+ * controladora MIDI). O Microfone segue o modo (segurar: `duckPress`; alternar: `duckToggle`); os outros têm
+ * o nome da ação de teclado (os efeitos são `pad:0`…`pad:11`).
+ */
+export function plainShortcutAction(id: Exclude<ShortcutId, 'remoteGo' | 'remotePrev'>, duckMode: DuckMode): KeyAction {
+  return id === 'duck' ? (duckMode === 'push' ? 'duckPress' : 'duckToggle') : id
 }
 
 /** Teclado numérico sem Ctrl, Alt ou Cmd: o efeito do slot, se a tecla não é de outra ação. */
