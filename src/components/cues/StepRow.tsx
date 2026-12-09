@@ -1,6 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Check, Copy, GripVertical, Layers, Pencil, Play, Timer, Trash, Volume1, type LucideIcon } from 'lucide-react'
+import { Check, Copy, GripVertical, ImageIcon, Images, Layers, Pencil, Play, Timer, Trash, Volume1, type LucideIcon } from 'lucide-react'
 import { memo, type MouseEvent } from 'react'
 import { cancelWait, playStepNow, selectCue } from '../../app/controller'
 import { cuesOf } from '../../domain/lists'
@@ -18,6 +18,9 @@ const KIND_LOOK: Record<StepKind, { Icon: LucideIcon; text: string; bg: string }
   volume: { Icon: Volume1, text: 'text-select', bg: 'bg-select' },
   wait: { Icon: Timer, text: 'text-warn', bg: 'bg-warn' },
   group: { Icon: Layers, text: 'text-vamp', bg: 'bg-vamp' },
+  // Telão: a linha ainda não faz nada ao tocar (Tarefa 6); o editor vem na Tarefa 10.
+  photo: { Icon: ImageIcon, text: 'text-go', bg: 'bg-go' },
+  slideshow: { Icon: Images, text: 'text-go', bg: 'bg-go' },
 }
 
 /** Controles dentro da linha não selecionam a linha (isso mudaria o alvo do TOCAR). */

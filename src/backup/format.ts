@@ -1,12 +1,15 @@
 import { SCHEMA_VERSION } from '../domain/defaults'
 import type { AssetLoudness, AssetMeta, Project } from '../domain/types'
 import { fileExtension, guessAudioMime, sanitizeLoudness, sanitizeProject } from '../domain/validation'
+import { remapScreenAssets, screenAssetIds, usesScreen } from '../domain/screen'
 import { isStep } from '../domain/steps'
 import { newId } from '../lib/ids'
 
 // Formato do backup .gostage.zip (funções puras, testadas em tests/backup.test.ts e tests/backupVersion.test.ts):
 //   stagecue.json        manifesto: evento (roteiro, pads, ajustes) + lista de áudios (com o volume medido)
 //   audio/<id><ext>      cada arquivo de áudio, do jeito que foi importado
+//   foto/<id>.jpg        cada foto do telão (linha Foto, Sequência, imagem presa, tela fixa)
+// Os vídeos do telão ficam fora: só o nome do arquivo da pasta `midia` vai no evento.
 // Até a 0.4.0 o app se chamava StageCue e o arquivo terminava em .stagecue.zip. O conteúdo é o mesmo:
 // a importação lê qualquer .zip pelo conteúdo e aceita as cópias antigas.
 
@@ -18,10 +21,11 @@ export const BACKUP_FORMAT = 'stagecue-backup'
  * as demais cópias continuam 3 e abrem na 0.7.x. 5: alguma faixa repete um trecho (vamp); só grava 5
  * quem usa, com ou sem a sequência. 6: o roteiro tem algum passo programado (Volume, Esperar, Tocar juntas);
  * só grava 6 quem usa, com ou sem vamp e sequência. 7: o evento tem mais de uma lista ou alguma lista recomeça
- * do início (loop); só grava 7 quem usa. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
+ * do início (loop); só grava 7 quem usa. 8: o evento usa o telão (vídeo, foto, sequência, imagem presa ou tela fixa
+ * com imagem); só grava 8 quem usa. Uma versão do app recusa cópia com versão maior que a dela ("versão mais
  * nova"): com 2, a v0.3.0 importaria esta cópia calada e perderia o equalizador.
  */
-export const BACKUP_VERSION = 7
+export const BACKUP_VERSION = 8
 /**
  * A versão mais antiga que esta lê (1 = v0.2.0: efeitos sem corte, que tocam inteiros). Cópia 1 ou 2
  * não tem equalizador: as faixas e o Geral abrem em 0 dB, o som como estava.
@@ -67,20 +71,23 @@ export interface BackupManifest {
 
 export type ManifestResult = { ok: true; manifest: BackupManifest } | { ok: false; error: string }
 
-/** Áudios que o evento usa de fato (cues e pads). */
+/** Áudios e fotos que o evento usa de fato (cues, pads e telão). */
 export function referencedAssetIds(project: Project): Set<string> {
-  const ids = new Set<string>()
+  const ids = new Set<string>(screenAssetIds(project))
   for (const cue of project.cues) if (cue.assetId) ids.add(cue.assetId)
   for (const pad of project.pads) if (pad.assetId) ids.add(pad.assetId)
   return ids
 }
 
-export function assetPath(asset: { id: string; name: string }): string {
+/** Caminho no zip: as fotos (sempre JPEG ao importar) em foto/, os áudios em audio/. */
+export function assetPath(asset: { id: string; name: string; mimeType?: string }): string {
+  if (asset.mimeType?.startsWith('image/')) return `foto/${asset.id}.jpg`
   return `audio/${asset.id}${fileExtension(asset.name) || '.bin'}`
 }
 
-/** A versão mínima que entende o evento: 7 com mais de uma lista ou com recomeçar, 6 com passos, 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
+/** A versão mínima que entende o evento: 8 com telão, 7 com mais de uma lista ou com recomeçar, 6 com passos, 5 com trecho repetido, 4 com a sequência ligada, senão 3. */
 function manifestVersion(project: Project): number {
+  if (usesScreen(project)) return 8
   if (project.lists.length > 1 || project.lists.some((list) => list.loop)) return 7
   if (project.cues.some(isStep)) return 6
   if (project.cues.some((cue) => cue.vamp === true)) return 5
@@ -119,18 +126,23 @@ function audioMime(raw: unknown, name: string): string {
   return typeof raw === 'string' && /^audio\/[a-z0-9.+-]{1,60}$/i.test(raw) ? raw : guessAudioMime(name)
 }
 
+/** Foto: só JPEG, PNG ou WebP (vira o tipo do Blob mostrado no telão); outro tipo = JPEG. */
+function photoMime(raw: unknown): string {
+  return typeof raw === 'string' && /^image\/(jpeg|png|webp)$/i.test(raw) ? raw.toLowerCase() : 'image/jpeg'
+}
+
 function sanitizeEntry(raw: unknown): BackupAssetEntry | null {
   if (!isObj(raw)) return null
   const { id, name, path } = raw
   if (typeof id !== 'string' || !id || id.length > 100) return null
   if (typeof name !== 'string' || !name.trim()) return null
-  // Só arquivos soltos dentro de audio/ (sem subpastas e sem "..").
-  if (typeof path !== 'string' || !/^audio\/[^/\\]{1,200}$/.test(path) || path.includes('..')) return null
+  // Só arquivos soltos dentro de audio/ ou foto/ (sem subpastas e sem "..").
+  if (typeof path !== 'string' || !/^(audio|foto)\/[^/\\]{1,200}$/.test(path) || path.includes('..')) return null
   const cleanName = name.trim().slice(0, 255)
   return {
     id,
     name: cleanName,
-    mimeType: audioMime(raw.mimeType, cleanName),
+    mimeType: path.startsWith('foto/') ? photoMime(raw.mimeType) : audioMime(raw.mimeType, cleanName),
     size: positiveOrZero(raw.size),
     duration: positiveOrZero(raw.duration),
     // Cópia antiga (sem o campo) ou valor estranho: o áudio é medido de novo depois de importado.
@@ -195,10 +207,14 @@ export function uniqueName(name: string, existing: readonly string[]): string {
  * Linhas do roteiro com ids novos. O alvo de um Volume segue o id novo da música; alvo sem par
  * (música apagada) fica com o id antigo: continua "música apagada" e nunca vira `null` ("todas").
  */
-function remapCues(cues: Project['cues'], mapAsset: (id: string | null) => string | null): Project['cues'] {
+function remapCues(
+  cues: Project['cues'],
+  mapAsset: (id: string | null) => string | null,
+  mapPhoto: (id: string) => string,
+): Project['cues'] {
   const idMap = new Map(cues.map((c) => [c.id, newId()] as const))
   return cues.map((c) => {
-    const copy = { ...c, id: idMap.get(c.id) ?? newId(), assetId: mapAsset(c.assetId) }
+    const copy = remapScreenAssets({ ...c, id: idMap.get(c.id) ?? newId(), assetId: mapAsset(c.assetId) }, mapPhoto)
     if (c.step?.kind === 'volume' && c.step.target !== null) {
       copy.step = { ...c.step, target: idMap.get(c.step.target) ?? c.step.target }
     }
@@ -218,6 +234,8 @@ export function remapForImport(
 ): { project: Project; assetIdMap: Map<string, string> } {
   const assetIdMap = new Map(assets.map((a) => [a.id, newId()] as const))
   const mapAsset = (id: string | null): string | null => (id ? (assetIdMap.get(id) ?? null) : null)
+  // Foto sem par na cópia fica com o id antigo (aparece como foto faltando), como o alvo de um Volume apagado.
+  const mapPhoto = (id: string): string => assetIdMap.get(id) ?? id
   return {
     project: {
       ...project,
@@ -225,8 +243,9 @@ export function remapForImport(
       name: uniqueName(project.name, existingNames),
       createdAt: now,
       updatedAt: now,
-      cues: remapCues(project.cues, mapAsset),
+      cues: remapCues(project.cues, mapAsset, mapPhoto),
       pads: project.pads.map((p) => ({ ...p, id: newId(), assetId: mapAsset(p.assetId) })),
+      settings: { ...project.settings, screenImageId: mapAsset(project.settings.screenImageId) },
     },
     assetIdMap,
   }

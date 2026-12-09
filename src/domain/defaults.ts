@@ -70,6 +70,7 @@ export const DEFAULT_SETTINGS: Readonly<ProjectSettings> = {
   sequenceSmartFollow: true,
   lowerMode: 'fundo',
   lowerLevel: 0.2,
+  screenImageId: null,
 }
 
 /** Nome do slot no nome do efeito ("1"... "0", "Q", "W"); a tecla de agora vem do mapa de teclas. */

@@ -24,7 +24,7 @@ const vol = (id: string): StepCue => step(id, { kind: 'volume', target: null, le
 
 describe('passos: leitura', () => {
   it('padrões e nomes', () => {
-    expect(STEP_NAMES).toEqual({ volume: 'Volume', wait: 'Esperar', group: 'Tocar juntas' })
+    expect(STEP_NAMES).toEqual({ volume: 'Volume', wait: 'Esperar', group: 'Tocar juntas', photo: 'Foto', slideshow: 'Sequência de fotos' })
     expect(createStepCue('volume')).toMatchObject({
       name: 'Volume',
       step: { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true },

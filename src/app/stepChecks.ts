@@ -54,7 +54,8 @@ export function findStepIssues(cues: readonly Cue[], list?: string, musicIds: Re
   const issues: StepIssue[] = []
   cues.forEach((cue, index) => {
     const step = cue.step
-    if (!step) return
+    // Foto e Sequência de fotos (telão): sem aviso por enquanto.
+    if (!step || step.kind === 'photo' || step.kind === 'slideshow') return
     const at = { id: cue.id, number: lineNumber(index), ...(list === undefined ? {} : { list }) }
     if (step.kind === 'volume') {
       if (step.target !== null && !musicIds.has(step.target)) issues.push({ kind: 'missingTarget', ...at })

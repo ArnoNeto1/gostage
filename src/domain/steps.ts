@@ -1,19 +1,31 @@
-import type { Cue, CueStep, GroupStep, StepKind, VolumeStep, WaitStep } from './types'
+import { MAX_SLIDES, SLIDE_SECONDS, sanitizePhotoId } from './screen'
+import type { Cue, CueStep, GroupStep, PhotoStep, SlideshowStep, StepKind, VolumeStep, WaitStep } from './types'
 
-// Passos programados (Volume, Esperar, Tocar juntas): linhas do roteiro que não são música.
+// Passos programados (Volume, Esperar, Tocar juntas, Foto, Sequência de fotos): linhas do roteiro que não são música.
 // Só funções puras: ler, normalizar, agrupar e descrever. Quem toca os passos é outra camada.
 
 export const STEP_NAMES: Readonly<Record<StepKind, string>> = {
   volume: 'Volume',
   wait: 'Esperar',
   group: 'Tocar juntas',
+  photo: 'Foto',
+  slideshow: 'Sequência de fotos',
 }
 
-const STEP_KINDS: readonly StepKind[] = ['volume', 'wait', 'group']
+const STEP_KINDS: readonly StepKind[] = ['volume', 'wait', 'group', 'photo', 'slideshow']
 
 const DEFAULT_VOLUME: VolumeStep = { kind: 'volume', target: null, level: 0.3, seconds: 3, stopAtZero: true }
 const DEFAULT_WAIT: WaitStep = { kind: 'wait', seconds: 5, from: 'end' }
 const DEFAULT_GROUP: GroupStep = { kind: 'group', count: 2 }
+const DEFAULT_PHOTO: PhotoStep = { kind: 'photo', assetId: null }
+const DEFAULT_SLIDESHOW: SlideshowStep = { kind: 'slideshow', assetIds: [], seconds: SLIDE_SECONDS.default }
+const DEFAULTS: Readonly<Record<StepKind, CueStep>> = {
+  volume: DEFAULT_VOLUME,
+  wait: DEFAULT_WAIT,
+  group: DEFAULT_GROUP,
+  photo: DEFAULT_PHOTO,
+  slideshow: DEFAULT_SLIDESHOW,
+}
 
 const TARGET_MAX = 100
 
@@ -21,8 +33,7 @@ export const isStep = (cue: Cue): cue is Cue & { step: CueStep } => cue.step !==
 
 /** Linha nova de passo, com os padrões (para `addCue`). */
 export function createStepCue(kind: StepKind): Partial<Cue> {
-  const defaults: CueStep = kind === 'volume' ? DEFAULT_VOLUME : kind === 'wait' ? DEFAULT_WAIT : DEFAULT_GROUP
-  return { name: STEP_NAMES[kind], step: { ...defaults } }
+  return { name: STEP_NAMES[kind], step: structuredClone(DEFAULTS[kind]) }
 }
 
 /** Número limitado a [min, max] e arredondado ao `unit`; o que não é número finito vira `fallback`. */
@@ -32,6 +43,17 @@ function snap(value: unknown, min: number, max: number, unit: number, fallback: 
   // Divide pelo inverso para não carregar erro de ponto flutuante (0,35000000000000003).
   const exact = unit < 1 ? Math.round(rounded / unit) / Math.round(1 / unit) : rounded
   return Math.min(max, Math.max(min, exact))
+}
+
+/** Fotos da sequência: ids válidos, sem repetir, até `MAX_SLIDES`, na ordem. */
+function slideIds(raw: unknown): string[] {
+  const ids = new Set<string>()
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const id = sanitizePhotoId(item)
+    if (id) ids.add(id)
+    if (ids.size >= MAX_SLIDES) break
+  }
+  return [...ids]
 }
 
 export function normalizeStep(step: CueStep): CueStep {
@@ -52,6 +74,14 @@ export function normalizeStep(step: CueStep): CueStep {
       }
     case 'group':
       return { kind: 'group', count: snap(step.count, 2, 10, 1, DEFAULT_GROUP.count) }
+    case 'photo':
+      return { kind: 'photo', assetId: sanitizePhotoId(step.assetId) }
+    case 'slideshow':
+      return {
+        kind: 'slideshow',
+        assetIds: slideIds(step.assetIds),
+        seconds: snap(step.seconds, SLIDE_SECONDS.min, SLIDE_SECONDS.max, 1, SLIDE_SECONDS.default),
+      }
   }
 }
 
@@ -106,6 +136,12 @@ export function stepLineText(cue: Cue & { step: CueStep }, cues: readonly Cue[])
     const count = groupMembers(cues, cues.findIndex((c) => c.id === cue.id)).length
     if (count === 0) return 'Tocar juntas: nenhuma linha abaixo'
     return count === 1 ? 'Tocar juntas: só 1 de baixo' : `Tocar juntas: as ${count} de baixo`
+  }
+  if (step.kind === 'photo') return step.assetId ? 'Foto no telão' : 'Foto: nenhuma escolhida'
+  if (step.kind === 'slideshow') {
+    const count = step.assetIds.length
+    if (count === 0) return 'Sequência de fotos: nenhuma foto'
+    return `Sequência de fotos: ${count} ${count === 1 ? 'foto' : 'fotos'}, ${secondsText(step.seconds)} s cada`
   }
   const targetIndex = step.target === null ? -1 : cues.findIndex((c) => c.id === step.target)
   const who =

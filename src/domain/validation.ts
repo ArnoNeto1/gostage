@@ -1,5 +1,6 @@
 import { DEFAULT_ECAD, DEFAULT_SETTINGS, PADS_PER_BANK, PAD_COLOR_IDS, SCHEMA_VERSION, TAG_IDS, createCue, createPad } from './defaults'
 import { DEFAULT_LIST_ID, assignCuesToLists, sanitizeLists, sequenceOf } from './lists'
+import { normalizeVideoCue, sanitizeCueScreenFields, sanitizePhotoId } from './screen'
 import { normalizeStep, sanitizeStep } from './steps'
 import type {
   AssetLoudness,
@@ -215,7 +216,7 @@ export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
     }
   }
   const trim = normalizeTrim(cue.trimIn, cue.trimOut)
-  return {
+  return normalizeVideoCue({
     ...cue,
     name: cue.name.slice(0, 200),
     note: cue.note.slice(0, 2000),
@@ -231,7 +232,7 @@ export function normalizeCue(cue: Cue, options: NormalizeCueOptions = {}): Cue {
     autoFollowSeconds: clampTo(cue.autoFollowSeconds, LIMITS.autoFollow),
     smartFollow: cue.smartFollow === true,
     eq: normalizeEq(cue.eq),
-  }
+  })
 }
 
 export function normalizePad(pad: Pad): Pad {
@@ -344,6 +345,7 @@ export function sanitizeCue(raw: unknown): Cue | null {
     // Evento de versão anterior (sem o campo) = a primeira lista; lista desconhecida vai para ela (sanitizeProject).
     listId: readStr(raw, 'listId', '', 100) || DEFAULT_LIST_ID,
     ...(step ? { step } : {}),
+    ...sanitizeCueScreenFields(raw, step !== undefined),
   })
 }
 
@@ -397,6 +399,7 @@ export function sanitizeSettings(raw: unknown): ProjectSettings {
     // Evento de versão anterior (sem os campos): o botão Abaixar deixa no fundo baixo, a 20%.
     lowerMode: readOneOf(o, 'lowerMode', LOWER_MODES, d.lowerMode),
     lowerLevel: readNum(o, 'lowerLevel', d.lowerLevel),
+    screenImageId: sanitizePhotoId(o.screenImageId),
   })
 }
 

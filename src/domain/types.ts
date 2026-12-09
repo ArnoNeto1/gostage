@@ -84,6 +84,13 @@ export interface Cue {
    * Ausente = música; evento de versão anterior = só músicas.
    */
   step?: CueStep
+  /**
+   * Linha de vídeo com som (telão): o som e a imagem vêm do arquivo na pasta `midia` do app Windows;
+   * `assetId` fica `null`. Sem Loop, Repetir trecho nem Troca inteligente. Evento de versão anterior = ausente.
+   */
+  video?: VideoRef
+  /** Imagem presa à música (só em música que não é vídeo): entra quando ela toca, sai quando para. Ausente = nada. */
+  screen?: CueScreen
   /** Lista (aba) a que a linha pertence. Evento de versão anterior = a primeira lista. */
   listId: string
 }
@@ -129,7 +136,31 @@ export interface GroupStep {
   count: number
 }
 
-export type CueStep = VolumeStep | WaitStep | GroupStep
+/** Passo: mostra uma foto no telão (`assetId` = id da foto no banco; `null` = ainda sem foto). */
+export interface PhotoStep {
+  kind: 'photo'
+  assetId: string | null
+}
+
+/** Passo: várias fotos no telão, em ordem, `seconds` cada uma (2 a 60), repetindo do começo. */
+export interface SlideshowStep {
+  kind: 'slideshow'
+  assetIds: string[]
+  seconds: number
+}
+
+/** Vídeo guardado na pasta `midia` do app Windows (fora da cópia de segurança). */
+export interface VideoRef {
+  /** Nome do arquivo na pasta `midia` (‹id›.‹ext›). */
+  file: string
+  /** Duração em segundos (0 = desconhecida). */
+  duration: number
+}
+
+/** Imagem presa a uma música: uma foto do banco ou um vídeo sem som em loop (na pasta `midia`). */
+export type CueScreen = { kind: 'photo'; assetId: string } | { kind: 'video'; video: VideoRef }
+
+export type CueStep = VolumeStep | WaitStep | GroupStep | PhotoStep | SlideshowStep
 export type StepKind = CueStep['kind']
 
 /** Um botão da mesa de efeitos (Bus B). A tecla de atalho vem do `slot`, pelo mapa de teclas do operador. */
@@ -195,6 +226,8 @@ export interface ProjectSettings {
   lowerMode: LowerMode
   /** Volume do fundo no jeito 'fundo' (ganho linear, de 0,05 a 0,5; 0,2 = 20%). Evento anterior = 0,2. */
   lowerLevel: number
+  /** Tela fixa do telão: id da imagem no banco; `null` = preta. Evento de versão anterior = preta. */
+  screenImageId: string | null
 }
 
 /** O cabeçalho do relatório do ECAD que vale para o evento todo (o nome do evento e o dia vêm de outro lugar). */

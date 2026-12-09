@@ -102,6 +102,10 @@ export class StepRunner {
         this.arm(listId, index, { channels: [], busyUntil: 0, name: above?.name ?? cue.name }, true)
         return false
       }
+      case 'photo':
+      case 'slideshow':
+        // Telão: ainda não mostra nada (Tarefa 6). Nunca toca como música.
+        return false
       default:
         return this.fireMusic(listId, index, cue)
     }

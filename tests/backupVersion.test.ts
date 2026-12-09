@@ -137,7 +137,7 @@ describe('versão da cópia de segurança', () => {
   })
 
   it('cópia de evento com o roteiro em sequência sai com a versão 4; sem ele, continua 3 (abre na 0.7.x)', () => {
-    expect(BACKUP_VERSION).toBe(7)
+    expect(BACKUP_VERSION).toBe(8)
     expect(buildManifest(event(), []).version).toBe(3)
     const on = event()
     on.settings.sequenceFollow = true
@@ -180,9 +180,9 @@ describe('versão da cópia de segurança', () => {
     expect(result.project.cues.at(-1)?.step?.kind).toBe('volume')
   })
 
-  it('recusa a versão 8 com a mensagem de versão mais nova, sem gravar nada', async () => {
-    expect(parseManifest(manifestJson(event(), 8))).toEqual({ ok: false, error: TOO_NEW })
-    await expect(importProjectZip(await zipOf(manifestJson(event(), 8)))).rejects.toThrow(TOO_NEW)
+  it('recusa a versão 9 com a mensagem de versão mais nova, sem gravar nada', async () => {
+    expect(parseManifest(manifestJson(event(), 9))).toEqual({ ok: false, error: TOO_NEW })
+    await expect(importProjectZip(await zipOf(manifestJson(event(), 9)))).rejects.toThrow(TOO_NEW)
     expect(await listProjects()).toEqual([])
   })
 
