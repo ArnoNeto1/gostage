@@ -185,6 +185,7 @@ internal sealed class MainForm : Form
             _separation.CancelAll();
             _beats.CancelAll();
             _remote.PageReloading();
+            _midi.PageReloading();
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += OnPermissionRequested;
@@ -269,6 +270,7 @@ internal sealed class MainForm : Form
             _separation.CancelAll();
             _beats.CancelAll();
             _remote.PageReloading();
+            _midi.PageReloading();
         }
         switch (e.ProcessFailedKind)
         {

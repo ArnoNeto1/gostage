@@ -157,6 +157,7 @@ public sealed class MidiBridgeTests
     [Fact]
     public void AvisosEListaVaoParaAPagina()
     {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
         _source.Present = new() { "A" };
         _bridge.Scan();
         Assert.Empty(_page.OfType("stagecue:midi:notice"));
@@ -183,6 +184,7 @@ public sealed class MidiBridgeTests
     [Fact]
     public void AparelhoQueMudouDePosicaoEReabertoNoIndiceNovo()
     {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
         _source.Present = new() { "A", "B" };
         _bridge.Scan();
         _page.Posts.Clear();
@@ -206,9 +208,116 @@ public sealed class MidiBridgeTests
     [Fact]
     public void StartEStopSemAparelhoNaoTravam()
     {
-        var bridge = new MidiBridge(new FakeSource(), new FakePage(), () => true);
+        var source = new FakeSource();
+        var bridge = new MidiBridge(source, new FakePage(), () => true);
         bridge.Start();
         bridge.Stop();
         bridge.Stop();
+        bridge.Start(); // depois do Stop não volta a ler
+        bridge.Scan();
+        Assert.Empty(source.Opens);
+        Assert.Empty(source.Closes);
+    }
+
+    private List<string> Notices() => _page.OfType("stagecue:midi:notice")
+        .Select(n => n.GetProperty("kind").GetString() + " " + n.GetProperty("name").GetString())
+        .ToList();
+
+    [Fact]
+    public void EmUsoNaAberturaChegaNoHelloUmaVezSo()
+    {
+        // Abertura do app: a primeira leitura roda antes de a página existir.
+        _source.Present = new() { "Pad" };
+        _source.FailOpen.Add(0);
+        _bridge.Scan();
+        Assert.Empty(Notices());
+
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        Assert.Equal(new[] { "busy Pad" }, Notices());
+
+        _bridge.Scan();
+        _bridge.Scan();
+        Assert.Equal(new[] { "busy Pad" }, Notices());
+    }
+
+    [Fact]
+    public void RecargaGuardaOsAvisosParaOHelloDaPaginaNova()
+    {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        _source.Present = new() { "A" };
+        _bridge.Scan();
+        _bridge.PageReloading();
+        _page.Posts.Clear();
+
+        _source.Present = new() { "A", "B" };
+        _source.FailOpen.Add(1);
+        _bridge.Scan();
+        Assert.Empty(Notices());
+
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        Assert.Equal(new[] { "busy B" }, Notices());
+        Assert.Equal(new[] { "A" }, Names(_page.OfType("stagecue:midi:devices").Last()));
+    }
+
+    [Fact]
+    public void DoisIguaisTirarOPrimeiroReabreOQueFicou()
+    {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        _source.Present = new() { "X", "X" };
+        _bridge.Scan();
+        _page.Posts.Clear();
+
+        // Saiu o primeiro X: o que ficou passa a ser o aparelho 0, e a alça velha do 0 é do que saiu.
+        _source.Present = new() { "X" };
+        _bridge.Scan();
+
+        Assert.Equal(new[] { 0, 1 }, _source.Closes.OrderBy(i => i));
+        Assert.Equal(new[] { 0, 1, 0 }, _source.Opens); // reaberto no índice 0
+        Assert.Equal(new[] { "disconnected X" }, Notices());
+        Assert.Equal(new[] { "X" }, Names(_page.OfType("stagecue:midi:devices").Last()));
+
+        _page.Posts.Clear();
+        _source.Callbacks[0](0x00403690);
+        Assert.Single(_page.OfType("stagecue:midi:message"));
+    }
+
+    [Fact]
+    public void DoisIguaisSaiuOAbertoEFicouOEmUsoNaoGuardaAlcaMorta()
+    {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        _source.Present = new() { "X", "X" };
+        _source.FailOpen.Add(1);
+        _bridge.Scan();
+        _page.Posts.Clear();
+
+        // Saiu o X aberto; o que estava em uso agora é o 0 e continua em uso.
+        _source.Present = new() { "X" };
+        _source.FailOpen.Clear();
+        _source.FailOpen.Add(0);
+        _bridge.Scan();
+
+        Assert.Contains(0, _source.Closes);
+        Assert.False(_source.Callbacks.ContainsKey(0));
+        Assert.Empty(Names(_page.OfType("stagecue:midi:devices").Last()));
+        _bridge.Scan();
+        Assert.Equal(new[] { "busy X" }, Notices());
+    }
+
+    [Fact]
+    public void DoisIguaisChegarOutroReabreSemAvisarEmUso()
+    {
+        _bridge.HandlePageMessage("stagecue:midi:hello");
+        _source.Present = new() { "X" };
+        _bridge.Scan();
+        _page.Posts.Clear();
+
+        // Chegou outro X: o Windows pode tê-lo posto antes do que já estava aberto.
+        _source.Present = new() { "X", "X" };
+        _bridge.Scan();
+
+        Assert.Equal(new[] { 0 }, _source.Closes);
+        Assert.Equal(new[] { 0, 0, 1 }, _source.Opens.OrderBy(i => i));
+        Assert.Equal(new[] { "connected X (2)" }, Notices());
+        Assert.Equal(new[] { "X", "X (2)" }, Names(_page.OfType("stagecue:midi:devices").Last()));
     }
 }

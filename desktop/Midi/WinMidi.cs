@@ -100,10 +100,11 @@ internal sealed class WinMidi : IMidiSource
         if (!_open.TryRemove(index, out var entry)) return;
         // Para de repassar antes: mensagem atrasada de aparelho fechando não vai para a página.
         _receivers.TryRemove(entry.Id, out _);
-        // Aparelho arrancado devolve erro em vez de travar; cada passo segue mesmo se o anterior falhar.
-        try { midiInStop(entry.Handle); } catch { /* segue */ }
-        try { midiInReset(entry.Handle); } catch { /* segue */ }
-        midiInClose(entry.Handle);
+        // Aparelho arrancado devolve código de erro em vez de travar ou lançar: cada passo segue mesmo se o
+        // anterior falhar, e o erro é ignorado de propósito (não há o que fazer com uma alça de aparelho que sumiu).
+        _ = midiInStop(entry.Handle);
+        _ = midiInReset(entry.Handle);
+        _ = midiInClose(entry.Handle);
     }
 
     /// <summary>Thread da winmm: nada aqui pode lançar nem chamar outra função midiIn.</summary>

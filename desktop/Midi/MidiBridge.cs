@@ -46,8 +46,17 @@ internal sealed class MidiBridge
     private readonly MidiDeviceList _list = new();
     private readonly object _gate = new();
 
-    /// <summary>Nome mostrado de cada aparelho aberto → índice do Windows com que foi aberto.</summary>
-    private readonly Dictionary<string, int> _openIndex = new(StringComparer.Ordinal);
+    /// <summary>Nome mostrado de cada aparelho aberto → índice do Windows com que foi aberto e nome cru (sem " (2)").</summary>
+    private readonly Dictionary<string, (int Index, string Raw)> _openIndex = new(StringComparer.Ordinal);
+
+    /// <summary>Nomes crus da leitura anterior, para ver se apareceu mais um aparelho de um nome já aberto.</summary>
+    private IReadOnlyList<string> _lastRaw = Array.Empty<string>();
+
+    /// <summary>
+    /// A página já disse "hello" e ouve os avisos. Antes disso (abertura do app, recarga) os avisos se perderiam:
+    /// não saem, e o "hello" entrega os "busy" que ainda valem.
+    /// </summary>
+    private bool _pageReady;
 
     private System.Threading.Timer? _timer;
     private volatile bool _stopped;
@@ -83,7 +92,7 @@ internal sealed class MidiBridge
         {
             _timer?.Dispose();
             _timer = null;
-            foreach (var index in _openIndex.Values) SafeClose(index);
+            foreach (var (index, _) in _openIndex.Values) SafeClose(index);
             _openIndex.Clear();
             _connected = Array.Empty<string>();
         }
@@ -96,8 +105,20 @@ internal sealed class MidiBridge
     /// <summary>Mensagem da página (origem já conferida). Chamar na thread da janela.</summary>
     public void HandlePageMessage(string type)
     {
-        // Página nova (ou recarregada): manda a lista de novo.
-        if (type == Prefix + "hello") Send(DevicesJson(_connected));
+        if (type != Prefix + "hello") return;
+        // Página nova (ou recarregada): manda a lista de novo e os aparelhos ainda em uso por outro programa.
+        lock (_gate)
+        {
+            _pageReady = true;
+            Send(DevicesJson(_connected));
+            foreach (var name in _list.Busy) Send(NoticeJson(new MidiNotice("busy", name)));
+        }
+    }
+
+    /// <summary>A página vai ser trocada: os avisos esperam o "hello" da nova.</summary>
+    public void PageReloading()
+    {
+        lock (_gate) _pageReady = false;
     }
 
     /// <summary>Uma leitura da lista de aparelhos. O timer chama; os testes chamam direto.</summary>
@@ -106,29 +127,45 @@ internal sealed class MidiBridge
         lock (_gate)
         {
             if (_stopped) return;
-            var display = MidiDeviceList.DisplayNames(_source.Names());
+            var raw = _source.Names();
+            var display = MidiDeviceList.DisplayNames(raw);
             var current = new Dictionary<string, int>(StringComparer.Ordinal);
             for (var i = 0; i < display.Count; i++) current[display[i]] = i;
+            var rawOf = new Dictionary<string, string>(_openIndex.Count, StringComparer.Ordinal);
+            foreach (var (name, entry) in _openIndex) rawOf[name] = entry.Raw;
 
-            // Sumiu, ou mudou de índice porque outro antes dele saiu: fecha pelo índice velho. O que só
-            // mudou de índice é reaberto no novo, sem aviso (continua conectado para o operador).
+            // O Windows identifica o aparelho só pelo índice, e os índices se deslocam quando um sai. Com nomes
+            // repetidos nem o nome diz qual saiu. Então, se um aberto sumiu, mudou de índice, ou chegou ou saiu
+            // um de um nome já aberto, fecha todos os abertos e reabre em silêncio os que continuam: cada alça
+            // volta a apontar para o aparelho certo.
             var moved = new List<string>();
-            foreach (var (name, index) in _openIndex.ToList())
+            if (NeedsReopen(raw, current))
             {
-                if (current.TryGetValue(name, out var now) && now == index) continue;
-                SafeClose(index);
-                _openIndex.Remove(name);
-                if (current.ContainsKey(name)) moved.Add(name);
+                foreach (var (name, entry) in _openIndex)
+                {
+                    SafeClose(entry.Index);
+                    if (current.ContainsKey(name)) moved.Add(name);
+                }
+                _openIndex.Clear();
             }
 
             var before = _list.Connected;
-            var scan = _list.Next(display, name => TryOpen(name, current[name]));
+            var scan = _list.Next(display, name => TryOpen(name, current[name], raw[current[name]]));
             foreach (var name in moved)
             {
-                if (!TryOpen(name, current[name])) _list.Forget(name);
+                if (!TryOpen(name, current[name], raw[current[name]])) _list.Forget(name);
             }
+            _lastRaw = raw;
 
-            foreach (var notice in scan.Notices) Send(NoticeJson(notice));
+            if (_pageReady)
+            {
+                foreach (var notice in scan.Notices)
+                {
+                    // Aparelho que saiu é avisado pelo nome dele, sem o " (2)": com dois iguais não se sabe qual foi.
+                    var shown = notice.Kind == "disconnected" && rawOf.TryGetValue(notice.Name, out var r) ? r : notice.Name;
+                    Send(NoticeJson(notice with { Name = shown }));
+                }
+            }
             var after = _list.Connected;
             _connected = after;
             if (!before.SequenceEqual(after)) Send(DevicesJson(after));
@@ -159,7 +196,22 @@ internal sealed class MidiBridge
         }
     }
 
-    private bool TryOpen(string name, int index)
+    private bool NeedsReopen(IReadOnlyList<string> raw, Dictionary<string, int> current)
+    {
+        foreach (var (name, entry) in _openIndex)
+        {
+            if (!current.TryGetValue(name, out var now) || now != entry.Index) return true;
+        }
+        var openRaw = new HashSet<string>(_openIndex.Values.Select(e => e.Raw), StringComparer.Ordinal);
+        foreach (var name in openRaw)
+        {
+            // Mudou a quantidade de um nome aberto: o índice pode ser o mesmo e o aparelho, outro.
+            if (raw.Count(n => n == name) != _lastRaw.Count(n => n == name)) return true;
+        }
+        return false;
+    }
+
+    private bool TryOpen(string name, int index, string raw)
     {
         bool ok;
         try
@@ -170,7 +222,7 @@ internal sealed class MidiBridge
         {
             ok = false;
         }
-        if (ok) _openIndex[name] = index;
+        if (ok) _openIndex[name] = (index, raw);
         return ok;
     }
 

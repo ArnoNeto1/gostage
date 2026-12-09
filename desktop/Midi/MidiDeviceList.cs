@@ -16,11 +16,15 @@ internal sealed class MidiDeviceList
 {
     private readonly HashSet<string> _open = new(StringComparer.Ordinal);
     private readonly HashSet<string> _warnedBusy = new(StringComparer.Ordinal);
-    private IReadOnlyList<string> _present = Array.Empty<string>();
+    /// <summary>Nomes da última leitura: só dão a ordem do <see cref="Connected"/>.</summary>
+    private IReadOnlyList<string> _order = Array.Empty<string>();
     private bool _first = true;
 
     /// <summary>Aparelhos abertos agora, na ordem do Windows.</summary>
     public IReadOnlyList<string> Connected { get; private set; } = Array.Empty<string>();
+
+    /// <summary>Aparelhos que falharam ao abrir e continuam presentes (já avisados uma vez).</summary>
+    public IReadOnlyList<string> Busy => _order.Where(_warnedBusy.Contains).ToArray();
 
     /// <summary>Nomes repetidos ganham " (2)", " (3)"... na ordem: dois aparelhos iguais contam pelo índice.</summary>
     public static IReadOnlyList<string> DisplayNames(IReadOnlyList<string> raw)
@@ -71,7 +75,7 @@ internal sealed class MidiDeviceList
         }
 
         _first = false;
-        _present = present;
+        _order = present;
         Refresh();
         return new MidiScan(opened, closed, notices);
     }
@@ -82,5 +86,5 @@ internal sealed class MidiDeviceList
         if (_open.Remove(name)) Refresh();
     }
 
-    private void Refresh() => Connected = _present.Where(_open.Contains).ToArray();
+    private void Refresh() => Connected = _order.Where(_open.Contains).ToArray();
 }
