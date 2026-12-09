@@ -4,11 +4,13 @@ import { CornerRightDown, ListMusic, Plus, Redo2, RotateCcw, SlidersHorizontal, 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { redoEdit, undoEdit } from '../../app/controller'
 import { hasFiles } from '../../app/dropGuard'
-import { addCuesFromFiles } from '../../app/importActions'
+import { isDesktopApp } from '../../app/desktopBridge'
+import { addCuesFromFiles, type VideoMode } from '../../app/importActions'
 import { playRegion } from '../../audio/decisions'
 import { cuesOf } from '../../domain/lists'
 import type { Cue } from '../../domain/types'
 import { groupOwners, isStep } from '../../domain/steps'
+import { cueMediaDuration, isScreenVideoFile } from '../../domain/screen'
 import { sequenceToggleLabel } from '../../domain/sequence'
 import { AUDIO_ACCEPT_ATTR } from '../../domain/validation'
 import { formatDuration } from '../../lib/time'
@@ -23,6 +25,7 @@ import { CueRow } from './CueRow'
 import { StepAddMenu } from './StepAddMenu'
 import { ListTabs } from './ListTabs'
 import { StepRow } from './StepRow'
+import { VideoImportChoice } from './VideoImportChoice'
 
 const EMPTY_CUES: Cue[] = []
 /** A biblioteca aberta pelo roteiro põe o som numa faixa nova no fim. */
@@ -52,7 +55,7 @@ export function CueListPanel() {
     () =>
       cues.reduce((sum, cue) => {
         if (isStep(cue)) return sum
-        const duration = cue.assetId ? (assets[cue.assetId]?.duration ?? 0) : 0
+        const duration = cueMediaDuration(cue, assets)
         const { length } = playRegion(duration, cue.trimIn, cue.trimOut)
         return Number.isFinite(length) ? sum + length : sum
       }, 0),
@@ -78,8 +81,17 @@ export function CueListPanel() {
     useProjectStore.getState().moveCue(from, to)
   }
 
+  // Vídeos no app de Windows: uma pergunta por importação ("Vídeo no telão" ou "Só o som"); a lista é a do clique.
+  const [videoAsk, setVideoAsk] = useState<{ files: File[]; listId: string } | null>(null)
   const importFiles = (files: File[]): void => {
-    if (files.length > 0 && progress === null) void addCuesFromFiles(files, setProgress, activeListId)
+    if (files.length === 0 || progress !== null || videoAsk !== null) return
+    if (isDesktopApp() && files.some(isScreenVideoFile)) setVideoAsk({ files, listId: activeListId })
+    else void addCuesFromFiles(files, setProgress, activeListId)
+  }
+  const chooseVideoMode = (mode: VideoMode): void => {
+    if (!videoAsk) return
+    setVideoAsk(null)
+    void addCuesFromFiles(videoAsk.files, setProgress, videoAsk.listId, mode)
   }
 
   // Arquivos do PC soltos no roteiro viram cues no fim da lista.
@@ -158,6 +170,13 @@ export function CueListPanel() {
             </ol>
           </SortableContext>
         </DndContext>
+      )}
+      {videoAsk && (
+        <VideoImportChoice
+          count={videoAsk.files.filter(isScreenVideoFile).length}
+          onChoose={chooseVideoMode}
+          onCancel={() => setVideoAsk(null)}
+        />
       )}
       {dropping && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-go bg-base/85">

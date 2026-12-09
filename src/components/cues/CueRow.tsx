@@ -5,9 +5,12 @@ import {
   Check,
   Copy,
   CornerRightDown,
+  Film,
+  FolderSearch,
   GripVertical,
   IterationCcw,
   Minus,
+  MonitorPlay,
   Pause,
   Pencil,
   Play,
@@ -17,13 +20,16 @@ import {
   Trash,
   TrendingDown,
 } from 'lucide-react'
-import { memo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { memo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
 import { playRegion } from '../../audio/decisions'
+import { rowMedia } from '../../audio/mediaSource'
 import type { ChannelInfo } from '../../audio/types'
 import { playNow, selectCue } from '../../app/controller'
 import { lowerButton, lowerLine } from '../../app/lowerText'
+import { relinkCueVideo } from '../../app/screenVideo'
 import { TAGS } from '../../domain/defaults'
+import { cueMediaDuration, isVideoCue, SCREEN_VIDEO_ACCEPT_ATTR } from '../../domain/screen'
 import { effectiveFollow } from '../../domain/sequence'
 import type { Cue } from '../../domain/types'
 import { isFlatEq } from '../../domain/validation'
@@ -103,8 +109,10 @@ export const CueRow = memo(function CueRow({ cue, index, selected, inGroup, next
   const channel = channels.length > 0 ? channels[channels.length - 1] : null
   const played = usePlaybackStore((s) => s.played[cue.id] !== undefined)
   const marked = useUiStore((s) => s.markedCueIds.includes(cue.id))
-  const duration = useProjectStore((s) => (cue.assetId ? (s.assets[cue.assetId]?.duration ?? 0) : 0))
-  const status = rowStatus(channel, played, cue.assetId !== null, selected)
+  const duration = useProjectStore((s) => cueMediaDuration(cue, s.assets))
+  // Linha de vídeo: o arquivo pode faltar neste computador (evento aberto em outro, arquivo apagado).
+  const media = rowMedia(cue, AudioEngine.get().registry)
+  const status = rowStatus(channel, played, media === 'ready', selected)
   const region = playRegion(duration, cue.trimIn, cue.trimOut)
   const tag = TAGS[cue.tag]
 
@@ -175,15 +183,16 @@ export const CueRow = memo(function CueRow({ cue, index, selected, inGroup, next
               <CueBadges cue={cue} tagLabel={tag.label} tagColor={tag.color} nextIsStep={nextIsStep} />
             </div>
             <WaitTarget cueId={cue.id} className="block text-sm font-semibold leading-tight text-warn" />
+            {media === 'missingVideo' && <MissingVideo cueId={cue.id} />}
             {cue.note && <p className="mt-0.5 line-clamp-2 text-[15px] leading-snug text-[#f2d9a8]">{cue.note}</p>}
           </div>
 
-          {!channel && <RowActions cue={cue} selected={selected} />}
+          {!channel && <RowActions cue={cue} selected={selected} canPlay={media === 'ready'} />}
 
           <div className="flex w-[7.5rem] shrink-0 flex-col items-end">
             <span className={`flex items-center gap-1 text-sm font-semibold ${STATUS_CLASS[status]}`}>
               {status === 'played' && <Check size={14} aria-hidden />}
-              {(channel && lowerLine(channel)) ?? STATUS_LABEL[status]}
+              {(channel && lowerLine(channel)) ?? (media === 'missingVideo' ? 'Sem vídeo' : STATUS_LABEL[status])}
               {channels.length > 1 && ` (${channels.length}×)`}
             </span>
             {/* keys distintas: o contador é escrito direto no DOM, não pode herdar o nó da duração nem o da nota. */}
@@ -203,7 +212,7 @@ export const CueRow = memo(function CueRow({ cue, index, selected, inGroup, next
         </div>
 
         {channel && (
-          <ChannelControls channel={channel} fillRef={fillRef} elapsedRef={elapsedRef} total={region.length} />
+          <ChannelControls channel={channel} fillRef={fillRef} elapsedRef={elapsedRef} total={region.length} canLoop={!isVideoCue(cue)} />
         )}
       </div>
     </li>
@@ -229,6 +238,10 @@ function CueBadges({ cue, tagLabel, tagColor, nextIsStep }: { cue: Cue; tagLabel
       <span className="shrink-0 rounded px-1.5 py-0.5" style={{ color: tagColor, backgroundColor: `${tagColor}22` }}>
         {tagLabel}
       </span>
+      {isVideoCue(cue) && <Badge icon={<Film size={12} aria-hidden />}>Vídeo</Badge>}
+      {cue.screen && (
+        <Badge icon={<MonitorPlay size={12} aria-hidden />}>{cue.screen.kind === 'photo' ? 'Foto no telão' : 'Vídeo no telão'}</Badge>
+      )}
       {/* Logo depois da etiqueta: estreito, e a fileira corta o que não cabe (os últimos selos). */}
       {!isFlatEq(cue.eq) && (
         <Badge title={`Equalizador: ${describeEq(cue.eq)}`}>
@@ -257,8 +270,35 @@ function CueBadges({ cue, tagLabel, tagColor, nextIsStep }: { cue: Cue; tagLabel
   )
 }
 
+/** Linha de vídeo cujo arquivo não está neste computador: o aviso e "Apontar arquivo" (copia de novo). */
+function MissingVideo({ cueId }: { cueId: string }) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  return (
+    <span className="mt-0.5 flex items-center gap-2 text-sm font-semibold text-stop" onClick={keepRow} onDoubleClick={keepRow}>
+      Vídeo não está neste computador
+      <TextButton disabled={busy} icon={<FolderSearch size={15} aria-hidden />} onClick={() => inputRef.current?.click()}>
+        {busy ? 'Copiando o vídeo…' : 'Apontar arquivo'}
+      </TextButton>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={SCREEN_VIDEO_ACCEPT_ATTR}
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (!file) return
+          setBusy(true)
+          void relinkCueVideo(cueId, file).finally(() => setBusy(false))
+        }}
+      />
+    </span>
+  )
+}
+
 /** Cue parada: tocar fora da sequência, editar, duplicar, excluir. */
-function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
+function RowActions({ cue, selected, canPlay }: { cue: Cue; selected: boolean; canPlay: boolean }) {
   const store = useProjectStore.getState
   return (
     <div
@@ -268,7 +308,7 @@ function RowActions({ cue, selected }: { cue: Cue; selected: boolean }) {
         selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
       }`}
     >
-      {cue.assetId && (
+      {canPlay && (
         <IconButton label="Tocar agora, fora da sequência" tone="go" onClick={() => playNow(cue)}>
           <Play size={16} aria-hidden />
         </IconButton>
@@ -296,10 +336,12 @@ interface ChannelControlsProps {
   fillRef: RefObject<HTMLDivElement | null>
   elapsedRef: RefObject<HTMLSpanElement | null>
   total: number
+  /** Linha de vídeo não repete: sem o botão Repetir. */
+  canLoop: boolean
 }
 
 /** Controles do disparo em andamento: pausar, fade, parar, loop e volume ao vivo. */
-function ChannelControls({ channel, fillRef, elapsedRef, total }: ChannelControlsProps) {
+function ChannelControls({ channel, fillRef, elapsedRef, total, canLoop }: ChannelControlsProps) {
   const engine = AudioEngine.get()
   const manualFade = useProjectStore((s) => s.project?.settings.manualFadeOut ?? 2.5)
   // Clicar ou arrastar na barra pula ao soltar.
@@ -362,13 +404,15 @@ function ChannelControls({ channel, fillRef, elapsedRef, total }: ChannelControl
         <IconButton label="Parar" tone="stop" onClick={() => engine.stopChannel(channel.id)}>
           <Square size={15} fill="currentColor" aria-hidden />
         </IconButton>
-        <IconButton
-          label={channel.loop ? 'Parar de repetir' : 'Repetir'}
-          active={channel.loop}
-          onClick={() => engine.setChannelLoop(channel.id, !channel.loop)}
-        >
-          <Repeat size={18} aria-hidden />
-        </IconButton>
+        {canLoop && (
+          <IconButton
+            label={channel.loop ? 'Parar de repetir' : 'Repetir'}
+            active={channel.loop}
+            onClick={() => engine.setChannelLoop(channel.id, !channel.loop)}
+          >
+            <Repeat size={18} aria-hidden />
+          </IconButton>
+        )}
         {/* div, não label: um botão dentro de um label poderia ativar a barra ao ser clicado. */}
         <div className="ml-1 flex items-center gap-1.5 text-xs text-dim">
           <IconButton

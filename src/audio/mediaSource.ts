@@ -11,8 +11,11 @@ const MEDIA_LIST_TIMEOUT_MS = 5000
 
 /** Chave da mídia no motor (`null` = a linha não tem arquivo). O áudio vence o vídeo. */
 export function mediaKeyOf(cue: Cue): string | null {
-  return cue.assetId ?? (cue.video ? VIDEO_PREFIX + cue.video.file : null)
+  return cue.assetId ?? (cue.video ? videoKey(cue.video.file) : null)
 }
+
+/** Chave no motor de um vídeo da pasta "midia". */
+export const videoKey = (fileName: string): string => VIDEO_PREFIX + fileName
 
 /** A chave é de um vídeo da pasta "midia" (toca num <video>, não num <audio>)? */
 export const isVideoKey = (key: string): boolean => key.startsWith(VIDEO_PREFIX)
@@ -21,6 +24,16 @@ export const isVideoKey = (key: string): boolean => key.startsWith(VIDEO_PREFIX)
 export function hasPlayableMedia(cue: Cue, registry: AssetRegistry): boolean {
   const key = mediaKeyOf(cue)
   return key !== null && registry.hasSource(key)
+}
+
+/**
+ * Situação do arquivo de uma linha para a tela: `ready` (áudio do banco, ou vídeo que está neste computador),
+ * `missingVideo` (vídeo que o motor não tem: outro computador ou arquivo apagado) ou `none` (sem arquivo).
+ */
+export function rowMedia(cue: Cue, registry: Pick<AssetRegistry, 'hasSource'>): 'ready' | 'missingVideo' | 'none' {
+  if (cue.assetId !== null) return 'ready'
+  if (!cue.video) return 'none'
+  return registry.hasSource(videoKey(cue.video.file)) ? 'ready' : 'missingVideo'
 }
 
 /** Aviso do TOCAR numa linha cujo arquivo o motor não tem. */
@@ -81,7 +94,7 @@ export async function findProjectVideos(cues: readonly Cue[], opts: RegisterVide
   const present = await Promise.race([opts.list().catch(() => null), timeout]).finally(() => clearTimeout(timer))
   return refs
     .filter((ref) => !present || present.has(ref.file))
-    .map((ref) => ({ key: VIDEO_PREFIX + ref.file, url: opts.url(ref.file), duration: ref.duration }))
+    .map((ref) => ({ key: videoKey(ref.file), url: opts.url(ref.file), duration: ref.duration }))
 }
 
 /** Entrega ao motor as URLs dos vídeos do evento. */

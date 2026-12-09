@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine'
 import { isPreviewId } from '../audio/decisions'
 import type { ChannelInfo } from '../audio/types'
+import { cueMediaDuration } from '../domain/screen'
 import type { Pad } from '../domain/types'
 import { newId } from '../lib/ids'
 import { appendEntry, updateEntry } from '../services/playLogStore'
@@ -200,7 +201,7 @@ export function connectPlayLog(): () => void {
       const { project, assets } = useProjectStore.getState()
       const cue = project?.cues.find((c) => c.id === cueId)
       if (!cue) return null
-      const duration = cue.assetId ? (assets[cue.assetId]?.duration ?? 0) : 0
+      const duration = cueMediaDuration(cue, assets)
       const end = cue.trimOut ?? (duration > 0 ? duration : null)
       return { title: cue.songTitle, authors: cue.songAuthors, assetId: cue.assetId, regionSec: end === null ? null : end - cue.trimIn }
     },

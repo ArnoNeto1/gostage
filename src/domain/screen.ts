@@ -115,3 +115,28 @@ export function isPhotoFile(file: Pick<File, 'name'>): boolean {
   const name = file.name.toLowerCase()
   return PHOTO_EXTENSIONS.some((ext) => name.endsWith(ext))
 }
+
+/** Vídeos aceitos no telão (os mesmos que o app de Windows copia para a pasta `midia`). */
+export const SCREEN_VIDEO_EXTENSIONS = ['.mp4', '.m4v', '.mov', '.webm'] as const
+/** Atributo `accept` do seletor de vídeos do telão. */
+export const SCREEN_VIDEO_ACCEPT_ATTR = SCREEN_VIDEO_EXTENSIONS.join(',')
+
+/** O arquivo tem extensão de vídeo do telão (MP4, M4V, MOV ou WebM; o .webm no modo do som segue como áudio). */
+export function isScreenVideoFile(file: Pick<File, 'name'>): boolean {
+  const name = file.name.toLowerCase()
+  return SCREEN_VIDEO_EXTENSIONS.some((ext) => name.endsWith(ext))
+}
+
+/** Duração (s) do arquivo da linha: a do áudio do banco ou, numa linha de vídeo, a do vídeo; 0 = desconhecida. */
+export function cueMediaDuration(cue: Pick<Cue, 'assetId' | 'video'>, assets: Readonly<Record<string, { duration: number }>>): number {
+  if (cue.assetId) return assets[cue.assetId]?.duration ?? 0
+  return cue.video?.duration ?? 0
+}
+
+/** Começo e Fim dentro do vídeo (sem forma de onda, o editor confere): Fim depois do Começo; no fim do vídeo ou além = "até o fim". */
+export function clampVideoTrim(trim: Pick<Cue, 'trimIn' | 'trimOut'>, duration: number): Pick<Cue, 'trimIn' | 'trimOut'> {
+  const end = duration > 0 ? duration : Infinity
+  const trimIn = Math.min(Math.max(0, trim.trimIn), Math.max(0, end - 0.1))
+  const trimOut = trim.trimOut === null || trim.trimOut >= end ? null : Math.max(trim.trimOut, trimIn + 0.1)
+  return { trimIn, trimOut }
+}

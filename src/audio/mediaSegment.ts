@@ -86,20 +86,24 @@ export function closeMediaSegment(segment: MediaSegment): boolean {
   return true
 }
 
-export function describeMediaError(error: MediaError | null): string {
+export function describeMediaError(error: MediaError | null, video = false): string {
+  const noun = video ? 'vídeo' : 'áudio'
   switch (error?.code) {
     case 1:
-      return 'Carregamento do áudio interrompido'
+      return `Carregamento do ${noun} interrompido`
     case 2:
-      return 'Erro de leitura do arquivo de áudio'
+      return `Erro de leitura do arquivo de ${noun}`
     case 3:
-      return 'Falha ao decodificar o áudio (arquivo corrompido?)'
+      return `Falha ao decodificar o ${noun} (arquivo corrompido?)`
     case 4:
-      return 'Formato de áudio não suportado pelo navegador'
+      return `Formato de ${noun} não suportado pelo navegador`
     default:
-      return 'Erro desconhecido no áudio'
+      return `Erro desconhecido no ${noun}`
   }
 }
+
+/** O elemento toca um vídeo (linha de vídeo do telão), não um áudio. */
+export const isVideoElement = (el: HTMLMediaElement): boolean => el.tagName === 'VIDEO'
 
 function waitForEvent(el: HTMLMediaElement, type: string, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -114,13 +118,13 @@ function waitForEvent(el: HTMLMediaElement, type: string, timeoutMs: number): Pr
     }
     const onError = (): void => {
       cleanup()
-      reject(new Error(describeMediaError(el.error)))
+      reject(new Error(describeMediaError(el.error, isVideoElement(el))))
     }
     el.addEventListener(type, onOk)
     el.addEventListener('error', onError)
     const timer = setTimeout(() => {
       cleanup()
-      reject(new Error('Tempo esgotado carregando o áudio'))
+      reject(new Error(`Tempo esgotado carregando o ${isVideoElement(el) ? 'vídeo' : 'áudio'}`))
     }, timeoutMs)
   })
 }

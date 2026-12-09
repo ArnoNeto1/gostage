@@ -3,6 +3,7 @@ import { PAD_MODE_LABEL, TAGS } from '../domain/defaults'
 import { listOf } from '../domain/lists'
 import { effectiveFollow, type SequenceSource } from '../domain/sequence'
 import { isStep, lineNumber, STEP_NAMES, stepLineText } from '../domain/steps'
+import { cueMediaDuration } from '../domain/screen'
 import type { AssetMeta, Cue, Pad, PadBank, Project } from '../domain/types'
 import { formatDuration } from '../lib/time'
 import { DEFAULT_KEYMAP, padKeyLabel, type KeyMap } from './keymap'
@@ -120,7 +121,7 @@ const durationOf = (assets: Assets, assetId: string | null): number => (assetId 
 
 /** Duração (s) do trecho que a faixa toca; infinita se não dá para saber. */
 const cueLength = (cue: Cue, assets: Assets): number =>
-  playRegion(durationOf(assets, cue.assetId), cue.trimIn, cue.trimOut).length
+  playRegion(cueMediaDuration(cue, assets), cue.trimIn, cue.trimOut).length
 
 function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets, sequence: SequenceSource): PrintCue {
   if (isStep(cue)) {
@@ -142,10 +143,10 @@ function printCue(cue: Cue, index: number, cues: readonly Cue[], assets: Assets,
     name: cue.name.trim() || 'Sem nome',
     tag: TAGS[cue.tag].label,
     note: cue.note.trim(),
-    hasAudio: cue.assetId !== null,
+    hasAudio: cue.assetId !== null || cue.video !== undefined,
     duration: regionDuration(cueLength(cue, assets)),
     enters: cueEnters(cue),
-    exits: cueExits(cue, durationOf(assets, cue.assetId), sequence, next !== undefined && isStep(next)),
+    exits: cueExits(cue, cueMediaDuration(cue, assets), sequence, next !== undefined && isStep(next)),
   }
 }
 

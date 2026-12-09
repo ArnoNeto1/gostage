@@ -1,6 +1,6 @@
 import type { AssetRegistry } from './AssetRegistry'
 import { LOOP_PRELOAD_LEAD, MEDIA_READY_TIMEOUT_MS, MICRO_FADE } from './constants'
-import { closeMediaSegment, describeMediaError, openMediaSegment, type MediaSegment } from './mediaSegment'
+import { closeMediaSegment, describeMediaError, isVideoElement, openMediaSegment, type MediaSegment } from './mediaSegment'
 import { isVideoKey } from './mediaSource'
 import { rampTo, rampWithAt } from './ramp'
 
@@ -257,7 +257,7 @@ export class SegmentDeck {
       this.closeSegment(segment)
       return
     }
-    this.opts.onFatal(new Error(describeMediaError(segment.el.error)))
+    this.opts.onFatal(new Error(describeMediaError(segment.el.error, isVideoElement(segment.el))))
   }
 
   private async prepareNext(): Promise<void> {

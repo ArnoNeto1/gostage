@@ -1,9 +1,11 @@
 import { ArrowRightLeft, Layers, Trash, TrendingDown } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
 import { AudioEngine } from '../../audio/AudioEngine'
+import { isDesktopApp } from '../../app/desktopBridge'
 import { levelingGainDb, playRegion } from '../../audio/decisions'
 import { TAGS, TAG_IDS } from '../../domain/defaults'
 import type { AssetLoudness, AssetRhythm, Cue, TagId, TransitionMode } from '../../domain/types'
+import { isVideoCue } from '../../domain/screen'
 import { sequenceFor, sequenceLockText } from '../../domain/sequence'
 import { LIMITS, SONG_TEXT_MAX } from '../../domain/validation'
 import { importAudioFile } from '../../services/assetService'
@@ -25,7 +27,9 @@ import {
   type ChoiceOption,
 } from '../common/fields'
 import { Modal } from '../common/Modal'
+import { ScreenField } from './ScreenField'
 import { SmartFollowField } from './SmartFollowField'
+import { VideoTrim } from './VideoTrim'
 import { SeparateVoiceButton } from '../separation/SeparateVoiceButton'
 import { TrimSection } from '../waveform/TrimSection'
 import { useCueWaveform } from '../waveform/useWaveformStatus'
@@ -72,6 +76,8 @@ export function CueEditor() {
 
   if (!cue || cue.step) return null // passo: quem abre é o StepEditor
   const update: Update = (patch) => useProjectStore.getState().updateCue(cue.id, patch)
+  // Linha de vídeo: sem forma de onda, Loop, Repetir trecho, Troca inteligente, Separar voz nem troca do áudio.
+  const video = isVideoCue(cue)
 
   return (
     <Modal
@@ -134,23 +140,27 @@ export function CueEditor() {
           </div>
           <div className="flex flex-col gap-4">
             <TagPicker value={cue.tag} onChange={(tag) => update({ tag })} />
-            <AudioFileField
-              assetId={cue.assetId}
-              onFile={async (file) => {
-                try {
-                  // Etiquetas do arquivo original; áudio novo, música nova (sem etiquetas, os campos esvaziam).
-                  const tags = readSongTags(file)
-                  const meta = await importAudioFile(file)
-                  update({ assetId: meta.id, ...songFieldsOnReplace(await tags) })
-                } catch (err) {
-                  useUiStore.getState().pushToast('error', err instanceof Error ? err.message : String(err))
-                }
-              }}
-            />
-            <SeparateVoiceButton cue={cue} />
+            {!video && (
+              <AudioFileField
+                assetId={cue.assetId}
+                onFile={async (file) => {
+                  try {
+                    // Etiquetas do arquivo original; áudio novo, música nova (sem etiquetas, os campos esvaziam).
+                    const tags = readSongTags(file)
+                    const meta = await importAudioFile(file)
+                    update({ assetId: meta.id, ...songFieldsOnReplace(await tags) })
+                  } catch (err) {
+                    useUiStore.getState().pushToast('error', err instanceof Error ? err.message : String(err))
+                  }
+                }}
+              />
+            )}
+            {!video && <SeparateVoiceButton cue={cue} />}
+            {/* Imagem presa à música: só no app de Windows (o telão só existe nele). */}
+            {!video && isDesktopApp() && <ScreenField cue={cue} update={update} />}
           </div>
         </div>
-        <CueTrim cue={cue} update={update} />
+        {video ? <VideoTrim cue={cue} update={update} /> : <CueTrim cue={cue} update={update} />}
         <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
           <div className="flex flex-col gap-4">
             <SliderField
@@ -184,19 +194,23 @@ export function CueEditor() {
                 onChange={(fadeOut) => update({ fadeOut })}
               />
             </div>
-            <SwitchField
-              label="Repetir sem parar"
-              description="Repete sem parar, com emenda suave. Bom para fundo de chamada de alunos."
-              checked={cue.loop}
-              onChange={(loop) => update({ loop })}
-            />
+            {!video && (
+              <SwitchField
+                label="Repetir sem parar"
+                description="Repete sem parar, com emenda suave. Bom para fundo de chamada de alunos."
+                checked={cue.loop}
+                onChange={(loop) => update({ loop })}
+              />
+            )}
             {/* Exclusivo com o de cima (normalizeCue): ligar um desliga o outro. */}
-            <SwitchField
-              label="Repetir um trecho até o TOCAR"
-              description="Repete o trecho marcado na forma de onda até o TOCAR; depois a música segue até o fim. Bom para a entrada da noiva."
-              checked={cue.vamp}
-              onChange={(on) => update(on ? vampOnPatch(cue) : { vamp: false })}
-            />
+            {!video && (
+              <SwitchField
+                label="Repetir um trecho até o TOCAR"
+                description="Repete o trecho marcado na forma de onda até o TOCAR; depois a música segue até o fim. Bom para a entrada da noiva."
+                checked={cue.vamp}
+                onChange={(on) => update(on ? vampOnPatch(cue) : { vamp: false })}
+              />
+            )}
             {/* Vale na hora, também no que já está tocando desta faixa e na prévia (pela ponte do motor). */}
             <EqFields legend="Equalizador" value={cue.eq} onChange={(eq) => update({ eq })} />
           </div>
@@ -241,7 +255,7 @@ export function CueEditor() {
                 onChange={(autoFollowSeconds) => update({ autoFollowSeconds })}
               />
             )}
-            {(sequence || cue.autoFollow) && !cue.loop && (
+            {(sequence || cue.autoFollow) && !cue.loop && !video && (
               <SmartFollowField cue={cue} update={update} />
             )}
           </div>

@@ -94,14 +94,14 @@ export function loopsBack(list: Pick<CueList, 'sequenceFollow' | 'loop'> | undef
 
 /**
  * Para onde vai a emenda da linha `index` de uma lista (`cues` = as linhas dela): a linha de baixo; na
- * última linha, com o recomeçar (`loop`), a primeira música com áudio da lista, pulando passos (lista de
+ * última linha, com o recomeçar (`loop`), a primeira música com áudio (ou vídeo) da lista, pulando passos (lista de
  * uma faixa: ela mesma), com `wrap`. `null` = não há para onde emendar.
  */
 export function followTarget(cues: readonly Cue[], index: number, loop: boolean): { index: number; wrap: boolean } | null {
   if (index < 0 || index >= cues.length) return null
   if (index + 1 < cues.length) return { index: index + 1, wrap: false }
   if (!loop) return null
-  const first = cues.findIndex((c) => !isStep(c) && Boolean(c.assetId))
+  const first = cues.findIndex((c) => !isStep(c) && (Boolean(c.assetId) || c.video !== undefined))
   return first < 0 ? null : { index: first, wrap: true }
 }
 

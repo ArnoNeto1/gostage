@@ -1,26 +1,47 @@
 import { AudioEngine } from '../audio/AudioEngine'
+import { isScreenVideoFile } from '../domain/screen'
 import type { PadBank } from '../domain/types'
 import { importAudioFile } from '../services/assetService'
 import { readSongTags, songFieldsFromTags, songFieldsOnReplace } from '../services/songTags'
 import { padRef } from '../store/editLabels'
 import { useProjectStore } from '../store/projectStore'
 import { useUiStore } from '../store/uiStore'
+import { isDesktopApp } from './desktopBridge'
+import { copyScreenVideo, type ScreenVideoDeps } from './screenVideo'
 
 // Importação de arquivos do PC (botões e arrastar-e-soltar usam as mesmas ações).
 
 const stripExtension = (name: string): string => name.replace(/\.[^.]+$/, '')
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+/** Vídeo no roteiro: `screen` = "Vídeo no telão" (cópia na pasta "midia"); `sound` = "Só o som" (como sempre foi). */
+export type VideoMode = 'screen' | 'sound'
+
+/** Partes trocáveis da importação (os testes trocam). */
+export interface ImportDeps {
+  /** No app de Windows (só nele há telão). */
+  desktop(): boolean
+  importAudio: typeof importAudioFile
+  video: ScreenVideoDeps | undefined
+}
+
+const defaultImportDeps: ImportDeps = { desktop: isDesktopApp, importAudio: importAudioFile, video: undefined }
+
 /**
  * Importa arquivos como cues no fim de uma lista (`listId`; sem ela, a da aba aberta de agora), na ordem
  * recebida. Um arquivo ruim vira aviso e não interrompe os outros. `onProgress(null)` ao terminar.
+ * `videoMode = 'screen'` (só no app): os vídeos viram linhas de vídeo do telão; os áudios entram como sempre.
  */
 export async function addCuesFromFiles(
   files: readonly File[],
   onProgress?: (text: string | null) => void,
   listId: string = useUiStore.getState().activeListId,
+  videoMode: VideoMode = 'sound',
+  deps: ImportDeps = defaultImportDeps,
 ): Promise<number> {
   const projectId = useProjectStore.getState().project?.id
+  // No navegador não há telão: vídeo é só o som, como hoje.
+  const screen = videoMode === 'screen' && deps.desktop()
   let added = 0
   for (const [i, file] of files.entries()) {
     // Outro evento foi aberto no meio da fila: o resto dos arquivos não entra nele.
@@ -33,13 +54,23 @@ export async function addCuesFromFiles(
     }
     onProgress?.(counted('Importando'))
     try {
-      // Vídeo: a extração do som demora e aparece no lugar de "Importando".
       // Etiquetas do arquivo original (o som do vídeo é extraído como WAV, sem elas), lidas junto
       // com a importação; falhar não barra nada (`readSongTags` nunca lança).
       const tags = readSongTags(file)
-      const meta = await importAudioFile(file, { onProgress: (text) => onProgress?.(counted(text)) })
-      const song = songFieldsFromTags(await tags)
-      useProjectStore.getState().addCue({ assetId: meta.id, name: stripExtension(file.name), listId, ...song })
+      const name = stripExtension(file.name)
+      if (screen && isScreenVideoFile(file)) {
+        // Vídeo no telão: a cópia para a pasta "midia" demora e mostra a porcentagem.
+        const progress = (fraction: number): void =>
+          onProgress?.(`${counted('Copiando o vídeo…')} ${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`)
+        const video = await copyScreenVideo(file, progress, deps.video)
+        const song = songFieldsFromTags(await tags)
+        useProjectStore.getState().addCue({ name, video, assetId: null, listId, ...song })
+      } else {
+        // Vídeo: a extração do som demora e aparece no lugar de "Importando".
+        const meta = await deps.importAudio(file, { onProgress: (text) => onProgress?.(counted(text)) })
+        const song = songFieldsFromTags(await tags)
+        useProjectStore.getState().addCue({ assetId: meta.id, name, listId, ...song })
+      }
       added++
     } catch (err) {
       useUiStore.getState().pushToast('error', errorText(err))
