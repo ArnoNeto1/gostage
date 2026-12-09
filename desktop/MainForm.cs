@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using GoStage.Desktop.Beats;
+using GoStage.Desktop.Midi;
 using GoStage.Desktop.Remote;
 using GoStage.Desktop.Separation;
 
@@ -38,6 +39,7 @@ internal sealed class MainForm : Form
     private readonly SeparationBridge _separation;
     private readonly BeatBridge _beats;
     private readonly RemoteBridge _remote;
+    private readonly MidiBridge _midi;
     private WebView2 _web;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
@@ -57,10 +59,12 @@ internal sealed class MainForm : Form
         _beats = new BeatBridge(this, () => _web.CoreWebView2, () => _separation.Busy);
         _remote = new RemoteBridge(new RemotePage(this), Program.RemoteSettingsPath(),
             Path.Combine(AppContext.BaseDirectory, "web"), () => DateTime.UtcNow);
+        // Controladoras MIDI: lidas aqui pela winmm, porque o WebView2 nega o Web MIDI à página.
+        _midi = new MidiBridge(new WinMidi(), new RemotePage(this), () => !IsDisposed && IsHandleCreated);
     }
 
-    /// <summary>A página vista pelo controle do celular: tudo vai para a thread da janela.</summary>
-    private sealed class RemotePage : IRemotePage
+    /// <summary>A página vista pelo controle do celular e pela ponte MIDI: tudo vai para a thread da janela.</summary>
+    private sealed class RemotePage : IRemotePage, IMidiPage
     {
         private readonly MainForm _form;
 
@@ -111,11 +115,13 @@ internal sealed class MainForm : Form
         SetThreadExecutionState(EsContinuous | EsSystemRequired | EsDisplayRequired);
         // O controle pelo celular só sobe sozinho se o operador o deixou ligado.
         _remote.Open();
+        _midi.Start();
         _ = StartAsync();
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _midi.Stop();
         _remote.Dispose();
         _separation.CancelAll();
         _beats.CancelAll();
@@ -234,6 +240,11 @@ internal sealed class MainForm : Form
             if (type.StartsWith(RemoteBridge.Prefix, StringComparison.Ordinal))
             {
                 _remote.HandlePageMessage(type, root);
+                return;
+            }
+            if (type.StartsWith(MidiBridge.Prefix, StringComparison.Ordinal))
+            {
+                _midi.HandlePageMessage(type);
                 return;
             }
             // O prefixo "stagecue:" das mensagens é interno (a página manda exatamente isto): não muda.
