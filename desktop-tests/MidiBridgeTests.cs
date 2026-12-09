@@ -35,8 +35,12 @@ public sealed class MidiBridgeTests
             return true;
         }
 
+        /// <summary>Se definido, o Close fica preso até o teste soltar (driver travado em midiInClose).</summary>
+        public ManualResetEventSlim? CloseGate;
+
         public void Close(int index)
         {
+            CloseGate?.Wait();
             Closes.Add(index);
             Callbacks.Remove(index);
             if (ThrowOnClose.Contains(index)) throw new InvalidOperationException("driver caiu");
@@ -152,6 +156,24 @@ public sealed class MidiBridgeTests
         _bridge.Stop();
 
         Assert.Equal(new[] { 0, 1, 2 }, _source.Closes.OrderBy(i => i));
+    }
+
+    [Fact]
+    public void StopNaoTravaComODriverPresoNoFechamento()
+    {
+        _source.Present = new() { "A" };
+        _bridge.Scan();
+        _source.CloseGate = new ManualResetEventSlim(false);
+        var stop = Task.Run(_bridge.Stop);
+        try
+        {
+            // O limite é 2 s; com folga de sobra para máquina lenta.
+            Assert.True(stop.Wait(TimeSpan.FromSeconds(6)), "Stop ficou preso no driver");
+        }
+        finally
+        {
+            _source.CloseGate.Set();
+        }
     }
 
     [Fact]

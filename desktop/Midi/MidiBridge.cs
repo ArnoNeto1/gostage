@@ -37,7 +37,7 @@ internal sealed class MidiBridge
 
     private const int ScanMs = 2000;
 
-    /// <summary>Fechar o app espera no máximo isto por uma leitura em andamento (driver travado).</summary>
+    /// <summary>Fechar o app espera no máximo isto, no total, por leitura em andamento ou fechamento de aparelho (driver travado).</summary>
     private const int StopWaitMs = 2000;
 
     private readonly IMidiSource _source;
@@ -86,11 +86,22 @@ internal sealed class MidiBridge
         }
     }
 
-    /// <summary>Fecha tudo. Um aparelho que falhar ao fechar não impede os outros.</summary>
+    /// <summary>
+    /// Fecha tudo. Um aparelho que falhar ao fechar não impede os outros. O fechamento roda numa thread de fundo
+    /// e a janela espera no máximo <see cref="StopWaitMs"/> no total: um driver travado em midiInReset/midiInClose
+    /// não segura o fim do app (a thread é de fundo e morre com o processo).
+    /// </summary>
     public void Stop()
     {
         _stopped = true;
-        // Uma leitura em andamento termina antes; se o driver travar, o app fecha mesmo assim.
+        var closer = new Thread(CloseAll) { IsBackground = true, Name = "MidiStop" };
+        closer.Start();
+        closer.Join(StopWaitMs);
+    }
+
+    private void CloseAll()
+    {
+        // Uma leitura em andamento termina antes; se o driver travar, quem espera desiste.
         if (!Monitor.TryEnter(_gate, StopWaitMs)) return;
         try
         {

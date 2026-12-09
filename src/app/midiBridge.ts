@@ -64,6 +64,16 @@ export function installMidiBridge(deps?: MidiBridgeDeps): () => void {
   const justLearned = new Set<string>()
   let active = true
 
+  const releaseAll = (): void => {
+    trigger.releaseAll()
+    justLearned.clear()
+  }
+  // Aprender começando ou o mapa mudando (Tirar, reatribuir) com um botão apertado: o solto cairia em outra
+  // ação ou seria engolido, e o Microfone ficaria preso / o Parar tudo dispararia sem segurar. Soltar a mais é seguro.
+  const unsubscribe = useMidiStore.subscribe((state, prev) => {
+    if (state.learning !== prev.learning || state.map !== prev.map) releaseAll()
+  })
+
   const onMessage = (m: Record<string, unknown>): void => {
     const event = decodeMidi(Number(m.status), Number(m.data1), Number(m.data2))
     if (!event) return
@@ -89,7 +99,7 @@ export function installMidiBridge(deps?: MidiBridgeDeps): () => void {
     const name = typeof m.name === 'string' ? m.name : ''
     if (m.kind === 'disconnected') {
       // O aparelho sumiu com um botão apertado: o solto nunca chega.
-      trigger.releaseAll()
+      releaseAll()
       bridge.toast('warning', `A controladora ${name} desconectou.`)
     } else if (m.kind === 'connected') bridge.toast('info', `${name} conectada.`)
     else if (m.kind === 'busy') bridge.toast('warning', `${name} está em uso por outro programa.`)
@@ -103,13 +113,14 @@ export function installMidiBridge(deps?: MidiBridgeDeps): () => void {
       if (!isNames(m.names)) return
       useMidiStore.getState().setDevices(m.names)
       // O host pode fechar e reabrir os aparelhos sem avisar: um solto nesse intervalo se perderia.
-      trigger.releaseAll()
+      releaseAll()
     } else if (m.type === 'stagecue:midi:notice') onNotice(m)
   })
   bridge.post({ type: 'stagecue:midi:hello' })
 
   return () => {
     active = false
-    trigger.releaseAll()
+    unsubscribe()
+    releaseAll()
   }
 }

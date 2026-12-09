@@ -179,6 +179,44 @@ describe('midiBridge', () => {
     expect(h.dispatched).toEqual([])
   })
 
+  it('começar a Aprender com o Microfone (segurar) apertado solta o Microfone', () => {
+    const h = setup()
+    h.setMode('push')
+    useMidiStore.getState().load({ duck: { kind: 'note', number: 40, channel: 1 } })
+    h.message(0x90, 40, 90)
+    useMidiStore.getState().startLearning('go')
+    expect(h.dispatched).toEqual(['duckPress', 'duckRelease'])
+  })
+
+  it('começar a Aprender com o Parar tudo apertado cancela o segurar', () => {
+    const h = setup()
+    useMidiStore.getState().load({ panic: { kind: 'note', number: 41, channel: 1 } })
+    h.message(0x90, 41, 90)
+    vi.advanceTimersByTime(500)
+    useMidiStore.getState().startLearning('go')
+    vi.advanceTimersByTime(2000)
+    expect(h.dispatched).toEqual([])
+  })
+
+  it('tirar a ligação do Parar tudo apertado cancela o segurar', () => {
+    const h = setup()
+    useMidiStore.getState().load({ panic: { kind: 'note', number: 41, channel: 1 } })
+    h.message(0x90, 41, 90)
+    vi.advanceTimersByTime(500)
+    useMidiStore.getState().remove('panic')
+    vi.advanceTimersByTime(2000)
+    expect(h.dispatched).toEqual([])
+  })
+
+  it('aparelho que some limpa o botão recém-ensinado (o próximo aperto dispara)', () => {
+    const h = setup()
+    useMidiStore.getState().startLearning('go')
+    h.message(NOTE_ON_10, 36, 100)
+    h.send({ type: 'stagecue:midi:notice', kind: 'disconnected', name: 'Pad' })
+    h.message(NOTE_ON_10, 36, 100)
+    expect(h.dispatched).toEqual(['go'])
+  })
+
   it('lista de aparelhos inválida é ignorada', () => {
     const h = setup()
     h.send({ type: 'stagecue:midi:devices', names: ['A', 3] })
