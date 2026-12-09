@@ -59,9 +59,10 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), ...(mode === 'desktop' ? [] : [serviceWorker()])],
   build: {
     // O app de Windows serve a página do celular (remote.html), uma entrada separada e pequena que não leva
-    // React nem o resto do app. O build web não a inclui.
+    // React nem o resto do app, e a do telão (projector.html), aberta pela página principal. O build web não as inclui.
     rollupOptions: {
-      input: mode === 'desktop' ? { main: 'index.html', remote: 'remote.html' } : 'index.html',
+      input:
+        mode === 'desktop' ? { main: 'index.html', remote: 'remote.html', projector: 'projector.html' } : 'index.html',
     },
     // Um bundle só, de propósito: tudo carrega ao abrir o app e nada é buscado sob demanda no
     // meio do evento (um pedaço que falhasse em carregar derrubaria a interface).

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
 using GoStage.Desktop.Beats;
 using GoStage.Desktop.Midi;
 using GoStage.Desktop.Projector;
@@ -48,7 +49,11 @@ internal sealed class MainForm : Form
     private readonly RemoteBridge _remote;
     private readonly MidiBridge _midi;
     private readonly MediaBridge _media;
+    private readonly ProjectorWindows _screens;
+    private readonly ProjectorBridge _projector;
     private WebView2 _web;
+    /// <summary>Ambiente do WebView2, guardado para a janela do telão nascer nele (a página alcança a dela).</summary>
+    private CoreWebView2Environment? _environment;
     private TaskCompletionSource<CloseState>? _closeAnswer;
     private bool _closeAllowed;
 
@@ -70,6 +75,9 @@ internal sealed class MainForm : Form
         // Controladoras MIDI: lidas aqui pela winmm, porque o WebView2 nega o Web MIDI à página.
         _midi = new MidiBridge(new WinMidi(), new RemotePage(this), () => !IsDisposed && IsHandleCreated);
         _media = new MediaBridge(new MediaStore(Program.MediaFolder(), FreeBytes, () => DateTime.UtcNow), new RemotePage(this));
+        _screens = new ProjectorWindows(this, new RemotePage(this), Origin, Host,
+            Path.Combine(AppContext.BaseDirectory, "web"), LockSettings);
+        _projector = new ProjectorBridge(_screens);
     }
 
     /// <summary>A página vista pelo controle do celular e pela ponte MIDI: tudo vai para a thread da janela.</summary>
@@ -129,11 +137,28 @@ internal sealed class MainForm : Form
         // O controle pelo celular só sobe sozinho se o operador o deixou ligado.
         _remote.Open();
         _midi.Start();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         _ = StartAsync();
+    }
+
+    /// <summary>Monitor ligado, desligado ou trocado: a ponte do telão vê se o dele sumiu ou voltou.</summary>
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(new Action(_projector.DisplayChanged));
+        }
+        catch (InvalidOperationException)
+        {
+            // Janela fechando.
+        }
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _screens.CloseWindow();
         _midi.Stop();
         _media.CancelAll();
         _remote.Dispose();
@@ -154,6 +179,7 @@ internal sealed class MainForm : Form
             var options = new CoreWebView2EnvironmentOptions { Language = "pt-BR" };
             var environment = await CoreWebView2Environment.CreateAsync(null, dataFolder, options);
             await _web.EnsureCoreWebView2Async(environment);
+            _environment = environment;
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -172,18 +198,7 @@ internal sealed class MainForm : Form
 
     private void Configure(CoreWebView2 core)
     {
-        var settings = core.Settings;
-        // Nada de recarregar (F5), imprimir, buscar ou dar zoom sem querer no meio do evento.
-        settings.AreBrowserAcceleratorKeysEnabled = false;
-        settings.IsZoomControlEnabled = false;
-        settings.IsPinchZoomEnabled = false;
-        settings.IsSwipeNavigationEnabled = false;
-        settings.IsStatusBarEnabled = false;
-        settings.IsGeneralAutofillEnabled = false;
-        settings.IsPasswordAutosaveEnabled = false;
-        settings.AreHostObjectsAllowed = false;
-        // Ferramentas do desenvolvedor só para quem desenvolve; o nome da variável é interno (o de sempre).
-        settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("STAGECUE_DEVTOOLS") == "1";
+        LockSettings(core.Settings);
 
         core.SetVirtualHostNameToFolderMapping(
             Host, Path.Combine(AppContext.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.Deny);
@@ -204,12 +219,58 @@ internal sealed class MainForm : Form
             _remote.PageReloading();
             _midi.PageReloading();
             _media.PageReloading();
+            _projector.PageReloading();
         };
-        core.NewWindowRequested += (_, e) => e.Handled = true;
+        core.NewWindowRequested += OnNewWindowRequested;
         core.PermissionRequested += OnPermissionRequested;
         core.ContextMenuRequested += OnContextMenuRequested;
         core.WebMessageReceived += OnWebMessageReceived;
         core.ProcessFailed += OnProcessFailed;
+    }
+
+    /// <summary>Travas do motor, iguais na janela principal e na do telão.</summary>
+    private static void LockSettings(CoreWebView2Settings settings)
+    {
+        // Nada de recarregar (F5), imprimir, buscar ou dar zoom sem querer no meio do evento.
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsZoomControlEnabled = false;
+        settings.IsPinchZoomEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.AreHostObjectsAllowed = false;
+        // Ferramentas do desenvolvedor só para quem desenvolve; o nome da variável é interno (o de sempre).
+        settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("STAGECUE_DEVTOOLS") == "1";
+    }
+
+    /// <summary>
+    /// Janela nova: só a do telão (projector.html), aberta pela página no monitor que ela acabou de escolher
+    /// ("target"). Qualquer outra é bloqueada.
+    /// </summary>
+    private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        var environment = _environment;
+        if (e.Uri != _screens.PageUri || environment is null)
+        {
+            e.Handled = true;
+            return;
+        }
+        var deferral = e.GetDeferral();
+        try
+        {
+            e.NewWindow = await _screens.Open(environment, _projector.TargetId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or COMException or ObjectDisposedException)
+        {
+            // Janela fechada antes de ficar pronta ou motor caindo: a página vê a janela fechada.
+            _screens.CloseWindow();
+        }
+        finally
+        {
+            e.Handled = true;
+            deferral.Complete();
+        }
     }
 
     private static void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
@@ -289,6 +350,10 @@ internal sealed class MainForm : Form
             var file = type == MediaBridge.ImportType ? MediaBridge.AttachedFilePath(e) : null;
             _ = _media.Handle(type, root, file);
         }
+        else if (ProjectorBridge.Handles(type))
+        {
+            _projector.HandlePageMessage(type, root);
+        }
     }
 
     private static bool IsTrue(JsonElement root, string name) =>
@@ -305,6 +370,7 @@ internal sealed class MainForm : Form
             _remote.PageReloading();
             _midi.PageReloading();
             _media.PageReloading();
+            _projector.PageReloading();
         }
         switch (e.ProcessFailedKind)
         {

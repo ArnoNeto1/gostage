@@ -149,6 +149,8 @@ export type KvKey =
   | 'voiceDuck'
   | 'keymap'
   | 'midimap'
+  /** Telão: monitor escolhido e se estava aberto (deste computador; nunca no evento). */
+  | 'projector'
   | `playLog:${string}`
 
 export async function getKv(key: KvKey): Promise<unknown> {

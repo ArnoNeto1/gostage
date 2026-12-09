@@ -6,6 +6,7 @@ import * as controller from './app/controller'
 import { installDesktopBridge } from './app/desktopBridge'
 import { installMidiBridge } from './app/midiBridge'
 import { installRemoteBridge } from './app/remoteBridge'
+import { installScreenBridge } from './projector/screenBridge'
 import { installDropGuard } from './app/dropGuard'
 import { captureActive, hotkeyContext, installHotkeys } from './app/hotkeys'
 import { startSmartFollowSync } from './app/smartFollowSync'
@@ -50,6 +51,8 @@ installDropGuard()
 installDesktopBridge()
 installRemoteBridge()
 installMidiBridge()
+// Telão: monitores do app de Windows; reabre o telão se estava aberto.
+installScreenBridge()
 installHotkeys(
   controller.dispatchKeyAction,
   () => {
