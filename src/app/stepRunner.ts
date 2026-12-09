@@ -2,11 +2,12 @@ import { mediaKeyOf } from '../audio/mediaSource'
 import { OneShotTimer } from '../audio/oneShotTimer'
 import type { ChannelInfo, ChannelStatus } from '../audio/types'
 import { groupMembers, isStep } from '../domain/steps'
-import type { Cue, VolumeStep, WaitStep } from '../domain/types'
+import type { Cue, PhotoStep, SlideshowStep, VolumeStep, WaitStep } from '../domain/types'
+import type { ScreenEntry } from '../projector/screenStack'
 import type { PendingWaitView } from '../store/stepStore'
 
-// Quem executa as linhas do roteiro no TOCAR: música, Volume e Tocar juntas; e a Esperar, que conta e
-// dispara a linha de baixo sozinha. O motor e os stores entram por `StepDeps`; nada de React aqui.
+// Quem executa as linhas do roteiro no TOCAR: música, Volume, Tocar juntas, Foto e Sequência; e a Esperar,
+// que conta e dispara a linha de baixo sozinha. O motor e os stores entram por `StepDeps`; nada de React aqui.
 // Tudo que é posicional (a linha de baixo, a cadeia de Esperar, o Tocar juntas) conta só as linhas da
 // própria lista (`listId`); cada lista tem a sua seleção.
 
@@ -43,6 +44,8 @@ export interface StepDeps {
   listLabel?(listId: string): string | undefined
   /** "Recomeçar do início" da lista: a linha que vira a próxima depois da última (`null` = a lista fica no fim). */
   restartId?(listId: string): string | null
+  /** Põe no telão, por cima do que está (linha Foto ou Sequência). Não mexe no som. */
+  showOnScreen(entry: ScreenEntry): void
 }
 
 /** A espera armada de uma lista: a vista da tela e o que ela ainda espera. */
@@ -62,6 +65,8 @@ const LIVE: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused'
 const NOT_ENDED: ReadonlySet<ChannelStatus> = new Set(['loading', 'playing', 'paused', 'fading', 'stopping'])
 
 const skippedText = (cue: Cue): string => `"${cue.name}" não tem áudio e foi pulada`
+const noPhotoText = (cue: Cue): string => `"${cue.name}" não tem foto e foi pulada`
+const noPhotosText = (cue: Cue): string => `"${cue.name}" não tem fotos e foi pulada`
 const CHANGED_TEXT = 'A espera foi cancelada: o roteiro mudou'
 /** O corte da faixa de cima pode vir de outra aba (a transição de um TOCAR de outra lista): diz qual espera foi. */
 const cutText = (list: string | undefined): string =>
@@ -104,9 +109,12 @@ export class StepRunner {
         return false
       }
       case 'photo':
-      case 'slideshow':
-        // Telão: ainda não mostra nada (Tarefa 6). Nunca toca como música.
-        return false
+      case 'slideshow': {
+        // Telão: mostra e desce, sem parar música. A foto não tem fim: a Esperar de baixo conta já.
+        const shown = this.runScreen(cue, cue.step)
+        this.advanceAfter(listId, index, this.nothing(cue))
+        return shown
+      }
       default:
         return this.fireMusic(listId, index, cue)
     }
@@ -286,6 +294,26 @@ export class StepRunner {
     return true
   }
 
+  /** Foto ou Sequência: põe no telão e fica Feita. Sem foto: aviso e nada no telão (`false`). */
+  private runScreen(cue: Cue, step: PhotoStep | SlideshowStep): boolean {
+    if (step.kind === 'photo') {
+      if (!step.assetId) {
+        this.deps.notice('warning', noPhotoText(cue), cue.id)
+        return false
+      }
+      this.deps.showOnScreen({ kind: 'photo', id: cue.id, assetId: step.assetId })
+    } else {
+      if (step.assetIds.length === 0) {
+        this.deps.notice('warning', noPhotosText(cue), cue.id)
+        return false
+      }
+      const { assetIds, seconds } = step
+      this.deps.showOnScreen({ kind: 'slideshow', id: cue.id, assetIds: [...assetIds], seconds, startedAt: this.deps.now() })
+    }
+    this.deps.markDone([cue.id])
+    return true
+  }
+
   private nothing(cue: Cue): Fired {
     return { channels: [], busyUntil: this.deps.now(), name: cue.name }
   }
@@ -322,7 +350,8 @@ export class StepRunner {
    * Tocar juntas: as linhas do grupo de cima para baixo. A primeira música com áudio usa a transição
    * dela; as outras entram por cima, senão uma "Abaixar as anteriores" derrubaria o próprio grupo.
    * Se a primeira for recusada pelo motor, a seguinte que tocar é quem usa a transição dela.
-   * `null` = tentou tocar música, o motor recusou todas e nenhum Volume rodou (nada é marcado Feito).
+   * Foto e Sequência do grupo entram no telão junto. `null` = tentou tocar música, o motor recusou todas e
+   * nenhum Volume rodou nem foto entrou (nada é marcado Feito).
    */
   private runGroup(listId: string, head: Cue, members: readonly number[]): Fired | null {
     const fired = { channels: [] as string[], busyUntil: this.deps.now(), name: head.name }
@@ -331,13 +360,17 @@ export class StepRunner {
       return fired
     }
     let tried = false
-    let ranVolume = false
+    // Um Volume rodou ou uma foto entrou no telão: o grupo fez algo mesmo com as músicas recusadas.
+    let ranStep = false
     for (const index of members) {
       const cue = this.deps.cues(listId)[index]
       if (!cue) continue
       if (cue.step?.kind === 'volume') {
-        ranVolume = true
+        ranStep = true
         fired.busyUntil = Math.max(fired.busyUntil, this.runVolume(cue, cue.step, fired.channels).busyUntil)
+      } else if (cue.step?.kind === 'photo' || cue.step?.kind === 'slideshow') {
+        // A foto entra junto das músicas, na ordem das linhas (a de baixo fica por cima no telão).
+        if (this.runScreen(cue, cue.step)) ranStep = true
       } else if (isStep(cue)) {
         continue
       } else if (!mediaKeyOf(cue)) {
@@ -348,7 +381,7 @@ export class StepRunner {
         if (channel !== null) fired.channels.push(channel)
       }
     }
-    if (tried && fired.channels.length === 0 && !ranVolume) return null
+    if (tried && fired.channels.length === 0 && !ranStep) return null
     this.deps.markDone([head.id])
     return fired
   }

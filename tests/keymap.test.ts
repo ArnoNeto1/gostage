@@ -11,6 +11,7 @@ import {
   type KeyMap,
 } from '../src/app/keymap'
 import { bindingRefusal, keyLabel, keyParts, readCapture, worksWhileTyping, type KeyBinding, type PressedKey } from '../src/app/keyRules'
+import { MIDI_SHORTCUT_IDS } from '../src/app/midiMap'
 import { PADS_PER_BANK } from '../src/domain/defaults'
 
 const bind = (code: string, mods: Partial<Omit<KeyBinding, 'code'>> = {}): KeyBinding => ({
@@ -37,7 +38,7 @@ const press = (code: string, extra: Partial<Press> = {}): Press => ({
 const with_ = (changes: Partial<Record<keyof KeyMap, KeyBinding | null>>): KeyMap => ({ ...DEFAULT_KEYMAP, ...changes })
 
 describe('mapa padrão: as teclas de hoje', () => {
-  it('Espaço, setas, PageDown/PageUp, D, F, Shift+F, Shift+Esc e os efeitos em 1–9, 0, Q, W', () => {
+  it('Espaço, setas, PageDown/PageUp, D, F, Shift+F, Shift+Esc, B e os efeitos em 1–9, 0, Q, W', () => {
     expect(DEFAULT_KEYMAP).toEqual({
       go: bind('Space'),
       selectNext: bind('ArrowDown'),
@@ -48,6 +49,7 @@ describe('mapa padrão: as teclas de hoje', () => {
       lowerRaiseAll: bind('KeyF'),
       lowerStopAll: bind('KeyF', { shift: true }),
       panic: bind('Escape', { shift: true }),
+      projectorBlank: bind('KeyB'),
       'pad:0': bind('Digit1'),
       'pad:1': bind('Digit2'),
       'pad:2': bind('Digit3'),
@@ -336,5 +338,14 @@ describe('guardar e ler (serializeKeymap e sanitizeKeymap)', () => {
       'pad:0': { code: 'KeyD', shift: false, ctrl: false, alt: false },
     })
     expect(map).toEqual(with_({ go: bind('KeyG'), selectNext: null, 'pad:0': bind('KeyD'), duck: null }))
+  })
+})
+
+describe('Apagar telão', () => {
+  it('projectorBlank defaults to KeyB and is in MIDI ids', () => {
+    expect(DEFAULT_KEYMAP.projectorBlank).toEqual(bind('KeyB'))
+    expect(shortcutName('projectorBlank')).toBe('Apagar telão')
+    expect(MIDI_SHORTCUT_IDS).toContain('projectorBlank')
+    expect(findShortcut(DEFAULT_KEYMAP, { code: 'KeyB', key: 'b', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false })).toBe('projectorBlank')
   })
 })

@@ -17,6 +17,7 @@ export const MAIN_SHORTCUT_IDS = [
   'lowerRaiseAll',
   'lowerStopAll',
   'panic',
+  'projectorBlank',
 ] as const
 
 /** Os 12 efeitos do banco à mostra, na ordem da grade (o slot 0–11). */
@@ -54,6 +55,7 @@ const NAME: Readonly<Record<MainShortcutId, string>> = {
   lowerRaiseAll: 'Abaixar tudo / Subir tudo',
   lowerStopAll: 'Abaixar e parar tudo',
   panic: 'Parar tudo',
+  projectorBlank: 'Apagar telão',
 }
 
 const isPadShortcut = (id: ShortcutId): id is PadShortcutId => id.startsWith('pad:')
@@ -77,6 +79,7 @@ export const DEFAULT_KEYMAP: KeyMap = Object.freeze({
   lowerRaiseAll: plain('KeyF'),
   lowerStopAll: withShift('KeyF'),
   panic: withShift('Escape'),
+  projectorBlank: plain('KeyB'),
   'pad:0': plain('Digit1'),
   'pad:1': plain('Digit2'),
   'pad:2': plain('Digit3'),

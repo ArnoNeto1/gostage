@@ -13,6 +13,8 @@ export type KeyAction =
   | 'lowerRaiseAll'
   /** Shift+F no padrão: Abaixar e parar tudo (o fade que para a música). */
   | 'lowerStopAll'
+  /** B no padrão: Apagar telão (liga/desliga a tela fixa por cima de tudo; o som não muda). */
+  | 'projectorBlank'
   | 'duckToggle'
   | 'duckPress'
   | 'duckRelease'

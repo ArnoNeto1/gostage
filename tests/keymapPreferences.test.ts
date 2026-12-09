@@ -99,7 +99,7 @@ describe('guardar e ler as teclas', () => {
     const saved = (await getKv('keymap')) as Record<string, unknown>
     expect(saved.lowerRaiseAll).toEqual(bind('KeyB', { shift: true }))
     expect(saved.go).toEqual(bind('Space'))
-    expect(Object.keys(saved)).toHaveLength(21)
+    expect(Object.keys(saved)).toHaveLength(22)
   })
 })
 

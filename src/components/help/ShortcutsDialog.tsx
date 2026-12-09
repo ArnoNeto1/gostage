@@ -1,6 +1,7 @@
 import { Keyboard } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { CUE_DEBOUNCE_MS } from '../../audio/constants'
+import { isDesktopApp } from '../../app/desktopBridge'
 import type { ShortcutId } from '../../app/keymap'
 import { escapeNote, keymapWarning, modifierNote, numpadNote, padKeysForGuide, typingNote } from '../../app/keymapText'
 import { keyParts } from '../../app/keyRules'
@@ -68,6 +69,7 @@ export function ShortcutsDialog() {
               : 'Microfone: abaixa a música para a fala; aperte de novo para voltar'}
           </Row>
           <Row keys={keys('panic')}>Parar tudo: para músicas e efeitos na hora</Row>
+          {isDesktopApp() && <Row keys={keys('projectorBlank')}>Apagar telão: liga e desliga a tela fixa por cima de tudo; o som não muda</Row>}
         </Group>
         <Group title="Efeitos do banco à mostra">
           <Row keys={padKeysForGuide(map)}>Os 12 efeitos, na ordem da grade</Row>

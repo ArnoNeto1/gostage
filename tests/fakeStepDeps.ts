@@ -4,6 +4,7 @@ import type { ChannelInfo, ChannelStatus } from '../src/audio/types'
 import { createCue } from '../src/domain/defaults'
 import { DEFAULT_LIST_ID } from '../src/domain/lists'
 import type { Cue, CueStep } from '../src/domain/types'
+import type { ScreenEntry } from '../src/projector/screenStack'
 
 // Dublês do runner (tests/stepRunner*.test.ts): sem motor nem stores; gravam as chamadas e o relógio é manual.
 // Uma lista só (a `L`): `list` são as linhas dela e `selected`, a próxima dela.
@@ -32,6 +33,8 @@ export interface Fake extends StepDeps {
   /** O que o `autoFire` responde: `false` = a de baixo não tocou (trava). */
   autoFireOk: boolean
   view: PendingWaitView | null
+  /** O que foi para o telão, na ordem. */
+  shown: ScreenEntry[]
 }
 
 export function fake(): Fake {
@@ -49,6 +52,7 @@ export function fake(): Fake {
     autoFired: 0,
     autoFireOk: true,
     view: null,
+    shown: [],
     cues: (listId) => f.list.filter((c) => c.listId === listId),
     findCue: (id) => f.list.find((c) => c.id === id),
     selectedId: () => f.selected,
@@ -80,6 +84,9 @@ export function fake(): Fake {
     },
     publish: (_listId, view) => {
       f.view = view
+    },
+    showOnScreen: (entry) => {
+      f.shown.push(entry)
     },
   }
   return f

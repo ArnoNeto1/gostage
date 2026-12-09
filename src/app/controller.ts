@@ -2,6 +2,7 @@ import { AudioEngine } from '../audio/AudioEngine'
 import { cuesOf, followTarget, loopsBack } from '../domain/lists'
 import { withEffectiveFollow } from '../domain/sequence'
 import type { Cue, Pad } from '../domain/types'
+import { projector } from '../projector/types'
 import { usePlaybackStore } from '../store/playbackStore'
 import { useProjectStore } from '../store/projectStore'
 import { selectedIn, useUiStore } from '../store/uiStore'
@@ -61,6 +62,7 @@ const steps = new StepRunner({
   now: () => performance.now(),
   autoFire: (listId) => autoFire(listId),
   publish: (listId, view) => useStepStore.getState().setPending(listId, view),
+  showOnScreen: (entry) => projector().show(entry),
   listLabel: (listId) => {
     const lists = project()?.lists ?? []
     return lists.length > 1 ? lists.find((l) => l.id === listId)?.name.trim() || 'Lista' : undefined
@@ -216,6 +218,7 @@ export const duckRelease = (): void => engine().setDuck(false)
 export function fadeAll(): void {
   steps.cancel() // a Esperar cancela antes de o motor parar (também no Parar tudo)
   engine().fadeAll()
+  projector().clearAll() // vídeos e sequências saem: o telão vai para a tela fixa
 }
 export const lowerAll = (): void => engine().lowerAll()
 export const raiseAll = (): void => engine().raiseAll()
@@ -228,6 +231,7 @@ export function lowerOrRaiseAll(): void {
 export function panic(): void {
   steps.cancel()
   engine().panic()
+  projector().clearAll()
 }
 
 /** Dispara um pad (latência mínima; o modo do pad decide sobrepor, recomeçar ou desligar). */
@@ -322,6 +326,9 @@ export function dispatchKeyAction(action: KeyAction): void {
       break
     case 'print':
       openPrintSheet()
+      break
+    case 'projectorBlank':
+      projector().toggleBlank()
       break
   }
 }
